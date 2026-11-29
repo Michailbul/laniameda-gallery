@@ -14,6 +14,8 @@
 // answers with a reply and a list of operations on the thread, which the
 // gallery checks and applies. Agents on MCP read and answer the same chat.
 
+import { CHARACTER_SHEET_ASK, CHARACTER_SHEET_REMINDER, CHARACTER_SHEET_RULES } from "./writer-sheet";
+
 export const MJ_THREAD_LIMITS = {
   message: 4000,
   reply: 4000,
@@ -367,6 +369,7 @@ export function buildChatMessages({ batch, worldName, items, runs, history, mess
     `${entry.role === "michael" ? "MICHAEL" : "YOU"}: ${clip(entry.text, 1200)}${entry.changes?.length ? `\n  (changed: ${entry.changes.slice(0, 8).join("; ")})` : ""}`);
   const system = [
     rules?.trim() || MJ_CHAT_SYSTEM,
+    CHARACTER_SHEET_RULES,
     worldBrief?.trim() ? `${worldBrief.trim()}\n\nEvery prompt stays inside this world.` : "",
   ].filter(Boolean).join("\n\n");
   const user = [
@@ -375,7 +378,7 @@ export function buildChatMessages({ batch, worldName, items, runs, history, mess
     `PROMPTS:\n${itemLines.join("\n\n") || "(none yet)"}`,
     `PROFILES AND MOODBOARDS:\n${profileLines.join("\n") || "(none listed: use only codes already in the prompts)"}`,
     historyLines.length ? `CHAT SO FAR:\n${historyLines.join("\n")}` : "",
-    `MICHAEL NOW: ${message.trim()}`,
+    `MICHAEL NOW: ${message.trim()}${CHARACTER_SHEET_ASK.test(message) ? `\n${CHARACTER_SHEET_REMINDER}` : ""}`,
   ].filter(Boolean).join("\n\n");
   return [{ role: "system" as const, content: system }, { role: "user" as const, content: user }];
 }

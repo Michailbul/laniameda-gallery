@@ -4,6 +4,7 @@
 
 import { CINEMATIC_RULES_GENERAL, DEAR_ANNETE_CINEMATIC, MJ_PROMPT_KNOWLEDGE, STANDALONE_VIEW_RULE } from "./mj-prompt-knowledge";
 import { SHOT_SCALE_RULES } from "./writer-scale";
+import { CHARACTER_SHEET_ASK, CHARACTER_SHEET_REMINDER, CHARACTER_SHEET_RULES } from "./writer-sheet";
 import { WRITER_MODELS, WRITER_MODEL_KEYS, type WriterModel, type WriterRoute } from "./writer-models";
 
 export const QUICK_EDIT_LIMITS = {
@@ -97,11 +98,16 @@ export function buildQuickEditMessages({ prompt, selection, instruction, system,
     rules?.trim() || QUICK_EDIT_SYSTEM_DEFAULT,
     // Always on, his own system prompt included: an ordinary prompt is its own picture.
     `${STANDALONE_VIEW_RULE}\n(An edit prompt the instruction asks for, for an edit model with its images, may name its inputs.)`,
+    // Always on too: one sheet format, whatever system prompt is saved (lib/writer-sheet.ts).
+    CHARACTER_SHEET_RULES,
     /^dear-annete/.test(worldKey ?? "") ? DEAR_ANNETE_CINEMATIC : "",
     worldBrief?.trim() ? `${worldBrief.trim()}\n\nThe edit stays inside this world. Still change only what the instruction asks, and still return the edited text and nothing else.` : "",
     system?.trim() ? `Project context (what we like, what to avoid):\n${system.trim()}` : "",
   ].filter(Boolean).join("\n\n");
-  const reminder = ORDINARY_PROMPT_ASK.test(instruction) ? `\n\n${ORDINARY_REMINDER}` : "";
+  const reminder = [
+    ORDINARY_PROMPT_ASK.test(instruction) ? ORDINARY_REMINDER : "",
+    CHARACTER_SHEET_ASK.test(instruction) ? CHARACTER_SHEET_REMINDER : "",
+  ].filter(Boolean).map((line) => `\n\n${line}`).join("");
   const user = selectionText
     ? `FULL PROMPT:\n${full.masked}\n\nSELECTION:\n${selectionText}\n\nINSTRUCTION: ${instruction.trim()}${reminder}`
     : `PROMPT:\n${full.masked}\n\nINSTRUCTION: ${instruction.trim()}${reminder}`;

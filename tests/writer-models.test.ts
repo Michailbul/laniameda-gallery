@@ -3,6 +3,7 @@ import { WRITER_MODELS, WRITER_MODEL_KEYS, cloudModelLabel, pickWriterModel, wri
 import { QUICK_EDIT_ROUTES, QUICK_EDIT_SYSTEM_DEFAULT, buildQuickEditMessages } from "../lib/mj-quick-edit";
 import { EXPAND_SYSTEM_DEFAULT, buildExpandMessages } from "../lib/mj-expand";
 import { DESCRIBE_BASE_RULES, buildDescribeMessages } from "../lib/mj-describe";
+import { CHARACTER_SHEET_RULES } from "../lib/writer-sheet";
 
 const systemOf = (messages: Array<{ role: string; content: unknown }>) => String(messages.find((m) => m.role === "system")?.content ?? "");
 const IMAGE = "https://example.com/frame.jpg";
@@ -65,7 +66,8 @@ describe("writer system prompts: the default, or the art director's own", () => 
 
   test("describe", () => {
     expect(systemOf(buildDescribeMessages({ image: IMAGE })).startsWith(DESCRIBE_BASE_RULES)).toBe(true);
-    expect(systemOf(buildDescribeMessages({ image: IMAGE, rules: "MY DESCRIBE" }))).toBe("MY DESCRIBE");
+    // His own rules replace the default; the locked character-sheet rule still follows them.
+    expect(systemOf(buildDescribeMessages({ image: IMAGE, rules: "MY DESCRIBE" }))).toBe(`MY DESCRIBE\n\n${CHARACTER_SHEET_RULES}`);
   });
 });
 

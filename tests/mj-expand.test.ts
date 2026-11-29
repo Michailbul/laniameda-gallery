@@ -77,8 +77,8 @@ describe("mj-expand: the source command", () => {
 });
 
 describe("mj-expand: the writer", () => {
-  test("eleven moves, each with a count and a brief", () => {
-    expect(EXPAND_PRESETS.map((preset) => preset.key)).toEqual(["angles", "close", "wide", "cast", "details", "story", "world", "scene", "place", "replay", "location"]);
+  test("twelve moves, each with a count and a brief", () => {
+    expect(EXPAND_PRESETS.map((preset) => preset.key)).toEqual(["angles", "close", "wide", "cast", "details", "story", "world", "scene", "place", "replay", "sheet", "location"]);
     expect(expandPreset("story")?.count).toBe(7);
     // Every move writes at least six prompts (Michael, 23 Nov 2026: "at least 6-7").
     for (const preset of EXPAND_PRESETS) expect(preset.count).toBeGreaterThanOrEqual(6);

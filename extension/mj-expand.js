@@ -1,9 +1,9 @@
 // Grow. Point at any generated image on midjourney.com and press ⌥X: a card
 // opens beside that picture (never on it when there is room) and the picture
 // gets a coral ring, so it is clear which frame the writer sees. Pick a move
-// (1–9, 0, L: new angles, close-ups, wides, cast, props, a story in six beats,
+// (1–9, 0, S, L: new angles, close-ups, wides, cast, props, a story in six beats,
 // a world kit, cinematic scenes, cinematic locations, replay of the last
-// prompts, a location set) or type an idea and press Enter. The writer looks
+// prompts, character sheets in the locked format, a location set) or type an idea and press Enter. The writer looks
 // at the picture and the prompt that made it and writes new prompts in the
 // same look; the frame's own codes and params (--sref, --profile, --ar …) are
 // put back on every one by the gallery.
@@ -29,7 +29,7 @@
 
   // ── Pure helpers (tested) ──
 
-  // `hot` is the key on the card: 1–9, 0, L. ⌃ + the key runs it steered by the typed idea.
+  // `hot` is the key on the card: 1–9, 0, S, L. ⌃ + the key runs it steered by the typed idea.
   const MOVES = [
     { key: "angles", label: "Angles", count: 6, hot: "1", hint: "The same moment from six other camera positions." },
     { key: "close", label: "Close-ups", count: 6, hot: "2", hint: "Six close shots cut from this frame." },
@@ -41,11 +41,12 @@
     { key: "scene", label: "Cinematic scene", count: 7, hot: "8", hint: "Seven moments from a real film set in this world." },
     { key: "place", label: "Cinematic location", count: 7, hot: "9", hint: "Seven other places of this world, each an establishing wide." },
     { key: "replay", label: "Replay", count: 10, hot: "0", hint: "Your last 10 Midjourney prompts, rewritten one by one in this frame's look." },
+    { key: "sheet", label: "Sheet", count: 6, hot: "S", hint: "Character sheets of the people in this frame: whole figure and head close-up on a plain charcoal backdrop." },
     { key: "location", label: "Location", count: 7, hot: "L", hint: "Seven wide views of the place this frame is in: establishing, far end, doorway, high, dusk, one small figure, from afar." },
   ];
-  /** The move for a key event's code (Digit1 … Digit0, KeyL), or null. */
+  /** The move for a key event's code (Digit1 … Digit0, KeyS, KeyL), or null. */
   function moveForCode(code) {
-    const hot = /^Digit(\d)$/.exec(code || "")?.[1] || (code === "KeyL" ? "L" : "");
+    const hot = /^Digit(\d)$/.exec(code || "")?.[1] || (code === "KeyL" ? "L" : code === "KeyS" ? "S" : "");
     return hot ? MOVES.find((move) => move.hot === hot) || null : null;
   }
 
