@@ -12,7 +12,7 @@ import {
   DESCRIBE_LIMITS, aspectOf, buildDescribeMessages, describeParams, parseDescribeAnswer,
 } from "../lib/mj-describe";
 import {
-  EXPAND_ATTACH, EXPAND_LIMITS, buildExpandMessages, cleanPrevious, composeExpanded, expandPreset, imageWeightOf, lookNoteOf, parseExpandAnswer, splitCommand, styleOf, withStyle,
+  EXPAND_ATTACH, EXPAND_LIMITS, SHEET_ASPECT, buildExpandMessages, cleanPrevious, composeExpanded, expandPreset, imageWeightOf, lookNoteOf, parseExpandAnswer, splitCommand, styleOf, withStyle,
   type ExpandAttach,
 } from "../lib/mj-expand";
 import { MJ_BANNED_PROFILE_WARNING, withoutBannedCodes } from "../lib/mj-queue";
@@ -422,7 +422,8 @@ export const expand = ownerAction({
       ownerUserId: args.ownerUserId, world: args.world, fallbackWorld: args.fallbackWorld, command, frame: args.frame, tier: "full",
     });
 
-    const shots = await shotsOf(ctx, args.ownerUserId, args.shots, { always: true, count }, idea, preset?.label);
+    // A character sheet has one layout (lib/writer-sheet.ts): no shot cards for it.
+    const shots = preset?.key === "sheet" ? null : await shotsOf(ctx, args.ownerUserId, args.shots, { always: true, count }, idea, preset?.label);
     const source = splitCommand(command);
     const messages = buildExpandMessages({
       image, sourceWords: source.words, lookNote: lookNoteOf(source), preset, idea, count,
@@ -443,6 +444,8 @@ export const expand = ownerAction({
     const options = {
       keepImages: Boolean(args.keepImages), srefUrl: args.srefUrl || undefined, attach, attachUrl: args.attachUrl || undefined,
       fallbackAspect: aspectOf(args.aspect, args.width, args.height), iw: imageWeightOf(command),
+      // The locked sheet is landscape, whatever the frame's aspect.
+      aspect: preset?.key === "sheet" ? SHEET_ASPECT : undefined,
     };
     // The style goes back on every prompt word for word (lib/mj-expand.ts withStyle):
     // style first, then the inverse, in turns. A style the writer trimmed is

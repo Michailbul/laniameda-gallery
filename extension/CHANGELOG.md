@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.47.0 (30 Nov 2026)
+
+- Character sheets come out the same way from every writer: Grow, quick edit,
+  Make it ours / describe, the Queue chat and the image edit chat. Each one
+  writes your locked sheet: the whole figure in three-quarter view on the left,
+  a large head-and-collar close-up on the right, one plain dark charcoal
+  backdrop, one character, no lettering, never a turnaround. This holds even
+  when you have saved your own writer prompt.
+- Grow has a new move, Sheet (key S): six sheets of the people in the frame
+  (three each when there are two), always landscape 3:2, keeping the frame's
+  sref, profiles and settings.
+
 ## 0.46.3 (26 Nov 2026)
 
 - A Niji 8 prompt leaves your personal profiles out (CAS Main 1, GLOBAL and the

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Message } from "../convex/promptEditRunner";
 import type { EditAction } from "./mj-image-edit-contract";
+import { CHARACTER_SHEET_RULES } from "./writer-sheet";
 
 // The agent names takes "r3t2" (run 3, take 2, both counted from 1 in the
 // order of the thread); the route turns those back into {runId, index}.
@@ -96,7 +97,7 @@ export function buildImageEditMessages(context: { source: { url: string }; activ
   const runs = context.runs || [];
   const { name } = runNames(runs);
   const editingNow = context.activeSource.parentRunId ? name({ runId: context.activeSource.parentRunId, index: context.activeSource.parentIndex ?? 0 }) : "the original";
-  return [{ role: "system", content: IMAGE_EDIT_SYSTEM }, { role: "user", content: [
+  return [{ role: "system", content: `${IMAGE_EDIT_SYSTEM}\n\n${CHARACTER_SHEET_RULES}` }, { role: "user", content: [
     { type: "text", text: JSON.stringify({ selectedModel: context.model, selectedWorld: context.world || "none", promptDraft: context.draft,
       editingNow, agentLimitUsd: context.agentLimitUsd ?? 0, timeline: editTimeline(context.messages, runs),
       galleryEnabled: tools.length > 0, galleryTools: tools, galleryResults: results }) },

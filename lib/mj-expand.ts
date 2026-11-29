@@ -14,6 +14,7 @@ import { enforceMjVersion } from "./mj-version";
 import { wordsOnly } from "./mj-describe";
 import { MJ_BANNED_PROFILE_CODES } from "./mj-queue";
 import { SHOT_SCALE_RULES } from "./writer-scale";
+import { CHARACTER_SHEET_ASK, CHARACTER_SHEET_REMINDER, CHARACTER_SHEET_RULES } from "./writer-sheet";
 import { CINEMATIC_RULES_GENERAL, DEAR_ANNETE_CINEMATIC, STANDALONE_VIEW_RULE } from "./mj-prompt-knowledge";
 
 export const EXPAND_LIMITS = {
@@ -89,6 +90,11 @@ export const EXPAND_PRESETS: ExpandPreset[] = [
     key: "replay", label: "Replay", count: 10, replay: true,
     hint: "Your last prompts, rewritten one by one in this frame's look.",
     brief: `Rewrite each of the PREVIOUS PROMPTS below, one by one and in their order, into this frame's world and look. Keep each one's subject, view, shot size and idea. Replace its style, medium, world and film words with this frame's own (its world words and style words, word for word). One entry per previous prompt; its TITLE names the previous prompt's subject.`,
+  },
+  {
+    key: "sheet", label: "Character sheet", count: 6,
+    hint: "Character sheets of the people in this frame, in the locked two-view format.",
+    brief: `Character sheets of the characters in this frame, in the locked format (CHARACTER SHEETS above): one per prompt, each the two-view sheet on a plain dark charcoal backdrop, the whole figure on the left, the head and collar close-up on the right. Split the six between the characters who are clearly visible (one character: six takes; two: three each; more: the two biggest in frame). Read each character's look from this frame and write it once in concrete words (face, age, hair, skin, build, horns, hands, the outfit they wear here, barefoot if they are) and repeat those words verbatim in every take of that character. Takes of one character differ only in the standing pose of the full figure and the expression of the close-up. Never a background from this frame, never a second person in a sheet. Each TITLE is the character by look, e.g. "Copper-haired woman · sheet 1". Write no parameters: the gallery sets the landscape aspect.`,
   },
   {
     key: "location", label: "Location", count: 7, location: true,
@@ -260,8 +266,14 @@ export type ExpandOptions = {
   attachUrl?: string;
   /** Used when the source has no --ar. */
   fallbackAspect?: string;
+  /** Replaces the source's --ar (the character sheet move is always landscape). */
+  aspect?: string;
   iw?: string;
 };
+
+/** The locked character sheet's aspect (lib/writer-sheet.ts). */
+export const SHEET_ASPECT = "3:2";
+const withoutAspect = (rest: string) => rest.replace(/(?:^|\s)--(?:ar|aspect)\s+\S+/gi, " ").replace(/\s+/g, " ").trim();
 
 export type ExpandMade = {
   title: string;
@@ -285,8 +297,9 @@ export function composeExpanded(title: string, words: string, source: SplitComma
   const srefUrl = attach === "sref" ? url : options.srefUrl;
   if (srefUrl && !srefs.some((ref) => ref.url === srefUrl)) srefs.unshift({ url: srefUrl });
   const edits = attach === "edit" ? [url] : [];
-  const restParts = [source.rest];
-  if (!source.aspect && options.fallbackAspect) restParts.unshift(`--ar ${options.fallbackAspect}`);
+  const restParts = [options.aspect ? withoutAspect(source.rest) : source.rest];
+  if (options.aspect) restParts.unshift(`--ar ${options.aspect}`);
+  else if (!source.aspect && options.fallbackAspect) restParts.unshift(`--ar ${options.fallbackAspect}`);
   if (images.length && options.iw) restParts.push(`--iw ${options.iw}`);
   const rest = restParts.filter(Boolean).join(" ").trim();
   const profiles = source.profiles.filter((code) => !BANNED.has(code.toLowerCase()));
@@ -355,6 +368,7 @@ export function buildExpandMessages({ image, sourceWords, lookNote, preset, idea
   const systemText = [
     rules?.trim() || EXPAND_SYSTEM_DEFAULT,
     GROW_LOCK,
+    CHARACTER_SHEET_RULES,
     dearAnnete ? `${DEAR_ANNETE_CINEMATIC}\n\nThis is a Dear Annete frame: real cinematography comes first. Every prompt reads as a frame from a real film shot in a real old Gothic town.` : "",
     worldBrief?.trim() ?? "",
     system?.trim() ? `Project rules (his own notes for this world):\n${system.trim().slice(0, EXPAND_LIMITS.system)}` : "",
@@ -372,7 +386,7 @@ export function buildExpandMessages({ image, sourceWords, lookNote, preset, idea
   if (past.length) {
     lines.push(`PREVIOUS PROMPTS (the art director's last ${past.length} Midjourney prompts, newest first): ${preset?.replay ? "rewrite each one as the move says" : "reuse their subjects, views and ideas, rewritten in the visual DNA of the source image (its words of style; its codes stay)"}. Their codes and parameters are not yours to write.\n${past.map((text, index) => `${index + 1}. ${text}`).join("\n")}`);
   }
-  if (idea?.trim()) lines.push(`${preset ? "ART DIRECTOR'S STEER (it outranks the move's defaults)" : "ART DIRECTOR'S IDEA"}: ${idea.trim()}`);
+  if (idea?.trim()) lines.push(`${preset ? "ART DIRECTOR'S STEER (it outranks the move's defaults)" : "ART DIRECTOR'S IDEA"}: ${idea.trim()}${CHARACTER_SHEET_ASK.test(idea) && preset?.key !== "sheet" ? `\n${CHARACTER_SHEET_REMINDER}` : ""}`);
   if (!preset) {
     lines.push(count === 1
       ? "Write one prompt for that idea, in this frame's world and look."

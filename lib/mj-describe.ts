@@ -11,6 +11,7 @@
 // over the picture) is gone: "remove that feature, not needed."
 
 import { SHOT_SCALE_RULES } from "./writer-scale";
+import { CHARACTER_SHEET_ASK, CHARACTER_SHEET_REMINDER, CHARACTER_SHEET_RULES } from "./writer-sheet";
 import { CINEMATIC_RULES_GENERAL } from "./mj-prompt-knowledge";
 
 export const DESCRIBE_LIMITS = {
@@ -112,13 +113,14 @@ type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { u
 export function buildDescribeMessages({ image, descriptions, system, rules, note }: DescribeInput) {
   const systemText = [
     rules?.trim() || DESCRIBE_BASE_RULES,
+    CHARACTER_SHEET_RULES,
     system?.trim() ? `Project notes (vocabulary for the setting and the light; the picture decides what is in it):\n${system.trim().slice(0, DESCRIBE_LIMITS.system)}` : "",
   ].filter(Boolean).join("\n\n");
 
   const lines: string[] = [];
   const mj = (descriptions ?? []).map((line) => line.trim()).filter(Boolean).slice(0, DESCRIBE_LIMITS.descriptions);
   if (mj.length) lines.push(`HOW MIDJOURNEY READS THIS IMAGE (its Describe):\n${mj.map((line, index) => `${index + 1}. ${line}`).join("\n")}`);
-  if (note?.trim()) lines.push(`ART DIRECTOR'S NOTE (apply it to the PROMPT): ${note.trim()}`);
+  if (note?.trim()) lines.push(`ART DIRECTOR'S NOTE (apply it to the PROMPT): ${note.trim()}${CHARACTER_SHEET_ASK.test(note) ? `\n${CHARACTER_SHEET_REMINDER}` : ""}`);
   lines.push([
     "Answer in exactly this form, one line each, nothing else (no markdown):",
     "TITLE: three to six plain words naming the picture",
