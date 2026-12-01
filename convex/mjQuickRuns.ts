@@ -429,13 +429,14 @@ export const recordSubmitted = internalMutation({
   args: {
     runId: v.id("mjQuickRuns"), index: v.number(), requestId: v.string(),
     statusUrl: v.optional(v.string()), responseUrl: v.optional(v.string()),
+    credentialRef: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const run = await ctx.db.get(args.runId);
     if (!run?.takes[args.index]) return null;
     await writeTakes(ctx, run, run.takes.map((row, index) => (index === args.index
-      ? { ...row, status: "running" as const, requestId: args.requestId, statusUrl: args.statusUrl, responseUrl: args.responseUrl }
+      ? { ...row, status: "running" as const, requestId: args.requestId, statusUrl: args.statusUrl, responseUrl: args.responseUrl, credentialRef: args.credentialRef }
       : row)));
     return null;
   },

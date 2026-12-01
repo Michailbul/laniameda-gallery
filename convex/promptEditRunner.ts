@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { signedOwnerAction as ownerAction } from "./actor";
 import { internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
-import { resolveProviderKey } from "./providerVault";
+import { noteKey, providerKeyChain, resolveProviderKey, type ProviderKey } from "./providerVault";
 import {
   QUICK_EDIT_LIMITS, buildQuickEditMessages, cleanModelText, restoreUrls, type QuickEditModel,
 } from "../lib/mj-quick-edit";
@@ -236,22 +236,26 @@ export async function runRoutes(
   ctx: Parameters<typeof resolveProviderKey>[0], owner: string, model: QuickEditModel, messages: Message[], failure: string,
   maxTokens?: number, provider?: WriterProvider,
 ) {
-  const keys = new Map<WriterProvider, string | undefined>();
+  // Every saved key of a provider, in order (convex/providerVault.ts): a key that
+  // needs a top-up or is refused is left out for a while and the next one answers.
+  const chains = new Map<WriterProvider, ProviderKey[]>();
   const blocked = new Set<WriterProvider>();
   const notes: string[] = [];
   const started = Date.now();
-  const routes = writerRoutes(model, provider);
+  // A copy: a route is asked again on the next key, and the table stays untouched.
+  const routes = [...writerRoutes(model, provider)];
   for (const route of routes) {
     if (blocked.has(route.provider)) continue;
-    if (!keys.has(route.provider)) keys.set(route.provider, await resolveProviderKey(ctx, owner, route.provider));
-    const key = keys.get(route.provider);
-    if (!key) {
+    if (!chains.has(route.provider)) chains.set(route.provider, await providerKeyChain(ctx, owner, route.provider));
+    const chain = chains.get(route.provider)!;
+    if (!chain.length) {
       const missing = `no ${WRITER_PROVIDER_NAMES[route.provider]} key`;
       if (!notes.includes(missing)) notes.push(missing);
       continue;
     }
     try {
       let answer;
+      const { ref, key } = chain[0]!;
       try {
         answer = await chat(route.provider, key, route.model, messages, maxTokens);
       } catch (error) {
@@ -260,13 +264,23 @@ export async function runRoutes(
         if (!/returned nothing/.test(error instanceof Error ? error.message : "")) throw error;
         answer = await chat(route.provider, key, route.model, messages, maxTokens);
       }
+      await noteKey(ctx, ref, { used: true });
       const { text: raw, requestId } = answer;
       return { raw, model: route.label, provider: route.provider, ms: Date.now() - started, notes, ...(requestId ? { requestId } : {}) };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // A key that needs a top-up or is refused fails every model: leave it out
+      // and let the next key of the same provider try this route again.
+      if (/top-up|key refused/.test(message)) {
+        const dead = chain.shift()!;
+        await noteKey(ctx, dead.ref, { refused: message, outOfCredit: /top-up/.test(message) });
+        const hint = dead.hint ? ` (key ····${dead.hint})` : dead.ref === "env" ? " (the gallery's key)" : "";
+        if (!notes.includes(message + hint)) notes.push(message + hint);
+        if (chain.length) { routes.splice(routes.indexOf(route) + 1, 0, route); continue; }
+        blocked.add(route.provider);
+        continue;
+      }
       if (!notes.includes(message)) notes.push(message);
-      // A provider that needs a top-up or refuses the key fails every model: skip its other routes.
-      if (/top-up|key refused/.test(message)) blocked.add(route.provider);
     }
   }
   const where = provider ? ` on ${WRITER_PROVIDER_NAMES[provider]}` : "";

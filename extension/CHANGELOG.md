@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.48.0 (1 Dec 2026)
+
+- New Keys tab in the side panel. Add as many fal and Pika keys as you like,
+  name them, put them in order, pause one or remove it. Each shows its last four
+  characters, its balance and which one is in use now.
+- Keys rotate. A job takes the first working key. When fal or Pika says a key
+  is out of credit or refuses it, that key is skipped for a few hours and the
+  same job goes to the next key. This covers in-place edits, the fast helper and
+  the cloud writer. Polls and bills always use the key that sent the job.
+- Magnific: connect more than one account. Edits move to the next account when
+  one runs low on credits.
+- Dreamina: the tab shows whether the Dreamina CLI on this Mac is installed and
+  signed in. Sign in opens Dreamina's approval page, and the writer bridge
+  finishes the sign-in by itself. This needs writer bridge 1.6.0: run
+  `extension-writer/install.sh` again.
+- Keys are sealed in the gallery, so every copy of the extension (MacBook,
+  iMac) shares them. The Dreamina sign-in belongs to each Mac.
+
 ## 0.47.0 (30 Nov 2026)
 
 - Character sheets come out the same way from every writer: Grow, quick edit,

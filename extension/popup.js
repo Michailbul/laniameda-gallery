@@ -170,7 +170,11 @@ const destinationFolderId = async () => {
 };
 
 const setExtensionMode = (mode, { persist = false } = {}) => {
-  extensionMode = ["bookmark", "queue", "edit", "describe", "image-edit"].includes(mode) ? mode : "add";
+  extensionMode = ["bookmark", "queue", "edit", "describe", "image-edit", "keys"].includes(mode) ? mode : "add";
+  const isKeys = extensionMode === "keys";
+  document.getElementById("keysModeTab")?.setAttribute("aria-selected", String(isKeys));
+  globalThis.SaveToGalleryKeysPanel?.setVisible(isKeys);
+  document.body.classList.toggle("kp-mode", isKeys);
   const isImageEdit = extensionMode === "image-edit";
   document.getElementById("imageEditModeTab")?.setAttribute("aria-selected", String(isImageEdit));
   globalThis.SaveToGalleryImageEditPanel?.setVisible(isImageEdit);
@@ -192,7 +196,7 @@ const setExtensionMode = (mode, { persist = false } = {}) => {
   // The MJ Queue tab takes the whole panel; the gallery settings hide.
   document.body.classList.toggle("mjq-mode", isQueue);
   globalThis.SaveToGalleryMjQueuePanel?.setVisible(isQueue);
-  const label = { add: "add", bookmark: "bookmark", queue: "queue", edit: "mj settings", describe: "describe", "image-edit": "image edit" }[extensionMode];
+  const label = { add: "add", bookmark: "bookmark", queue: "queue", edit: "mj settings", describe: "describe", "image-edit": "image edit", keys: "keys" }[extensionMode];
   modeBadgeEl.textContent = `${label} mode · v${chrome.runtime.getManifest().version}`;
   if (persist) {
     void chrome.storage.sync.set({ [EXTENSION_MODE_KEY]: extensionMode });
@@ -992,6 +996,7 @@ describeModeTabEl?.addEventListener("click", () => {
   setExtensionMode("describe", { persist: true });
 });
 document.getElementById("imageEditModeTab")?.addEventListener("click", () => setExtensionMode("image-edit", { persist: true }));
+document.getElementById("keysModeTab")?.addEventListener("click", () => setExtensionMode("keys", { persist: true }));
 // describe-panel.js switches here when a right-click sends it a picture.
 globalThis.SaveToGalleryPanelMode = (mode) => setExtensionMode(mode, { persist: true });
 

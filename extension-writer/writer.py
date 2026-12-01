@@ -21,11 +21,17 @@ its first refusal. A run counts as hung when Claude sends nothing for
 `idleSeconds` (it streams while it thinks and writes), and every request stays
 inside a budget shorter than the extension's own wait, so a slow account hands
 over to the next one instead of running the extension out of time.
+Dreamina (1.6.0, 1 Dec 2026): the extension's Keys tab asks this bridge about
+the Dreamina CLI on this Mac (`dreamina-canvas` or `dreamina`), because its
+sign-in lives in this user's own credential store and a browser cannot run it.
+
+  GET  /providers                -> {"ok": true, "dreamina": {"installed", "signedIn", "account", "credits", "version", "pending"}}
+  POST /providers/dreamina/login -> {"ok": true, "url": "...", "userCode": "..."}; the bridge waits for the approval itself.
 """
 import base64, json, os, queue, re, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 HOME = os.path.expanduser("~")
 CONF_DIR = os.path.join(HOME, ".config", "laniameda", "writer")
 MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
@@ -263,6 +269,200 @@ def run_claude(conf, system, blocks, model, max_tokens, purpose=None):
     raise RuntimeError(last[:300])
 
 
+
+# ── Dreamina CLI on this Mac (the Keys tab) ──
+DREAMINA_NAMES = ("dreamina-canvas", "dreamina")
+DREAMINA_DIRS = [os.path.join(HOME, ".local", "bin"), os.path.join(HOME, "bin"), os.path.join(HOME, "michailbul", "bin"),
+                 os.path.join(HOME, ".dreamina_cli", "bin"), os.path.join(HOME, ".dreamina-canvas", "bin"),
+                 "/opt/homebrew/bin", "/usr/local/bin"]
+DREAMINA_INSTALL = "Install the Dreamina CLI from dreamina.capcut.com/ai-tool/install on this Mac, then press Check."
+DREAMINA_LOGIN = {"url": None, "userCode": None, "at": 0, "proc": None, "error": None}
+DREAMINA_LOCK = threading.Lock()
+URL_RE = re.compile(r"https://[^\s\"'<>]+")
+CODE_RE = re.compile(r"(?:user ?code|code)[\"']?\s*[:=]\s*[\"']?([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})?)", re.I)
+
+
+def dreamina_bin(conf):
+    """The first Dreamina CLI found: the config's path, then the usual places (a LaunchAgent has a bare PATH)."""
+    wanted = conf.get("dreamina")
+    if wanted and os.access(wanted, os.X_OK):
+        return wanted
+    dirs = DREAMINA_DIRS + [d for d in (os.environ.get("PATH") or "").split(":") if d]
+    for name in DREAMINA_NAMES:
+        for folder in dirs:
+            path = os.path.join(folder, name)
+            if os.access(path, os.X_OK):
+                return path
+    return None
+
+
+def cli(args, timeout=25):
+    env = dict(os.environ, NO_COLOR="1")
+    env["PATH"] = ":".join(DREAMINA_DIRS + [env.get("PATH") or "/usr/bin:/bin"])
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        return done.returncode, done.stdout or "", done.stderr or ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 99, "", str(error)
+
+
+def json_of(text):
+    """The JSON the CLI printed (whole, or its last JSON line)."""
+    text = (text or "").strip()
+    for chunk in [text] + text.splitlines()[::-1]:
+        chunk = chunk.strip()
+        if chunk.startswith("{"):
+            try:
+                return json.loads(chunk)
+            except ValueError:
+                continue
+    return None
+
+
+def dig(obj, *names):
+    """The first of these keys found anywhere in a JSON answer."""
+    if isinstance(obj, dict):
+        for name in names:
+            if name in obj and obj[name] not in (None, ""):
+                return obj[name]
+        for value in obj.values():
+            found = dig(value, *names)
+            if found not in (None, ""):
+                return found
+    elif isinstance(obj, list):
+        for value in obj:
+            found = dig(value, *names)
+            if found not in (None, ""):
+                return found
+    return None
+
+
+def dreamina_status(conf):
+    path = dreamina_bin(conf)
+    if not path:
+        return {"installed": False, "install": DREAMINA_INSTALL}
+    canvas = os.path.basename(path) == "dreamina-canvas"
+    code, out, err = cli([path, "version"], 10)
+    version = (out or err).strip().splitlines()[0][:40] if code == 0 and (out or err).strip() else None
+    tries = [["auth", "status", "--json"], ["auth", "status"]] if canvas else [["account"], ["user_credit"], ["auth", "status"]]
+    signed, account, credits, note = False, None, None, None
+    for args in tries:
+        code, out, err = cli([path] + args)
+        text = (out + "\n" + err).strip()
+        if code == 2 and "--json" in args:
+            continue  # this release has no --json here
+        data = json_of(out)
+        status = str(dig(data, "status") or "") if data else ""
+        if data is not None and code == 0:
+            signed = status in ("logged_in", "reused", "ok", "active", "") and not re.search(r"not.?logged|login.?required|unauthori", json.dumps(data), re.I)
+        elif code == 11 or re.search(r"not (logged|signed) in|login required|please (log|sign) ?in|unauthori|expired", text, re.I):
+            signed = False
+        elif code == 0:
+            signed = True
+        else:
+            note = text.splitlines()[-1][:200] if text else "The Dreamina CLI did not answer."
+            continue
+        account = dig(data, "email", "account", "nickname", "name", "userName") if data else None
+        credits = dig(data, "credits", "credit", "balance", "totalCredit") if data else None
+        if not account and signed:
+            match = re.search(r"([\w.+-]+@[\w-]+\.[\w.]+)", text)
+            account = match.group(1) if match else None
+        note = None
+        break
+    if signed and canvas and not account:
+        code, out, _ = cli([path, "auth", "account", "--json"])
+        data = json_of(out) if code == 0 else None
+        account = dig(data, "email", "nickname", "name", "account") if data else None
+        credits = credits if credits is not None else (dig(data, "credits", "credit", "balance") if data else None)
+    try:
+        credits = float(credits) if credits is not None and not isinstance(credits, (dict, list)) else None
+    except (TypeError, ValueError):
+        credits = None
+    out = {"installed": True, "bin": os.path.basename(path), "version": version, "signedIn": bool(signed),
+           "account": str(account)[:80] if account and not isinstance(account, (dict, list)) else None,
+           "credits": credits, "note": note}
+    with DREAMINA_LOCK:
+        pending = DREAMINA_LOGIN["url"] and time.time() - DREAMINA_LOGIN["at"] < 900 and not signed
+        if pending:
+            out["pending"] = {"url": DREAMINA_LOGIN["url"], "userCode": DREAMINA_LOGIN["userCode"]}
+        if DREAMINA_LOGIN["error"] and not signed:
+            out["note"] = DREAMINA_LOGIN["error"]
+    return out
+
+
+def drain(proc, seen):
+    """Read a CLI's output to the end (a sign-in waits for the approval, then saves it)."""
+    try:
+        for line in proc.stdout:
+            seen.append(line)
+    except (OSError, ValueError):
+        pass
+
+
+def dreamina_login(conf):
+    """Start the device sign-in; hand back the approval link. The CLI (or `auth wait`) finishes it."""
+    path = dreamina_bin(conf)
+    if not path:
+        return {"ok": False, "error": DREAMINA_INSTALL}
+    canvas = os.path.basename(path) == "dreamina-canvas"
+    with DREAMINA_LOCK:
+        proc = DREAMINA_LOGIN.get("proc")
+        if proc and proc.poll() is None and DREAMINA_LOGIN["url"] and time.time() - DREAMINA_LOGIN["at"] < 600:
+            return {"ok": True, "url": DREAMINA_LOGIN["url"], "userCode": DREAMINA_LOGIN["userCode"], "again": True}
+        DREAMINA_LOGIN.update(url=None, userCode=None, at=time.time(), proc=None, error=None)
+    args = [path, "auth", "login", "--json"] if canvas else [path, "login"]
+    env = dict(os.environ, NO_COLOR="1", BROWSER="true")  # we open the link in Chrome ourselves
+    env["PATH"] = ":".join(DREAMINA_DIRS + [env.get("PATH") or "/usr/bin:/bin"])
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, env=env)
+    except OSError as error:
+        return {"ok": False, "error": "Could not start the Dreamina CLI: %s" % error}
+    seen = []
+    threading.Thread(target=drain, args=(proc, seen), daemon=True).start()
+    deadline = time.time() + 20
+    url = code = device = None
+    while time.time() < deadline:
+        text = "".join(seen)
+        data = json_of(text)
+        if data:
+            url = dig(data, "verificationUriComplete") or dig(data, "verificationUri") or url
+            code = dig(data, "userCode") or code
+            device = dig(data, "deviceCode") or device
+            status = dig(data, "status")
+            if status in ("logged_in", "reused"):
+                return {"ok": True, "signedIn": True}
+        if not url:
+            match = URL_RE.search(text)
+            url = match.group(0).rstrip(".,)") if match else None
+        if not code:
+            match = CODE_RE.search(text)
+            code = match.group(1) if match else None
+        if url and (proc.poll() is not None or code):
+            break
+        if proc.poll() is not None and not url:
+            break
+        time.sleep(0.3)
+    if not url:
+        text = "".join(seen).strip()
+        if re.search(r"already|logged in|reused", text, re.I) and proc.poll() == 0:
+            return {"ok": True, "signedIn": True}
+        proc.kill() if proc.poll() is None else None
+        return {"ok": False, "error": ("Dreamina gave no sign-in link: " + text.splitlines()[-1][:200]) if text else "Dreamina gave no sign-in link."}
+    if canvas and device and proc.poll() is not None:
+        # Non-interactive login returns a challenge and exits: `auth wait` finishes it.
+        try:
+            waiter = subprocess.Popen([path, "auth", "wait", "--device-code", str(device), "--timeout", "600s"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, env=env)
+            threading.Thread(target=drain, args=(waiter, []), daemon=True).start()
+            proc = waiter
+        except OSError as error:
+            return {"ok": False, "error": "Could not wait for the Dreamina sign-in: %s" % error}
+    with DREAMINA_LOCK:
+        DREAMINA_LOGIN.update(url=url, userCode=code, at=time.time(), proc=proc)
+    log("dreamina sign-in started (%s)" % os.path.basename(path))
+    return {"ok": True, "url": url, "userCode": code}
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -325,6 +525,8 @@ class Handler(BaseHTTPRequestHandler):
         conf = config()
         if not self.allowed(conf):
             return self.reply(403, {"ok": False, "error": "Not allowed."})
+        if self.path.split("?")[0] == "/providers":
+            return self.reply(200, {"ok": True, "version": VERSION, "dreamina": dreamina_status(conf)})
         if self.path.split("?")[0] != "/health":
             return self.reply(404, {"ok": False, "error": "Not found."})
         signed_in = [path for path in conf["tokens"] if os.path.exists(path)]
@@ -338,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
         conf = config()
         if not self.allowed(conf):
             return self.reply(403, {"ok": False, "error": "Not allowed."})
+        if self.path.split("?")[0] == "/providers/dreamina/login":
+            return self.reply(200, dreamina_login(conf))
         if self.path.split("?")[0] != "/v1/write":
             return self.reply(404, {"ok": False, "error": "Not found."})
         try:
