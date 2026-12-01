@@ -359,6 +359,8 @@ export default defineSchema({
     requestId: v.optional(v.string()),
     statusUrl: v.optional(v.string()),
     responseUrl: v.optional(v.string()),
+    // Which saved key or sign-in submitted the request ("env" = the deployment's): polls use the same one.
+    credentialRef: v.optional(v.string()),
     attempts: v.array(v.object({
       provider: v.string(),
       endpoint: v.string(),
@@ -480,6 +482,7 @@ export default defineSchema({
       requestId: v.optional(v.string()),
       statusUrl: v.optional(v.string()),
       responseUrl: v.optional(v.string()),
+      credentialRef: v.optional(v.string()),
       error: v.optional(v.string()),
       // The landed picture, stored in R2 (the fal URL kept as `falUrl`).
       falUrl: v.optional(v.string()),
@@ -551,6 +554,15 @@ export default defineSchema({
     // Who a sign-in belongs to (Magnific account email or name).
     account: v.optional(v.string()),
     checkedAt: v.optional(v.number()),
+    // Several keys per provider (1 Dec 2026): tried in `rank` order, the first
+    // usable one runs a job. A key that runs out of credit or is refused is
+    // left out until `blockedUntil`; `paused` is the owner's own switch.
+    label: v.optional(v.string()),
+    rank: v.optional(v.number()),
+    paused: v.optional(v.boolean()),
+    blockedUntil: v.optional(v.number()),
+    blockedReason: v.optional(v.string()),
+    lastUsedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_owner_provider", ["ownerUserId", "provider"]),

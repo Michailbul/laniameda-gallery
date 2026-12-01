@@ -1432,6 +1432,56 @@ async function writerRequest(message) {
   };
 }
 
+// The side panel's Keys tab (keys-panel.js): the gallery's sealed provider
+// keys and sign-ins (several per provider, rotated by the gallery), and the
+// Dreamina CLI on this Mac through the writer bridge.
+async function providerKeysRequest(message) {
+  const id = String(message.id || "");
+  switch (message.do) {
+    case "list":
+      return describeFetchJson(`${PROVIDER_KEY_ROUTE_PATH}${message.check ? "?check=1" : ""}`, { method: "GET" });
+    case "save": {
+      const provider = message.provider === "pika" ? "pika" : "fal";
+      const key = String(message.key || "").trim();
+      if (!key) return { ok: false, error: "Paste a key first." };
+      const label = String(message.label || "").trim().slice(0, 40);
+      return describeFetchJson(PROVIDER_KEY_ROUTE_PATH, { method: "POST", body: JSON.stringify({ provider, key, ...(label ? { label } : {}) }) });
+    }
+    case "check":
+      return describeFetchJson(PROVIDER_KEY_ROUTE_PATH, { method: "POST", body: JSON.stringify({ action: "check", id }) });
+    case "update": {
+      const body = { id };
+      if (typeof message.label === "string") body.label = message.label.slice(0, 40);
+      if (typeof message.paused === "boolean") body.paused = message.paused;
+      if (message.unblock) body.unblock = true;
+      if (["up", "down", "top"].includes(message.move)) body.move = message.move;
+      return describeFetchJson(PROVIDER_KEY_ROUTE_PATH, { method: "PATCH", body: JSON.stringify(body) });
+    }
+    case "remove":
+      return describeFetchJson(PROVIDER_KEY_ROUTE_PATH, { method: "DELETE", body: JSON.stringify({ id }) });
+    case "local":
+      try {
+        const response = await fetch(`${WRITER_BRIDGE}/providers`, { signal: AbortSignal.timeout(60_000), cache: "no-store" });
+        if (response.status === 404) return { ok: false, error: "old" };
+        return (await response.json().catch(() => null)) || { ok: false, error: "down" };
+      } catch {
+        return { ok: false, error: "down" };
+      }
+    case "dreaminaLogin":
+      try {
+        const response = await fetch(`${WRITER_BRIDGE}/providers/dreamina/login`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(45_000),
+        });
+        if (response.status === 404) return { ok: false, error: "The writer bridge on this Mac is older: run extension-writer/install.sh again." };
+        return (await response.json().catch(() => null)) || { ok: false, error: "The bridge did not answer." };
+      } catch {
+        return { ok: false, error: "The writer bridge on this Mac is not running (extension-writer/install.sh starts it)." };
+      }
+    default:
+      return { ok: false, error: "Unknown request." };
+  }
+}
+
 // A thread's chat (mj-queue-panel.js): Michael's message goes into the
 // thread's chat first (so an agent on MCP can answer it too), then the writer
 // answers where the picker says (This Mac, Cloud · fal, Cloud · Pika) and the
@@ -2037,6 +2087,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.action === "mjQuickEdit") {
     quickEditRequest(message)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message.action === "providerKeys") {
+    providerKeysRequest(message)
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;

@@ -97,7 +97,7 @@
     }
 
     .mode-switch--four {
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
     }
     .mode-switch--four .mode-tab { padding-left: 4px; padding-right: 4px; }
 
@@ -116,6 +116,50 @@
     .dsp-recent-item { padding: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--surface); cursor: pointer; aspect-ratio: 1; }
     .dsp-recent-item:hover { border-color: var(--coral); }
     .dsp-recent-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* ── Keys tab (keys-panel.js) ── */
+    body.kp-mode .gallery-only { display: none !important; }
+    .kp { padding: 14px 20px 28px; display: flex; flex-direction: column; gap: 10px; }
+    .kp-head { display: flex; align-items: center; justify-content: space-between; }
+    .kp-title { font: 800 12px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink); }
+    .kp-how { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+    .kp-list { display: flex; flex-direction: column; gap: 14px; }
+    .kp-sec { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .kp-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .kp-sec-title { font: 800 13px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+    .kp-uses { font-size: 11px; line-height: 1.4; color: var(--text-3); margin-bottom: 2px; }
+    .kp-mono { font: 400 10px/1 var(--mono); letter-spacing: .04em; color: var(--text-3); white-space: nowrap; }
+    .kp-money { color: var(--ink); font-weight: 500; }
+    .kp-row { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; background: white; }
+    .kp-row--active { border-color: rgba(121, 183, 145, .55); box-shadow: 0 0 0 3px rgba(121, 183, 145, .10); }
+    .kp-row--dim { background: var(--surface); }
+    .kp-row--dim .kp-name, .kp-row--dim .kp-money { color: var(--text-3); }
+    .kp-row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .kp-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-focus); }
+    .kp-row--active .kp-dot { background: #79B791; box-shadow: 0 0 6px rgba(121, 183, 145, .8); }
+    .kp-name { flex: 1; min-width: 0; padding: 2px 0; border: 0; border-bottom: 1px dashed transparent; background: transparent; color: var(--ink); font: 600 12px/1.2 var(--sans); outline: none; }
+    .kp-name:hover, .kp-name:focus { border-bottom-color: var(--border-focus); }
+    .kp-name--static { border: 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kp-chip { flex: none; padding: 3px 6px; border-radius: 5px; background: var(--surface); color: var(--text-3); font: 500 9px/1 var(--mono); letter-spacing: .08em; }
+    .kp-chip--on { background: rgba(121, 183, 145, .16); color: #3f7a56; }
+    .kp-chip--bad { background: var(--coral-soft); color: var(--coral); }
+    .kp-chip--off { background: var(--surface); color: var(--text-3); }
+    .kp-detail { font-size: 11px; line-height: 1.4; color: var(--text-3); }
+    .kp-detail:empty { display: none; }
+    .kp-detail--bad { color: var(--coral); }
+    .kp-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+    .kp-btn { padding: 5px 8px; border: 1px solid var(--border-focus); border-radius: 6px; background: white; color: var(--ink); font: 600 10px/1 var(--sans); cursor: pointer; }
+    .kp-btn:hover:not(:disabled) { border-color: var(--ink); }
+    .kp-btn:disabled { opacity: .35; cursor: default; }
+    .kp-btn--solid { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .kp-btn--danger:hover:not(:disabled) { border-color: var(--coral); color: var(--coral); }
+    .kp-add { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+    .kp-add-line { display: flex; gap: 5px; }
+    .kp-input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--ink); font: 400 11px/1.2 var(--mono); outline: none; }
+    .kp-input:focus { border-color: var(--border-focus); }
+    .kp-input--label { flex: 0 0 74px; font-family: var(--sans); }
+    .kp-server { font: 400 10px/1.45 var(--mono); color: var(--text-3); padding: 0 2px; }
+    .kp-code { display: block; padding: 7px 9px; border-radius: 7px; background: var(--surface); font: 400 10px/1.4 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-all; }
 
     /* ── Prompt edit tab (mj-quick-edit-settings.js) ── */
     body.qe-mode .gallery-only { display: none !important; }
@@ -1063,12 +1107,16 @@
         aria-controls="qeRoot"
         title="Midjourney: dock keys, and the writer's default model and system prompts (Grow, Describe, quick edit)"
       >MJ settings</button>
+      <button
+        id="keysModeTab" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="keysRoot" title="API keys and sign-ins: fal, Pika, Magnific, Dreamina. Several keys per provider rotate."
+      >Keys</button>
     </div>
 
     <section id="mjqRoot" role="tabpanel" aria-labelledby="queueModeTab" hidden></section>
     <section id="qeRoot" role="tabpanel" aria-labelledby="editModeTab" hidden></section>
     <section id="dsRoot" role="tabpanel" aria-labelledby="describeModeTab" hidden></section>
     <section id="imageEditRoot" role="tabpanel" aria-labelledby="imageEditModeTab" hidden></section>
+    <section id="keysRoot" role="tabpanel" aria-labelledby="keysModeTab" hidden></section>
 
     <section id="addModePanel" class="section" role="tabpanel" aria-labelledby="addModeTab">
       <div class="drop-heading">
@@ -1311,6 +1359,7 @@
   <script src="collection-classification.js"></script>
   <script src="drop-upload.js"></script>
   <script src="image-edit-panel.js"></script>
+  <script src="keys-panel.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

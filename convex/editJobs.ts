@@ -402,7 +402,7 @@ export const retryEdit = ownerMutation({
     await ctx.db.patch(job._id, {
       status: "queued",
       retries: stale && !job.requestId ? job.retries : job.retries + 1,
-      requestId: undefined, statusUrl: undefined, responseUrl: undefined,
+      requestId: undefined, statusUrl: undefined, responseUrl: undefined, credentialRef: undefined,
       error: undefined, errorKind: undefined, finishedAt: undefined, submittedAt: undefined,
       pollCount: 0, updatedAt: now,
     });
@@ -484,6 +484,7 @@ export const recordSubmitted = internalMutation({
   args: {
     jobId: v.id("editJobs"), provider: v.string(), endpoint: v.string(), requestId: v.string(),
     statusUrl: v.optional(v.string()), responseUrl: v.optional(v.string()), estimateUsd: v.number(),
+    credentialRef: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -494,6 +495,7 @@ export const recordSubmitted = internalMutation({
       attempts: withAttempt(job, { provider: args.provider, endpoint: args.endpoint, requestId: args.requestId, at: now }),
       status: "running", provider: args.provider, endpoint: args.endpoint, requestId: args.requestId,
       statusUrl: args.statusUrl, responseUrl: args.responseUrl, estimateUsd: args.estimateUsd,
+      credentialRef: args.credentialRef,
       submittedAt: now, pollCount: 0, updatedAt: now,
     });
     return null;

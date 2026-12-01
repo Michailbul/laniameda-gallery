@@ -114,6 +114,8 @@ function ProviderRow({ provider, order, ownerUserId, row, check, onCheck, onChec
     ? set ? `Connected${row?.account ? ` · ${row.account}` : ""}` : "Not connected"
     : row?.source === "app" ? `Key ···· ${row.hint ?? ""} · saved here`
     : row?.source === "server" ? "Server key" : "No key";
+  // Several keys or sign-ins rotate; the extension's Keys tab orders and pauses them.
+  const rotation = row && row.count > 1 ? ` · ${row.count} ${provider === "magnific" ? "sign-ins" : "keys"} rotate (extension → Keys)` : "";
 
   const onSave = async () => {
     if (provider === "magnific" || !draft.trim()) return;
@@ -146,7 +148,7 @@ function ProviderRow({ provider, order, ownerUserId, row, check, onCheck, onChec
         <div className="lm-set-title">
           <h3>{NAMES[provider]}</h3>
           <span className="lm-set-chip">{provider === "magnific" ? "Plugin" : "API key"}</span>
-          <span className={`lm-set-state${set && !failed ? " on" : ""}`}>{status}</span>
+          <span className={`lm-set-state${set && !failed ? " on" : ""}`}>{status}{rotation}</span>
         </div>
         <p className="lm-set-about">{ABOUT[provider]}</p>
         <p className="lm-set-models">

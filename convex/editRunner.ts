@@ -5,7 +5,7 @@ import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { processMediaInput } from "./ingest";
-import { magnificAccessToken, resolveProviderKey } from "./providerVault";
+import { magnificAccessToken, magnificAccountRefs, noteKey, providerKeyByRef, providerKeyChain } from "./providerVault";
 import {
   buildEditInput, classifyProviderRefusal, editIdempotencyKey, editModelById, estimateEditUsd,
   MAGNIFIC_SPECS, magnificGenerateArgs, magnificUsd, pikaCharge, readFalResult, readFalStatus, readPikaJob,
@@ -32,14 +32,16 @@ type Loaded = {
   job: unknown; sourceUrl?: string; refUrls: string[]; worldName?: string;
   sourceTagIds: Id<"tags">[]; sourceFolderId?: Id<"folders">; folderIds: Id<"folders">[];
 };
-type Submitted = { requestId: string; statusUrl?: string; responseUrl?: string };
+type Submitted = { requestId: string; statusUrl?: string; responseUrl?: string; credentialRef?: string };
 
 /** A billing or auth block: the next route gets the job. */
 class Refused extends Error {
   constructor(message: string, readonly outOfCredit: boolean) { super(message); }
 }
 
-const keyFor = (ctx: ActionCtx, owner: string, provider: "fal" | "pika") => resolveProviderKey(ctx, owner, provider);
+// Several keys per provider rotate (convex/providerVault.ts providerKeyChain): the
+// request remembers which one sent it, and polls ask with that one.
+const keyFor = (ctx: ActionCtx, owner: string, provider: "fal" | "pika", ref?: string) => providerKeyByRef(ctx, owner, provider, ref);
 
 const headersFor = (provider: "fal" | "pika", key: string): Record<string, string> =>
   provider === "fal" ? { Authorization: `Key ${key}` } : { "X-API-Key": key };
@@ -58,15 +60,15 @@ const http = async (method: string, url: string, headers: Record<string, string>
 };
 
 /** A Magnific session on the owner's sign-in; a refusal hands the job to the next route. */
-const magnificSession = async (ctx: ActionCtx, owner: string): Promise<MagnificSession> => {
+const magnificSession = async (ctx: ActionCtx, owner: string, ref?: string): Promise<MagnificSession> => {
   try {
-    const token = await magnificAccessToken(ctx, owner);
+    const token = await magnificAccessToken(ctx, owner, false, ref);
     if (!token) throw new Refused("magnific: not connected (Settings → Connect Magnific)", false);
     try {
       return await openMagnificSession(token);
     } catch (error) {
       if (!(error instanceof MagnificAuthError)) throw error;
-      const fresh = await magnificAccessToken(ctx, owner, true);
+      const fresh = await magnificAccessToken(ctx, owner, true, ref);
       if (!fresh) throw error;
       return await openMagnificSession(fresh);
     }
@@ -84,8 +86,8 @@ const creationId = (out: Record<string, unknown>) => {
 };
 
 /** Upload the frame and references by URL into the world's Magnific project, then start the edit. */
-const submitMagnific = async (ctx: ActionCtx, job: Job, endpoint: string, urls: string[], worldName?: string) => {
-  const session = await magnificSession(ctx, job.ownerUserId);
+const submitMagnificOn = async (ctx: ActionCtx, job: Job, endpoint: string, urls: string[], worldName: string | undefined, ref: string | undefined) => {
+  const session = await magnificSession(ctx, job.ownerUserId, ref);
   try {
     // Out of credit: refuse before uploading anything, so nothing is left behind in Magnific.
     const balance = await session.call("account_balance", {});
@@ -104,7 +106,7 @@ const submitMagnific = async (ctx: ActionCtx, job: Job, endpoint: string, urls: 
     const out = await session.call("images_generate", magnificGenerateArgs(endpoint, job.prompt, identifiers, job.width, job.height, folderReference));
     const creation = (Array.isArray(out.creations) ? out.creations[0] : undefined) as { identifier?: string; credits?: number } | undefined;
     if (!creation?.identifier) throw new Error(`magnific gave no creation: ${JSON.stringify(out).slice(0, 200)}`);
-    return { requestId: creation.identifier, usd: typeof creation.credits === "number" ? magnificUsd(creation.credits) : undefined };
+    return { requestId: creation.identifier, usd: typeof creation.credits === "number" ? magnificUsd(creation.credits) : undefined, ...(ref ? { credentialRef: ref } : {}) };
   } catch (error) {
     if (error instanceof MagnificRefusal) throw new Refused(error.message, error.outOfCredit);
     if (error instanceof MagnificAuthError) throw new Refused("magnific: sign-in expired, reconnect it in Settings", false);
@@ -112,9 +114,28 @@ const submitMagnific = async (ctx: ActionCtx, job: Job, endpoint: string, urls: 
   }
 };
 
+/** Every Magnific sign-in in order: one out of credit or expired hands the job to the next. */
+const submitMagnific = async (ctx: ActionCtx, job: Job, endpoint: string, urls: string[], worldName?: string) => {
+  const accounts = await magnificAccountRefs(ctx, job.ownerUserId);
+  if (!accounts.length) return await submitMagnificOn(ctx, job, endpoint, urls, worldName, undefined);
+  let last: Refused | undefined;
+  for (const { ref } of accounts) {
+    try {
+      const sent = await submitMagnificOn(ctx, job, endpoint, urls, worldName, ref);
+      await noteKey(ctx, ref, { used: true });
+      return sent;
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      await noteKey(ctx, ref, { refused: error.message, outOfCredit: error.outOfCredit });
+      last = error;
+    }
+  }
+  throw last!;
+};
+
 const pollMagnific = async (ctx: ActionCtx, job: Job): Promise<EditPollResult> => {
   let session: MagnificSession;
-  try { session = await magnificSession(ctx, job.ownerUserId); }
+  try { session = await magnificSession(ctx, job.ownerUserId, job.credentialRef); }
   catch (error) { return { state: "error", error: error instanceof Error ? error.message : String(error) }; }
   const out = await session.call("creations_wait", { identifiers: [job.requestId!], timeoutSeconds: 20 });
   const row = (Array.isArray(out.results) ? out.results[0] : undefined) as
@@ -137,8 +158,29 @@ const submit = async (
   const { provider, endpoint } = route;
   if (provider === "magnific") return await submitMagnific(ctx, job, endpoint, urls, worldName);
   const input = buildEditInput(endpoint, job.prompt, urls, job.width, job.height);
-  const key = await keyFor(ctx, job.ownerUserId, provider);
-  if (!key) throw new Refused(`${provider}: no API key (Settings → Edit keys)`, false);
+  const chain = await providerKeyChain(ctx, job.ownerUserId, provider);
+  if (!chain.length) throw new Refused(`${provider}: no API key (extension → Keys, or Settings)`, false);
+  // Each key in order: one the provider refuses (no credit, key refused) is
+  // left out for a while and the next one takes the request.
+  let last: Refused | undefined;
+  for (const { ref, key } of chain) {
+    try {
+      const sent = await submitWithKey(provider, endpoint, input, key, idempotencyKey);
+      await noteKey(ctx, ref, { used: true });
+      return { ...sent, credentialRef: ref };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      await noteKey(ctx, ref, { refused: error.message, outOfCredit: error.outOfCredit });
+      last = error;
+    }
+  }
+  const tried = chain.length > 1 ? ` (all ${chain.length} keys)` : "";
+  throw new Refused(`${last!.message}${tried}`, last!.outOfCredit);
+};
+
+const submitWithKey = async (
+  provider: "fal" | "pika", endpoint: string, input: unknown, key: string, idempotencyKey: string,
+): Promise<Submitted> => {
   if (provider === "fal") {
     const { status, body } = await http("POST", `https://queue.fal.run/${endpoint}`, headersFor("fal", key), input);
     const refusal = classifyProviderRefusal("fal", status, (body as { detail?: unknown } | null)?.detail ?? body);
@@ -160,8 +202,8 @@ const submit = async (
 const pollProvider = async (ctx: ActionCtx, job: Job): Promise<EditPollResult> => {
   const provider = job.provider as EditProvider;
   if (provider === "magnific") return await pollMagnific(ctx, job);
-  const key = await keyFor(ctx, job.ownerUserId, provider);
-  if (!key) return { state: "error", error: `${provider}: no API key (Settings → Edit keys)` };
+  const key = await keyFor(ctx, job.ownerUserId, provider, job.credentialRef);
+  if (!key) return { state: "error", error: `${provider}: the key that sent this request is gone (extension → Keys)` };
   if (provider === "fal") {
     const statusUrl = job.statusUrl ?? `https://queue.fal.run/${job.endpoint}/requests/${job.requestId}/status`;
     const status = await http("GET", statusUrl, headersFor("fal", key));
@@ -177,8 +219,8 @@ const pollProvider = async (ctx: ActionCtx, job: Job): Promise<EditPollResult> =
 };
 
 /** Pika settles the bill a moment after the image: wait for the exact charge a little. */
-const settledPikaCharge = async (ctx: ActionCtx, owner: string, requestId: string) => {
-  const key = await keyFor(ctx, owner, "pika");
+const settledPikaCharge = async (ctx: ActionCtx, owner: string, requestId: string, ref?: string) => {
+  const key = await keyFor(ctx, owner, "pika", ref);
   if (!key) return undefined;
   for (let i = 0; i < 8; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -300,7 +342,7 @@ const land = async (
   result: Extract<EditPollResult, { state: "done" }>,
 ): Promise<void> => {
   let usd = result.usd;
-  if (usd === undefined && result.pendingBill && job.provider === "pika") usd = await settledPikaCharge(ctx, job.ownerUserId, job.requestId!);
+  if (usd === undefined && result.pendingBill && job.provider === "pika") usd = await settledPikaCharge(ctx, job.ownerUserId, job.requestId!, job.credentialRef);
   const exact = usd !== undefined;
   const charged = usd ?? job.estimateUsd;
 

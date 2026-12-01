@@ -266,7 +266,9 @@
     if (!row) return "Could not read the key from the gallery.";
     const who = row.source === "app" ? `Your key ····${row.hint || ""}` : row.source === "server" ? "The gallery's own key" : `No ${keyName()} key: Cloud · ${keyName()} cannot write`;
     const check = row.check?.message ? ` · ${row.check.message}` : "";
-    return `${who}${check}`;
+    // Several keys rotate (the Keys tab lists, orders and pauses them; a pasted key here is added to the end).
+    const more = row.count > 1 ? ` · ${row.count} keys rotate (Keys tab)` : "";
+    return `${who}${check}${more}`;
   }
   async function loadKeys() {
     const provider = keyProvider();

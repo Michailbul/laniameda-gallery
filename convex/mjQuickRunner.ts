@@ -5,7 +5,7 @@ import { makeFunctionReference } from "convex/server";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { processMediaInput } from "./ingest";
-import { resolveProviderKey } from "./providerVault";
+import { noteKey, providerKeyByRef, providerKeyChain } from "./providerVault";
 import { classifyProviderRefusal } from "../lib/edit-models";
 import { FAST_TIMEOUT_MS, fastInput, fastModelById, readFalStatus, readFastImage } from "../lib/mj-fast-helper";
 
@@ -20,7 +20,7 @@ type Work = { run: Run; sourceUrl?: string; refUrls: string[] } | null;
 
 const runForWork = makeFunctionReference<"query", { runId: Id<"mjQuickRuns"> }, Work>("mjQuickRuns:runForWork");
 const claimTake = makeFunctionReference<"mutation", { runId: Id<"mjQuickRuns">; index: number }, boolean>("mjQuickRuns:claimTake");
-const recordSubmitted = makeFunctionReference<"mutation", { runId: Id<"mjQuickRuns">; index: number; requestId: string; statusUrl?: string; responseUrl?: string }, null>("mjQuickRuns:recordSubmitted");
+const recordSubmitted = makeFunctionReference<"mutation", { runId: Id<"mjQuickRuns">; index: number; requestId: string; statusUrl?: string; responseUrl?: string; credentialRef?: string }, null>("mjQuickRuns:recordSubmitted");
 const takeFailed = makeFunctionReference<"mutation", { runId: Id<"mjQuickRuns">; index: number; error: string }, null>("mjQuickRuns:takeFailed");
 const takeLanded = makeFunctionReference<"mutation", {
   runId: Id<"mjQuickRuns">; index: number; falUrl: string; r2Key?: string; thumbR2Key?: string;
@@ -65,29 +65,44 @@ export const submit = internalAction({
     const model = fastModelById(run.model);
     if (!model) return await failAll(`Unknown model ${run.model}.`);
     if (!work.sourceUrl) return await failAll("The frame has no public address.");
-    const key = await resolveProviderKey(ctx, run.ownerUserId, "fal");
-    if (!key) return await failAll("fal: no API key (Settings → Edit keys). Nothing was charged.");
+    // The saved fal keys rotate (convex/providerVault.ts): a key fal refuses is
+    // left out and the take goes to the next one; each take keeps its key for polls.
+    const chain = await providerKeyChain(ctx, run.ownerUserId, "fal");
+    if (!chain.length) return await failAll("fal: no API key (extension → Keys). Nothing was charged.");
+    let at = 0;
 
     const input = fastInput(model, run.instruction, [work.sourceUrl, ...work.refUrls], run.source.width, run.source.height);
     let sent = 0;
     for (const { index } of queued) {
       if (!await ctx.runMutation(claimTake, { runId: run._id, index })) continue;
       try {
-        const { status, body } = await http("POST", `https://queue.fal.run/${model.endpoint}`, key, input);
-        const refusal = classifyProviderRefusal("fal", status, (body as { detail?: unknown } | null)?.detail ?? body);
-        const row = body as { request_id?: string; status_url?: string; response_url?: string } | null;
-        if (refusal.blocked) {
-          await ctx.runMutation(takeFailed, { runId: run._id, index, error: `${refusal.message}. Nothing was charged.` });
-          continue;
+        let refused = "";
+        let landed: { request_id: string; status_url?: string; response_url?: string; ref: string } | null = null;
+        let failed = "";
+        while (at < chain.length && !landed && !failed) {
+          const { ref, key } = chain[at]!;
+          const { status, body } = await http("POST", `https://queue.fal.run/${model.endpoint}`, key, input);
+          const refusal = classifyProviderRefusal("fal", status, (body as { detail?: unknown } | null)?.detail ?? body);
+          const row = body as { request_id?: string; status_url?: string; response_url?: string } | null;
+          if (refusal.blocked) {
+            refused = refusal.message;
+            await noteKey(ctx, ref, { refused: refusal.message, outOfCredit: refusal.outOfCredit });
+            at += 1;
+            continue;
+          }
+          if (status >= 300 || !row?.request_id) { failed = `fal ${status}: ${JSON.stringify(body).slice(0, 300)}`; break; }
+          await noteKey(ctx, ref, { used: true });
+          landed = { request_id: row.request_id, status_url: row.status_url, response_url: row.response_url, ref };
         }
-        if (status >= 300 || !row?.request_id) {
-          await ctx.runMutation(takeFailed, { runId: run._id, index, error: `fal ${status}: ${JSON.stringify(body).slice(0, 300)}` });
+        if (!landed) {
+          const all = chain.length > 1 ? ` (all ${chain.length} fal keys)` : "";
+          await ctx.runMutation(takeFailed, { runId: run._id, index, error: failed || `${refused || "fal refused the key"}${all}. Nothing was charged.` });
           continue;
         }
         await ctx.runMutation(recordSubmitted, {
-          runId: run._id, index, requestId: row.request_id,
-          ...(row.status_url ? { statusUrl: row.status_url } : {}),
-          ...(row.response_url ? { responseUrl: row.response_url } : {}),
+          runId: run._id, index, requestId: landed.request_id, credentialRef: landed.ref,
+          ...(landed.status_url ? { statusUrl: landed.status_url } : {}),
+          ...(landed.response_url ? { responseUrl: landed.response_url } : {}),
         });
         sent += 1;
       } catch (error) {
@@ -114,10 +129,17 @@ export const poll = internalAction({
     const running = run.takes.map((take, index) => ({ take, index })).filter(({ take }) => take.status === "running" && take.requestId);
     if (!running.length) return null;
     const count = await ctx.runMutation(notePoll, { runId: run._id });
-    const key = await resolveProviderKey(ctx, run.ownerUserId, "fal");
+    // Each take asks with the key that sent it.
+    const keys = new Map<string, string | undefined>();
+    const keyFor = async (ref?: string) => {
+      const name = ref ?? "";
+      if (!keys.has(name)) keys.set(name, await providerKeyByRef(ctx, run.ownerUserId, "fal", ref));
+      return keys.get(name);
+    };
     const timedOut = Date.now() - (run.submittedAt ?? run.createdAt) > FAST_TIMEOUT_MS;
     let still = 0;
     for (const { take, index } of running) {
+      const key = await keyFor(take.credentialRef);
       if (!key) { await ctx.runMutation(takeFailed, { runId: run._id, index, error: "fal: the key is gone (Settings → Edit keys)." }); continue; }
       try {
         const statusUrl = take.statusUrl ?? `https://queue.fal.run/${run.endpoint}/requests/${take.requestId}/status`;
