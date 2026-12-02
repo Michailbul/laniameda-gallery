@@ -2,7 +2,7 @@
   "mcpServers": {
     "gallery": {
       "type": "http",
-      "url": "https://gallery.laniameda.space/api/mcp",
+      "url": "https://gallery.laniameda.com/api/mcp",
       "headers": {
         "Authorization": "Bearer ${user_config.gallery_token}"
       }

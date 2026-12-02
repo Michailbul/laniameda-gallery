@@ -8,11 +8,14 @@ export const MAGNIFIC_ISSUER = "https://auth.magnific.com/realms/mcp";
 export const MAGNIFIC_AUTHORIZE_URL = `${MAGNIFIC_ISSUER}/protocol/openid-connect/auth`;
 export const MAGNIFIC_TOKEN_URL = `${MAGNIFIC_ISSUER}/protocol/openid-connect/token`;
 export const MAGNIFIC_SCOPE = "openid profile email mcp:custom-audience";
-// A public client registered for the gallery on 3 Nov 2026 (dynamic client
-// registration, PKCE, no secret). Its redirect URIs are
-// https://gallery.laniameda.space/api/settings/magnific/callback and
-// http://localhost/api/settings/magnific/callback (any port).
-export const MAGNIFIC_CLIENT_ID = "d4478f2d-9ab6-4c4e-ab13-ed82575dd5d2";
+// A public client registered for the gallery on 2 Dec 2026 (dynamic client
+// registration, PKCE, no secret), when the gallery moved to laniameda.com. Its
+// redirect URIs are https://gallery.laniameda.com/api/settings/magnific/callback,
+// the old https://gallery.laniameda.space one and
+// http://localhost/api/settings/magnific/callback. Saved sign-ins keep the
+// client they were made with (tokens.clientId), so the 3 Nov client
+// d4478f2d-9ab6-4c4e-ab13-ed82575dd5d2 still refreshes its tokens.
+export const MAGNIFIC_CLIENT_ID = "3ee7252f-23a7-44d8-a370-d5ce545f71cf";
 export const MAGNIFIC_CALLBACK_PATH = "/api/settings/magnific/callback";
 
 export type MagnificTokens = {

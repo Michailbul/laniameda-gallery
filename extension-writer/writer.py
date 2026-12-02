@@ -21,6 +21,8 @@ its first refusal. A run counts as hung when Claude sends nothing for
 `idleSeconds` (it streams while it thinks and writes), and every request stays
 inside a budget shorter than the extension's own wait, so a slow account hands
 over to the next one instead of running the extension out of time.
+Domain (1.6.1, 2 Dec 2026): frames on gallery.laniameda.com count as gallery
+images; the old gallery.laniameda.space address is kept for old links.
 Dreamina (1.6.0, 1 Dec 2026): the extension's Keys tab asks this bridge about
 the Dreamina CLI on this Mac (`dreamina-canvas` or `dreamina`), because its
 sign-in lives in this user's own credential store and a browser cannot run it.
@@ -31,7 +33,7 @@ sign-in lives in this user's own credential store and a browser cannot run it.
 import base64, json, os, queue, re, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 HOME = os.path.expanduser("~")
 CONF_DIR = os.path.join(HOME, ".config", "laniameda", "writer")
 MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
@@ -43,7 +45,7 @@ DEFAULTS = {
     # chrome-extension ids allowed to call: the store copy, plus unpacked copies found by install.sh.
     "extensions": ["nlhmjpghlanlanpapgigmacjbnjoancb"],
     # Picture links the bridge may download itself. Midjourney's CDN is never fetched here: the extension sends the bytes.
-    "imageHosts": ["pub-ad6ed85f12d147539181afa324bead00.r2.dev", "gallery.laniameda.space"],
+    "imageHosts": ["pub-ad6ed85f12d147539181afa324bead00.r2.dev", "gallery.laniameda.com", "gallery.laniameda.space"],
     # One account's longest run, and the longest silence (no stream event) before a run counts as hung.
     "timeoutSeconds": 90,
     "idleSeconds": 45,

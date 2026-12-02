@@ -12,7 +12,7 @@ const authConfig = {
     {
       type: "customJwt" as const,
       applicationID: "laniameda-gallery",
-      issuer: "https://gallery.laniameda.space",
+      issuer: "https://gallery.laniameda.com",
       jwks: `data:text/plain;charset=utf-8;base64,${btoa(process.env.CONVEX_AUTH_JWKS!.trim())}`,
       algorithm: "RS256" as const,
     },

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { GALLERY_SKILL_RESOURCES, buildGalleryLlmsIndex, gallerySkillResourceResponse, isGallerySkillOwner } from "../lib/server/gallery-skill-resources";
 
-const request = (path: string, headers?: HeadersInit) => new Request(`https://gallery.laniameda.space/skills/laniameda-gallery/${path}`, { headers });
+const request = (path: string, headers?: HeadersInit) => new Request(`https://gallery.laniameda.com/skills/laniameda-gallery/${path}`, { headers });
 const permit = { authorizeOwner: async () => null };
 // The version the skill's own frontmatter declares, so a bump never breaks this suite.
 const skillVersion = async () => /^version:\s*([^\r\n]+)$/m.exec(await readFile(join(process.cwd(), "skills/laniameda-gallery/SKILL.md"), "utf8"))![1]!.trim();

@@ -28,7 +28,7 @@ describe("round email", () => {
     const mail = composeRoundMail({ ...data, publicUrl: undefined, note: "<b>bold</b>", fresh: 520 }, { email: "pat@example.com" });
     expect(mail.html).toContain("&lt;b&gt;bold&lt;/b&gt;");
     expect(mail.html).toContain("Hi pat,");
-    expect(mail.text).toContain("https://gallery.laniameda.space/review/cassandra");
+    expect(mail.text).toContain("https://gallery.laniameda.com/review/cassandra");
     expect(mail.text).not.toContain("of them new");
   });
 });

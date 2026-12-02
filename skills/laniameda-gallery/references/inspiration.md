@@ -1,6 +1,6 @@
 # Inspiration review: references, project takes and Michael's verdicts
 
-`https://gallery.laniameda.space/inspiration` is the library of references
+`https://gallery.laniameda.com/inspiration` is the library of references
 Michael saved and the project takes made from them. A reference stays a
 reference: registering it never moves, retags or files its media, and a take
 is a draft until he approves it and then, separately, promotes it.

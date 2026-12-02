@@ -55,7 +55,7 @@ export const resolveGalleryToken = (env = globalThis.process?.env ?? {}) =>
  */
 export function createGalleryClient(options = {}) {
   const token = options.token ?? resolveGalleryToken();
-  const apiUrl = (options.apiUrl ?? globalThis.process?.env?.LANIAMEDA_GALLERY_API_URL ?? "https://gallery.laniameda.space").replace(/\/+$/, "");
+  const apiUrl = (options.apiUrl ?? globalThis.process?.env?.LANIAMEDA_GALLERY_API_URL ?? "https://gallery.laniameda.com").replace(/\/+$/, "");
   const requestFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 300_000;
   const maxCalls = options.maxCalls ?? 1000;

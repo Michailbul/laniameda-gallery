@@ -579,8 +579,8 @@
   const FEED_CONFIRM_MS = 25000;
   const BAR_POLL_MS = 600;
   const ROUTE_PATH = "/api/extension/mj-queue";
-  const CANONICAL_API_HOST = "gallery.laniameda.space";
-  const LEGACY_API_HOSTS = ["laniameda.gallery", "laniameda-galery.vercel.app"];
+  const CANONICAL_API_HOST = "gallery.laniameda.com";
+  const LEGACY_API_HOSTS = ["gallery.laniameda.space", "laniameda.gallery", "laniameda-galery.vercel.app"];
   const TRANSIENT = /message port closed|receiving end does not exist/i;
   const PANEL_BATCH_KEY = "stgMjqBatch";
   const DOCK_WORLD_KEY = "stgMoodboardWorld";

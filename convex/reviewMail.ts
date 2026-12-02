@@ -35,7 +35,7 @@ type MailData = {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export const composeRoundMail = (data: MailData, reviewer: { email: string; name?: string }) => {
-  const url = data.publicUrl || `https://gallery.laniameda.space/review/${data.slug}`;
+  const url = data.publicUrl || `https://gallery.laniameda.com/review/${data.slug}`;
   const hi = firstName(reviewer.name, reviewer.email);
   const what = [
     plural(data.frames, "frame"),

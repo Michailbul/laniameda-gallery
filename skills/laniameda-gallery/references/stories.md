@@ -99,7 +99,7 @@ scripts can run to hundreds of KB). The result carries `count`, `limit`,
 `truncated` and, when truncated, `next.updatedBefore`: pass it as
 `updatedBefore` for the following page. `get_story` reads one record in full.
 `get_story`, `save_story` and `update_story` return the story with its gallery page as `url`
-(`https://gallery.laniameda.space/stories/<id>`), for Michael to open. The browser offers world,
+(`https://gallery.laniameda.com/stories/<id>`), for Michael to open. The browser offers world,
 status, and type filters and keyword search over the returned texts.
 
 ## From story to storybook

@@ -16,7 +16,7 @@ This file is the implementation-facing contract for any agent skill that decides
 Claude/Codex agents prefer the available hosted Gallery MCP. Local stdio and
 the dependency-free Bun client reach the same owner-token app APIs:
 
-- Hosted MCP: https://gallery.laniameda.space/api/mcp; local stdio: `bun run mcp:gallery`
+- Hosted MCP: https://gallery.laniameda.com/api/mcp; local stdio: `bun run mcp:gallery`
 - Runtime env: `LANIAMEDA_GALLERY_API_URL` + `LANIAMEDA_GALLERY_AGENT_TOKEN`
 - Write route: `POST /api/agent/ingest`
 - Read/search route: `POST /api/agent/gallery`

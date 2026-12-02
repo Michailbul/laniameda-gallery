@@ -65,7 +65,7 @@ const retryFailedBtn = document.getElementById("retryFailed");
 const uploadStatusEl = document.getElementById("uploadStatus");
 
 const SAVE_ROUTE_PATH = "/api/extension/save";
-const CANONICAL_API_HOST = "gallery.laniameda.space";
+const CANONICAL_API_HOST = "gallery.laniameda.com";
 const DEFAULT_API_URL = `https://${CANONICAL_API_HOST}${SAVE_ROUTE_PATH}`;
 const DISABLED_HOSTS_KEY = "disabledHosts";
 const DEFAULT_FOLDER_ID_KEY = "defaultFolderId";
@@ -82,6 +82,7 @@ const LAST_FOLDER_ID_KEY = "lastFolderId";
 const LAST_COLLECTION_PILLAR_KEY = "lastCollectionPillar";
 // Keep in sync with background.js — both rewrite stored URLs off older hosts.
 const LEGACY_API_HOSTS = new Set([
+  "gallery.laniameda.space",
   "laniameda.gallery",
   "laniameda-galery.vercel.app",
 ]);

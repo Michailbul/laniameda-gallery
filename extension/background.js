@@ -15,7 +15,7 @@ importScripts(
 
 const saveTargets = globalThis.SaveToGallerySaveTargets;
 
-const CANONICAL_API_HOST = "gallery.laniameda.space";
+const CANONICAL_API_HOST = "gallery.laniameda.com";
 const SAVE_ROUTE_PATH = "/api/extension/save";
 const BOOKMARK_ROUTE_PATH = "/api/extension/design/save";
 const FOLDERS_ROUTE_PATH = "/api/extension/folders";
@@ -40,6 +40,7 @@ const DEFAULT_API_URL = `https://${CANONICAL_API_HOST}${SAVE_ROUTE_PATH}`;
 // Installs that stored an older host rewrite themselves to CANONICAL_API_HOST on
 // the next call, so nobody has to re-enter the API URL after a domain move.
 const LEGACY_API_HOSTS = new Set([
+  "gallery.laniameda.space",
   "laniameda.gallery",
   "laniameda-galery.vercel.app",
 ]);
@@ -77,6 +78,7 @@ const DISABLED_HOSTS_KEY = "disabledHosts";
 // as "Failed to fetch remote media".
 const MAX_INLINE_CAPTURE_BYTES = 2_200_000;
 const BUILTIN_DISABLED_HOSTS = [
+  "gallery.laniameda.com",
   "gallery.laniameda.space",
   "laniameda.gallery",
   "laniameda-galery.vercel.app",

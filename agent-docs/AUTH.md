@@ -5,7 +5,7 @@ Last updated: 2026-10-08
 ## Current model
 
 - Human login uses Telegram; agents use scoped bearer tokens or hosted MCP OAuth.
-- The main address, `https://gallery.laniameda.space/`, renders Telegram login
+- The main address, `https://gallery.laniameda.com/`, renders Telegram login
   when signed out and the private gallery when signed in. It does not redirect
   signed-out owners to the public profile.
 - Public selected-work pages have a visible **My gallery** link back to `/`.
@@ -56,7 +56,7 @@ Agent clients:
 
 ```bash
 LANIAMEDA_GALLERY_AGENT_TOKEN=...    # owner-issued scoped token
-LANIAMEDA_GALLERY_API_URL=https://gallery.laniameda.space
+LANIAMEDA_GALLERY_API_URL=https://gallery.laniameda.com
 ```
 
 Direct local/admin compatibility scripts additionally need the repository owner
@@ -89,7 +89,7 @@ DEV_AUTH_FIRST_NAME=Michael
 Optional host config:
 
 ```bash
-APP_CANONICAL_HOST=gallery.laniameda.space
+APP_CANONICAL_HOST=gallery.laniameda.com
 ```
 
 - Use this when production can be reached from multiple Vercel aliases. Telegram auth is origin-bound, so unregistered aliases should 308-redirect to the canonical host before rendering the widget.

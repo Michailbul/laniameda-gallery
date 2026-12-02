@@ -20,7 +20,7 @@ Each style is one record (`style:<id>`) with:
 | raises, lowers | What pushes the look up and what breaks it, with numbers when measured |
 | lock | The style lock story (`package_style`) holding the long recipe text |
 
-The styles page shows it: `https://gallery.laniameda.space/w/<world>/styles[/<style slug>]`
+The styles page shows it: `https://gallery.laniameda.com/w/<world>/styles[/<style slug>]`
 (`list_styles` and `get_style` return the `url`). Full width, no sidebar: every
 style of the universe across the top as cover cards, grouped by family; under
 it one band with the style's name, its line and its moodboards and profiles by

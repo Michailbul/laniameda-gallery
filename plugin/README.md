@@ -1,6 +1,6 @@
 # laniameda-gallery
 
-A Claude Code plugin that connects an agent to [laniameda.gallery](https://gallery.laniameda.space)
+A Claude Code plugin that connects an agent to [laniameda.gallery](https://gallery.laniameda.com)
 and teaches it to work inside Michael's story worlds the way it works in a code repo. Each world
 has a `WORLD.md` (its CLAUDE.md), a `LEARNINGS.md` filled from Michael's picks and comments,
 shelves, storybooks, moodboards and Midjourney profiles. Every agent write goes into a journal
@@ -10,7 +10,7 @@ What it ships:
 
 | Part | Name | Does |
 |---|---|---|
-| MCP server | `gallery` | The hosted gallery MCP at `https://gallery.laniameda.space/api/mcp`, authenticated with your token. |
+| MCP server | `gallery` | The hosted gallery MCP at `https://gallery.laniameda.com/api/mcp`, authenticated with your token. |
 | Skill | `gallery-worlds` | The world loop: open, read, look, act with a session label, check the journal, learn, undo. |
 | Command | `/laniameda-gallery:world <world>` | A 10-line briefing on one world. |
 | Command | `/laniameda-gallery:journal [world] [session]` | Recent changes grouped by session, with undo calls. |
@@ -18,7 +18,7 @@ What it ships:
 
 ## Install
 
-1. Get a token: sign in at https://gallery.laniameda.space/agents and create an agent token.
+1. Get a token: sign in at https://gallery.laniameda.com/agents and create an agent token.
 2. Add the marketplace and install:
 
    ```bash
@@ -80,7 +80,7 @@ releases.
 
 ## Privacy
 
-The plugin sends requests only to `https://gallery.laniameda.space/api/mcp`, with your agent
+The plugin sends requests only to `https://gallery.laniameda.com/api/mcp`, with your agent
 token as a Bearer header. It reads and writes the gallery data of the account that owns the token
 and nothing else. The token is stored in the OS keychain by Claude Code and is never printed by the
 plugin or its hook. The plugin collects no analytics and sends nothing to third parties. Gallery

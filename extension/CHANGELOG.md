@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.48.1 (2 Dec 2026)
+
+- The gallery moved to gallery.laniameda.com after laniameda.space lapsed.
+  A saved API URL on the old address rewrites itself to the new one on the
+  next call, so nothing needs re-entering. The extension stays off both
+  addresses.
+
 ## 0.48.0 (1 Dec 2026)
 
 - New Keys tab in the side panel. Add as many fal and Pika keys as you like,

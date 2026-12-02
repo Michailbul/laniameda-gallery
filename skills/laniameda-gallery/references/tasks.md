@@ -1,7 +1,7 @@
 # Tasks: the queue between Michael's review and the agents' work
 
 The gallery keeps a task queue, shown as **Tasks** in the sidebar (with the
-count waiting) and at `https://gallery.laniameda.space/tasks`. Every world
+count waiting) and at `https://gallery.laniameda.com/tasks`. Every world
 also has a Tasks tab next to Instructions and Journal. A task is one piece of
 work: a title, a markdown brief, a priority, typed links to the objects it
 concerns, and a timeline of claims, comments and status changes.

@@ -61,5 +61,5 @@ id and prefix. Hand the file's contents to the collaborator privately. Revoking
 works at once; the token also shows on `/agents` (label "Guest: look only,
 chosen shelves") with its Revoke button.
 
-The collaborator's agent connects to `https://gallery.laniameda.space/api/mcp`
+The collaborator's agent connects to `https://gallery.laniameda.com/api/mcp`
 with `Authorization: Bearer <token>`.

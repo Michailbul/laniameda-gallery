@@ -16,7 +16,7 @@ Technical notes and lessons learned. Update this when you hit a quirk.
   canonical host (proxy.ts). Without the key on the machine, review-page
   changes are exercised live after merge, writes on `cassandra-test` only.
 - The R2 public bucket answers CORS only for `http://localhost:3317`; the
-  review's addresses (gallery.laniameda.space, mishabuloichyk.com) get no
+  review's addresses (gallery.laniameda.com, mishabuloichyk.com) get no
   `Access-Control-Allow-Origin`, so a canvas cannot read its images. The
   review page reads thumbnails through `api/download?thumb=<key>`.
 

@@ -45,7 +45,7 @@ publishes, features or deletes anything.
 ## Notification
 
 `compileAll` schedules `newspaper.notify` after each edition. It sends
-"Morning newspaper <date>: N done, M need you — https://gallery.laniameda.space/newspaper/<date>"
+"Morning newspaper <date>: N done, M need you — https://gallery.laniameda.com/newspaper/<date>"
 to the owner's Telegram chat (their Telegram id) through the bot in
 `TELEGRAM_NOTIFY_BOT_TOKEN` (legacy fallback `TELEGRAM_BOT_TOKEN`), the same
 variable `convex/notifications.ts` uses for the "Saved" messages. Without the

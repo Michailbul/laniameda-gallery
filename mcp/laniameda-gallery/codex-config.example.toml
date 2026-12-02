@@ -2,7 +2,7 @@
 # Export LANIAMEDA_GALLERY_AGENT_TOKEN in your shell profile; the token never
 # lands in this file.
 [mcp_servers.laniameda-gallery]
-url = "https://gallery.laniameda.space/api/mcp"
+url = "https://gallery.laniameda.com/api/mcp"
 bearer_token_env_var = "LANIAMEDA_GALLERY_AGENT_TOKEN"
 
 # Local stdio server instead (adds filePath uploads). Use one block, not both.
@@ -11,5 +11,5 @@ bearer_token_env_var = "LANIAMEDA_GALLERY_AGENT_TOKEN"
 # args = ["/absolute/path/to/laniameda.gallery/mcp/laniameda-gallery/server.ts"]
 #
 # [mcp_servers.laniameda-gallery.env]
-# LANIAMEDA_GALLERY_API_URL = "https://gallery.laniameda.space"
+# LANIAMEDA_GALLERY_API_URL = "https://gallery.laniameda.com"
 # LANIAMEDA_GALLERY_AGENT_TOKEN = "lgat_..."

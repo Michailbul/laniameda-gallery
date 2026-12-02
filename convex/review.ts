@@ -1801,7 +1801,7 @@ export const itemDetail = query({
       midjourney: asset.midjourneyMetadata,
       codeNames,
       style: style ? { id: style._id, name: style.name, line: style.line, recipes: await styleRecipeSummary(ctx, style) } : null,
-      galleryUrl: `https://gallery.laniameda.space/?asset=${asset._id}`,
+      galleryUrl: `https://gallery.laniameda.com/?asset=${asset._id}`,
     };
   },
 });

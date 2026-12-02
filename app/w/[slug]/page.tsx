@@ -16,7 +16,7 @@ type Props = {
 // 404 a crawler could keep.
 const loadFirstScreen = loadWorldFirstScreen;
 
-const CANONICAL_ORIGIN = "https://gallery.laniameda.space";
+const CANONICAL_ORIGIN = "https://gallery.laniameda.com";
 
 const one = (value: string | string[] | undefined) =>
   Array.isArray(value) ? value[0] : value;

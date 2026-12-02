@@ -4,7 +4,7 @@ Updated 8 October 2026. One tool surface lives in mcp/laniameda-gallery/tools.ts
 hosted HTTP and local stdio call authenticated /api/agent/* routes. Tools derive
 owner from the token; agents never supply ownerUserId or server signing keys.
 
-Hosted MCP: https://gallery.laniameda.space/api/mcp, using OAuth or an owner-issued
+Hosted MCP: https://gallery.laniameda.com/api/mcp, using OAuth or an owner-issued
 LANIAMEDA_GALLERY_AGENT_TOKEN. Local stdio: bun run mcp:gallery with the token and
 optional LANIAMEDA_GALLERY_API_URL. Do not host a shared stdio process that reads
 one user's env token. Tokens are issued/revoked through /agents.

@@ -2,7 +2,7 @@
 
 Same tools (`tools.ts`), three ways in:
 
-- **Hosted, OAuth**: `https://gallery.laniameda.space/api/mcp`. Add it as a
+- **Hosted, OAuth**: `https://gallery.laniameda.com/api/mcp`. Add it as a
   connector and sign in; no token to copy. Owner only for now.
 - **Hosted, bearer token**: the same URL with `Authorization: Bearer lgat_...`.
   For anything that cannot open a browser: cloud sessions, CI, Codex.
@@ -26,12 +26,12 @@ everything from the `401` it gets on first contact.
 Claude Code:
 
 ```bash
-claude mcp add --transport http laniameda-gallery https://gallery.laniameda.space/api/mcp
+claude mcp add --transport http laniameda-gallery https://gallery.laniameda.com/api/mcp
 ```
 
 Then run `/mcp` in Claude Code and pick Authenticate. claude.ai / Claude Desktop:
 Settings → Connectors → Add custom connector, URL
-`https://gallery.laniameda.space/api/mcp`.
+`https://gallery.laniameda.com/api/mcp`.
 
 The browser opens `/oauth/authorize`. Sign in with Telegram if asked, then
 approve. Approval mints an agent token labelled `MCP · <client name>` (365
@@ -58,7 +58,7 @@ projects:
 
 ```bash
 claude mcp add --transport http --scope user laniameda-gallery \
-  https://gallery.laniameda.space/api/mcp \
+  https://gallery.laniameda.com/api/mcp \
   --header "Authorization: Bearer ${LANIAMEDA_GALLERY_AGENT_TOKEN}"
 ```
 
@@ -66,7 +66,7 @@ Codex (`~/.codex/config.toml`):
 
 ```toml
 [mcp_servers.laniameda-gallery]
-url = "https://gallery.laniameda.space/api/mcp"
+url = "https://gallery.laniameda.com/api/mcp"
 bearer_token_env_var = "LANIAMEDA_GALLERY_AGENT_TOKEN"
 ```
 
@@ -75,7 +75,7 @@ cloud environment:
 
 - Environment variable `LANIAMEDA_GALLERY_AGENT_TOKEN=lgat_...`. In Codex cloud
   it must be a variable; secrets are removed before the agent runs.
-- Allowed network domains: `gallery.laniameda.space` (API),
+- Allowed network domains: `gallery.laniameda.com` (API),
   `laniameda-gallery-videos.549ed200949b388f171b696e6ea7d033.r2.cloudflarestorage.com`
   (uploads), `pub-ad6ed85f12d147539181afa324bead00.r2.dev` (media).
 
@@ -95,7 +95,7 @@ node skills/laniameda-gallery/scripts/gallery.mjs search_gallery '{"query":"rain
 Or with nothing but `curl`:
 
 ```bash
-curl -sS https://gallery.laniameda.space/api/mcp \
+curl -sS https://gallery.laniameda.com/api/mcp \
   -H "authorization: Bearer $LANIAMEDA_GALLERY_AGENT_TOKEN" \
   -H "content-type: application/json" -H "accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_connection","arguments":{}}}'
