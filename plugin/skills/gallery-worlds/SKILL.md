@@ -181,6 +181,7 @@ The full gallery skill is live on the server and changes with it. Fetch what the
 
 - `get_skill_instructions {resource: "SKILL.md"}`: saving media, tags, provenance, bookmarks.
 - `references/intake.md`: inspiration Michael sends with a project word.
+- `references/cinematic-shots.md`: film frames Michael screenshotted because he likes the shot (crop, shot card, CINEMATIC SHOTS, moodboard, reuse).
 - `references/storybooks.md`, `references/stories.md`, `references/characters.md`.
 - `references/moodboards.md`, `references/midjourney-srefs.md`, `references/inbox.md`.
 - `references/query.md`, `references/ingest.md`, `references/data-model.md`.
