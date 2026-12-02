@@ -51,9 +51,9 @@ const SELECTED_WORKS_LIMIT = 120;
 // Membership reads over-fetch by this factor before the isPublic filter, so a
 // set whose recent members are private still fills its limit.
 const PUBLIC_OVERFETCH = 3;
-// Public assets read to find the featured ones. The reel itself is uncapped:
-// every piece the owner featured is on the page, in their order.
-const FEATURED_SCAN_LIMIT = 2000;
+// Ceiling on the featured reel, read straight from the featured index. Every
+// piece the owner featured is on the page, in their order, up to this many.
+const FEATURED_REEL_LIMIT = 500;
 
 const previewAssetValidator = v.object({
   assetId: v.id("assets"),
@@ -598,13 +598,13 @@ export const getShowcaseHome = query({
     const featuredReelAssets = (
       await ctx.db
         .query("assets")
-        .withIndex("by_isPublic_createdAt", (q) =>
-          q.eq("isPublic", true).gte("createdAt", 0),
+        .withIndex("by_isPublic_isFeatured_createdAt", (q) =>
+          q.eq("isPublic", true).eq("isFeatured", true).gte("createdAt", 0),
         )
         .order("desc")
-        .take(FEATURED_SCAN_LIMIT)
+        .take(FEATURED_REEL_LIMIT)
     )
-      .filter((a) => a.isFeatured === true && isShowcaseOwner(a.ownerUserId))
+      .filter((a) => isShowcaseOwner(a.ownerUserId))
       .sort((a, b) => {
         // HIGHER first — the same convention as the schema comment. This used to sort ascending, which silently
         // inverted the owner's intent: `setAssetOrderPriority("top")` writes
