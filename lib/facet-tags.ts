@@ -16,6 +16,8 @@
 // touched: the classifier fills gaps, it does not overrule a person or an agent.
 
 export const FACET_MODEL = "gpt-6-luna";
+/** The model that tags new pictures and videos since 2 Dec 2026 (convex/tagClassify.ts); FACET_MODEL stays for the search judge. */
+export const GEMINI_FACET_MODEL = "gemini-decision-1";
 export const FACETS_VERSION = 2;
 
 type Choice = { kind: "choice"; ask: string; options: Record<string, string> };
@@ -104,6 +106,28 @@ export const buildFacetRequest = (jpegBase64: string) => ({
       : { type: "predicate", instructions: question.ask };
   }),
 });
+
+/** The questions for Gemini Decision (and Jev): choices carry their descriptions as criteria, yes/no questions are noul. */
+export const buildGeminiQuestions = () =>
+  Object.fromEntries(KEYS.map((key) => {
+    const question = FACET_QUESTIONS[key]!;
+    return [key, question.kind === "choice"
+      ? { type: "choice" as const, instructions: question.ask, criteria: question.options }
+      : { type: "noul" as const, instructions: question.ask }];
+  }));
+
+/** Gemini Decision's answers by question key, in the compact shape the rule reads. */
+export const compactGeminiAnswers = (answers: Record<string, { choice?: string; confidence?: number; noul?: number }>): FacetAnswers => {
+  const out: FacetAnswers = {};
+  for (const key of KEYS) {
+    const answer = answers[key];
+    if (!answer) continue;
+    if (FACET_QUESTIONS[key]!.kind === "yesno") {
+      if (typeof answer.noul === "number") out[key] = { p: round(answer.noul) };
+    } else if (answer.choice) out[key] = { choice: answer.choice, confidence: round(answer.confidence ?? 0) };
+  }
+  return out;
+};
 
 type RawAnswer = { choice?: string; probability?: number; probabilities?: { label?: string; value?: string; probability: number }[] };
 
