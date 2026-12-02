@@ -80,14 +80,14 @@ const describeAssetAction = makeFunctionReference<"action">(
 const DESCRIBE_DELAY_MS = 1_000;
 const autoDescriptionsEnabled = () =>
   process.env.AGENT_DESCRIPTIONS_ENABLED?.trim().toLowerCase() === "true";
-// Tags every new picture with OpenAI's Decisions API: piece type, medium,
+// Tags every new picture and video with Gemini Decision: piece type, medium,
 // setting, light, shot, character sheet, romance, horror, design and vehicle
 // facets. It runs before the first describe/index and hands that step on.
 // See convex/tagClassify.ts.
 const classifyAssetAction = makeFunctionReference<"action">("tagClassify:classifyAsset");
 const tagClassifyEnabled = () =>
   process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" &&
-  Boolean(process.env.OPENAI_API_KEY?.trim());
+  Boolean(process.env.GEMINI_API_KEY?.trim());
 
 const nullableStringValidator = v.optional(v.union(v.null(), v.string()));
 const assetKindValidator = v.union(v.literal("image"), v.literal("video"));

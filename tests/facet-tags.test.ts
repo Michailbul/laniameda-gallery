@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildFacetRequest, compactAnswers, decideFacetTags, FACET_QUESTIONS } from "../lib/facet-tags";
+import { buildFacetRequest, buildGeminiQuestions, compactAnswers, compactGeminiAnswers, decideFacetTags, FACET_QUESTIONS } from "../lib/facet-tags";
 
 const sure = (choice: string, confidence = 0.97) => ({ choice, confidence });
 const names = (tags: { name: string }[]) => tags.map((tag) => tag.name).sort();
@@ -103,4 +103,18 @@ test("compactAnswers maps the ordered answers back to their keys", () => {
     ? { choice: "render_3d", probability: 0.5, probabilities: [{ value: "render_3d", probability: 0.98765 }] }
     : key === "horror" ? { probability: 0.9 } : {});
   expect(compactAnswers(answers)).toEqual({ medium: { choice: "render_3d", confidence: 0.988 }, horror: { p: 0.9 } });
+});
+
+describe("Gemini Decision answers", () => {
+  test("one question per facet, choices as criteria and yes/no as noul", () => {
+    const questions = buildGeminiQuestions();
+    expect(Object.keys(questions)).toEqual(Object.keys(FACET_QUESTIONS));
+    expect(questions.medium?.type).toBe("choice");
+    expect(questions.romance?.type).toBe("noul");
+  });
+
+  test("compacts choice confidence and noul probability for the rule", () => {
+    expect(compactGeminiAnswers({ medium: { choice: "live_action", confidence: 0.84321 }, romance: { noul: 0.1234 }, shot: {} }))
+      .toEqual({ medium: { choice: "live_action", confidence: 0.843 }, romance: { p: 0.123 } });
+  });
 });

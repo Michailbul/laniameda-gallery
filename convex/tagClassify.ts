@@ -4,20 +4,22 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, type ActionCtx } from "./_generated/server";
-import { FACETS_VERSION, FACET_MODEL, buildFacetRequest, compactAnswers } from "../lib/facet-tags";
+import { FACETS_VERSION, GEMINI_FACET_MODEL, buildGeminiQuestions, compactGeminiAnswers } from "../lib/facet-tags";
+import { DecisionUnavailable, askGeminiDecision, type DecisionInput } from "./decisionGemini";
 
-// Auto-tagging of every new picture with OpenAI's Decisions API (gpt-6-luna;
-// Jev until 2 Nov 2026). createAsset schedules classifyAsset before the
+// Auto-tagging of every new picture and video with Gemini Decision (2 Dec
+// 2026; OpenAI's gpt-6-luna from 2 Nov, Jev before). Measured that day on the
+// real questions: about 1,760 tokens a piece at $0.10 per million (~$0.00018),
+// against ~24,600 for Jev ($0.042 per million) and ~3,900 for Luna. Gemini
+// takes the picture or video by public URL, so there is no JPEG step. createAsset schedules classifyAsset before the
 // asset's first index, so the tags it adds are in the search text; whatever
 // happens here, the describe or index step it was handed runs afterwards.
-// Off unless the deployment sets TAG_CLASSIFY_ENABLED=true and OPENAI_API_KEY.
+// Off unless the deployment sets TAG_CLASSIFY_ENABLED=true and GEMINI_API_KEY.
 
-const API_URL = "https://api.openai.com/v1/decisions";
 const MAX_BYTES = 40 * 1024 * 1024;
 const LONG_SIDE = 1024;
 const MIN_SIDE = 280;
 const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000] as const;
-const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 const getClassifySourceRef = makeFunctionReference<"query">("assetClassifications:getClassifySource");
 const saveClassificationRef = makeFunctionReference<"mutation">("assetClassifications:saveClassification");
@@ -29,7 +31,7 @@ const reindexAssetRef = makeFunctionReference<"action">("semanticIndex:reindexAs
 const fileOnShelvesRef = makeFunctionReference<"action">("shelfClassify:fileOnShelves");
 
 export const tagsEnabled = () =>
-  process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && Boolean(process.env.OPENAI_API_KEY?.trim());
+  process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && Boolean(process.env.GEMINI_API_KEY?.trim());
 
 type Sharp = (typeof import("sharp"))["default"];
 let sharpLoader: Promise<Sharp> | undefined;
@@ -66,17 +68,28 @@ class DecisionError extends Error {
   }
 }
 
-const askOpenAI = async (jpegBase64: string) => {
-  const response = await fetch(API_URL, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}`, "Content-Type": "application/json" },
-    body: JSON.stringify(buildFacetRequest(jpegBase64)),
-  });
-  if (!response.ok) {
-    throw new DecisionError(`OpenAI HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`, RETRYABLE.has(response.status));
+/** The picture or video by its public URL; the type comes from the file itself (renditions are WebP, a video without a poster is an mp4). */
+const mediaInput = async (url: string): Promise<DecisionInput> => {
+  const head = await fetch(url, { method: "HEAD" }).catch(() => undefined);
+  const type = head?.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+  if (type.startsWith("video/")) return { type: "video", uri: url, mime_type: type, resolution: "low" };
+  return { type: "image", uri: url, mime_type: type.startsWith("image/") ? type : "image/webp", resolution: "low" };
+};
+
+const askGemini = async (url: string) => {
+  const input: DecisionInput[] = [
+    { type: "text", text: "A picture or short video saved into a creative reference gallery." },
+    await mediaInput(url),
+  ];
+  try {
+    const answers = await askGeminiDecision(input, buildGeminiQuestions());
+    // null: this one input could not be judged (safety filter, unreadable media). Not worth a retry.
+    if (!answers) throw new DecisionError("Gemini Decision could not judge this input", false);
+    return compactGeminiAnswers(answers);
+  } catch (error) {
+    if (error instanceof DecisionUnavailable) throw new DecisionError(error.message, true);
+    throw error;
   }
-  const body = await response.json() as { answers: Parameters<typeof compactAnswers>[0] };
-  return compactAnswers(body.answers);
 };
 
 type Then = "describe" | "reindex" | undefined;
@@ -93,15 +106,15 @@ const classifyOne = async (ctx: ActionCtx, assetId: Id<"assets">, opts: { force?
   if (!source || (source.classified && !opts.force)) return { outcome: "skipped" };
   if (!source.imageUrl) return { outcome: "no_image", retryable: source.kind === "video" };
   try {
-    const answers = await askOpenAI(await jpegOf(source.imageUrl));
+    const answers = await askGemini(source.imageUrl);
     const tags = await ctx.runMutation(saveClassificationRef, {
-      assetId, model: FACET_MODEL, version: FACETS_VERSION, status: "done", answers, apply: opts.apply,
+      assetId, model: GEMINI_FACET_MODEL, version: FACETS_VERSION, status: "done", answers, apply: opts.apply,
     }) as string[];
     return { outcome: "classified", tags };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`Tagging failed for asset:${assetId}: ${message}`);
-    await ctx.runMutation(saveClassificationRef, { assetId, model: FACET_MODEL, version: FACETS_VERSION, status: "error", error: message.slice(0, 300) });
+    await ctx.runMutation(saveClassificationRef, { assetId, model: GEMINI_FACET_MODEL, version: FACETS_VERSION, status: "error", error: message.slice(0, 300) });
     return { outcome: "error", retryable: !(error instanceof DecisionError) || error.retryable };
   }
 };
