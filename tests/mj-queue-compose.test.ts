@@ -13,7 +13,7 @@ beforeAll(async () => {
   await import("../extension/mj-queue-compose.js");
 });
 
-const R2 = "https://media.laniameda.space/assets";
+const R2 = "https://media.laniameda.com/assets";
 const fixtures: Record<string, MjQueueComposable> = {
   full: {
     prompt: "  The name Annete written\nby hand in iron-gall ink ",

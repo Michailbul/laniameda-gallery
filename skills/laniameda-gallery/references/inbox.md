@@ -2,7 +2,7 @@
 
 Every world (a root collection) has an Inbox, shown in the gallery as
 **Decisions**: a badge with the open count on the world in the sidebar, and
-the pages `https://gallery.laniameda.space/inbox` (all worlds) and
+the pages `https://gallery.laniameda.com/inbox` (all worlds) and
 `/inbox/<worldId>` (one world). Cards arrive in **stacks** ("Duplicates · 12",
 "Daylight V2 · 31 candidates"). Michael opens a stack and answers one card at
 a time, on his phone or with the keyboard. Agents prepare; he decides; agents

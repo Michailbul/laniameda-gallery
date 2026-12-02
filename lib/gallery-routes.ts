@@ -20,7 +20,7 @@
  * `url` field they return.
  */
 
-export const GALLERY_ORIGIN = "https://gallery.laniameda.space";
+export const GALLERY_ORIGIN = "https://gallery.laniameda.com";
 
 /** The query parameter that opens one piece in the detail panel. */
 export const ASSET_PARAM = "asset";

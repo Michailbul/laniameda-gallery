@@ -197,9 +197,9 @@ describe("editions", () => {
     expect(again.compiledAt).toBeGreaterThanOrEqual(first.compiledAt);
 
     const presented = presentNewspaper(again);
-    expect(presented.url).toBe(`https://gallery.laniameda.space/newspaper/${TODAY}`);
-    expect(presented.facts?.needsYou[0].url).toBe(`https://gallery.laniameda.space/inbox/${world}/${presented.facts?.needsYou[0].id}`);
-    expect(presented.facts?.tasks.done[0].url).toMatch(/^https:\/\/gallery\.laniameda\.space\/tasks\?task=/);
+    expect(presented.url).toBe(`https://gallery.laniameda.com/newspaper/${TODAY}`);
+    expect(presented.facts?.needsYou[0].url).toBe(`https://gallery.laniameda.com/inbox/${world}/${presented.facts?.needsYou[0].id}`);
+    expect(presented.facts?.tasks.done[0].url).toMatch(/^https:\/\/gallery\.laniameda\.com\/tasks\?task=/);
     expect(presented.counts).toEqual({ done: 2, needsYou: 3, saved: 15 });
   });
 

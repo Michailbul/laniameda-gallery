@@ -79,8 +79,8 @@ describe("gallery routes", () => {
   test("collections link by world key when marked, by id otherwise", () => {
     expect(collectionRoute(folders, folders[0])).toEqual({ kind: "world", world: "dear-annete" });
     expect(collectionRoute(folders, folders[2])).toEqual({ kind: "world", world: "dear-annete", shelf: "j57shelf" });
-    expect(collectionPageUrl(folders, folders[3])).toBe("https://gallery.laniameda.space/w/j57art/j57plate");
-    expect(galleryPageUrl({ kind: "stories", id: "j57story" })).toBe("https://gallery.laniameda.space/stories/j57story");
+    expect(collectionPageUrl(folders, folders[3])).toBe("https://gallery.laniameda.com/w/j57art/j57plate");
+    expect(galleryPageUrl({ kind: "stories", id: "j57story" })).toBe("https://gallery.laniameda.com/stories/j57story");
   });
 
   test("tab titles name the view", () => {

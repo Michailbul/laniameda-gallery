@@ -8,7 +8,11 @@ import { createPrivateKey, createPublicKey, createSign, randomUUID } from "node:
 //
 // Keep ISSUER / AUDIENCE / KEY_ID in sync with convex/auth.config.ts and
 // skills/laniameda-gallery/scripts/convex-auth.ts.
-export const CONVEX_AUTH_ISSUER = "https://gallery.laniameda.space";
+// The issuer is an identifier, not an address: nothing fetches it. It keeps the
+// old gallery.laniameda.space name after the move to laniameda.com (2 Dec 2026)
+// because the Convex deployment, the Next server and the agent scripts must
+// agree on it; changing it means one coordinated push of all three.
+export const CONVEX_AUTH_ISSUER = "https://gallery.laniameda.com";
 export const CONVEX_AUTH_AUDIENCE = "laniameda-gallery";
 export const CONVEX_AUTH_KEY_ID = "gallery-actor-20261006";
 export const CONVEX_AUTH_DEFAULT_TTL_SECONDS = 60 * 60;

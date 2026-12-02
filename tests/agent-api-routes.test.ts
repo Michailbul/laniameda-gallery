@@ -141,14 +141,14 @@ describe("agent API routes", () => {
     ];
     const folders = (await (await send(customizeRoutePath, { action: "listFolders" })()).json()).folders;
     expect(folders.map((folder: { url: string }) => folder.url)).toEqual([
-      "https://gallery.laniameda.space/w/dear-annete",
-      "https://gallery.laniameda.space/w/dear-annete/s1",
-      "https://gallery.laniameda.space/w/art",
+      "https://gallery.laniameda.com/w/dear-annete",
+      "https://gallery.laniameda.com/w/dear-annete/s1",
+      "https://gallery.laniameda.com/w/art",
     ]);
 
     state.queryResult = [{ key: "dear-annete", name: "DEAR ANNETE" }];
     const worlds = (await (await send(worldsRoutePath, { action: "open" })()).json()).worlds;
-    expect(worlds[0].url).toBe("https://gallery.laniameda.space/w/dear-annete");
+    expect(worlds[0].url).toBe("https://gallery.laniameda.com/w/dear-annete");
 
     state.queryResult = {
       world: { id: "w1", key: "dear-annete-3d", name: "DEAR ANNETE — 3D" },
@@ -157,22 +157,22 @@ describe("agent API routes", () => {
       moodboards: [{ id: "m1", name: "Golden" }], stories: [{ id: "t1", title: "Idea" }],
     };
     const context = await (await send(worldsRoutePath, { action: "open", world: "dear-annete" })()).json();
-    expect(context.world.url).toBe("https://gallery.laniameda.space/w/dear-annete-3d");
-    expect(context.world.instructionsUrl).toBe("https://gallery.laniameda.space/w/dear-annete-3d/instructions");
+    expect(context.world.url).toBe("https://gallery.laniameda.com/w/dear-annete-3d");
+    expect(context.world.instructionsUrl).toBe("https://gallery.laniameda.com/w/dear-annete-3d/instructions");
     // A world's styles page is its universe's page.
-    expect(context.world.stylesUrl).toBe("https://gallery.laniameda.space/w/dear-annete/styles");
-    expect(context.shelves[0].url).toBe("https://gallery.laniameda.space/w/dear-annete-3d/s1");
-    expect(context.storybooks[0].url).toBe("https://gallery.laniameda.space/storybooks/b1");
-    expect(context.moodboards[0].url).toBe("https://gallery.laniameda.space/moodboards/m1");
-    expect(context.stories[0].url).toBe("https://gallery.laniameda.space/stories/t1");
+    expect(context.world.stylesUrl).toBe("https://gallery.laniameda.com/w/dear-annete/styles");
+    expect(context.shelves[0].url).toBe("https://gallery.laniameda.com/w/dear-annete-3d/s1");
+    expect(context.storybooks[0].url).toBe("https://gallery.laniameda.com/storybooks/b1");
+    expect(context.moodboards[0].url).toBe("https://gallery.laniameda.com/moodboards/m1");
+    expect(context.stories[0].url).toBe("https://gallery.laniameda.com/stories/t1");
 
     state.queryResult = { moodboard: { _id: "m1", name: "Golden", itemCount: 0 }, items: [] };
     const board = await (await send(moodboardsRoutePath, { action: "get", moodboardId: "moodboard:m1" })()).json();
-    expect(board.moodboard.url).toBe("https://gallery.laniameda.space/moodboards/m1");
+    expect(board.moodboard.url).toBe("https://gallery.laniameda.com/moodboards/m1");
 
     state.queryResult = { _id: "t1", title: "Idea" };
     const story = await (await send(storiesRoutePath, { action: "get", id: "story:t1" })()).json();
-    expect(story.story.url).toBe("https://gallery.laniameda.space/stories/t1");
+    expect(story.story.url).toBe("https://gallery.laniameda.com/stories/t1");
   });
 
   test("character route strips copied ID prefixes and scopes each action", async () => {

@@ -14,7 +14,7 @@ const testSecret = "gallery-routing-test-secret-32-chars-minimum";
 beforeEach(() => {
   process.env.SESSION_SECRET = testSecret;
   process.env.VERCEL_ENV = "production";
-  process.env.APP_CANONICAL_HOST = "gallery.laniameda.space";
+  process.env.APP_CANONICAL_HOST = "gallery.laniameda.com";
 });
 afterEach(() => {
   for (const [key, value] of Object.entries(originalEnv)) {
@@ -23,7 +23,7 @@ afterEach(() => {
   }
 });
 
-function request(path = "/", token?: string, host = "gallery.laniameda.space") {
+function request(path = "/", token?: string, host = "gallery.laniameda.com") {
   return new NextRequest(`https://${host}${path}`, {
     headers: { host, ...(token ? { cookie: `${SESSION_COOKIE}=${token}` } : {}) },
   });
@@ -68,7 +68,7 @@ describe("gallery login routing", () => {
   test("Vercel aliases canonicalize the root and preserve login errors", async () => {
     const response = await proxy(request("/?tgAuthError=invalid_hash", undefined, "preview.vercel.app"));
     expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://gallery.laniameda.space/?tgAuthError=invalid_hash");
+    expect(response.headers.get("location")).toBe("https://gallery.laniameda.com/?tgAuthError=invalid_hash");
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 

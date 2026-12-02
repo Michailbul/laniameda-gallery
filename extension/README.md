@@ -12,7 +12,7 @@ packs and the prompt queue. Manifest V3, loaded unpacked.
 2. Chrome → `chrome://extensions` → Developer mode on → Load unpacked → pick
    that folder.
 3. Open the extension's side panel → settings: gallery URL
-   `https://gallery.laniameda.space` and the extension token.
+   `https://gallery.laniameda.com` and the extension token.
 
 ## Update
 

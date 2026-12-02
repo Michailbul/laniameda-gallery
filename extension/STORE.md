@@ -40,4 +40,4 @@ Nothing is sent anywhere except your own gallery.
 
 ## Data disclosure (privacy tab)
 
-Collects: website content (the media, prompt and page address of items the user saves). Not sold, not used for anything but the extension's purpose, not used for creditworthiness. Sent only to gallery.laniameda.space over HTTPS.
+Collects: website content (the media, prompt and page address of items the user saves). Not sold, not used for anything but the extension's purpose, not used for creditworthiness. Sent only to gallery.laniameda.com over HTTPS.

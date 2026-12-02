@@ -22,7 +22,7 @@ session, then check the log.
 
 The tools are on the `gallery` MCP server of this plugin
 (`mcp__plugin_laniameda-gallery_gallery__<tool>`). If they answer 401, the token is wrong or
-expired; Michael creates a new one at https://gallery.laniameda.space/agents.
+expired; Michael creates a new one at https://gallery.laniameda.com/agents.
 
 ## The loop
 

@@ -12,7 +12,7 @@ import { mintServerActorToken } from "@/lib/server/convex";
 // The page's Convex client then fetches short-lived tokens with
 // sub "reviewer:<email>" from /review/<slug>/api/auth/token.
 //
-// The gallery owner needs no Google sign-in on gallery.laniameda.space: the
+// The gallery owner needs no Google sign-in on gallery.laniameda.com: the
 // Telegram session already names him. On the public address (another
 // domain, so no tg_session) he signs in with a Google email listed in the
 // project's ownerEmails.

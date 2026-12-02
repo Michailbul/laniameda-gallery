@@ -35,8 +35,8 @@ describe("extension endpoint defaults", () => {
       "utf8",
     );
 
-    expect(popupScript).toContain("gallery.laniameda.space");
-    expect(backgroundScript).toContain("gallery.laniameda.space");
+    expect(popupScript).toContain("gallery.laniameda.com");
+    expect(backgroundScript).toContain("gallery.laniameda.com");
     expect(popupScript).toContain("LEGACY_API_HOSTS");
     expect(backgroundScript).toContain("LEGACY_API_HOSTS");
     // Every previous canonical host stays on the legacy list so installs that

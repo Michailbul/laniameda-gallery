@@ -7,7 +7,7 @@ import {
   verifySession,
 } from "@/lib/session-jwt";
 
-const FALLBACK_CANONICAL_HOST = "gallery.laniameda.space";
+const FALLBACK_CANONICAL_HOST = "gallery.laniameda.com";
 
 const resolveCanonicalHost = () => {
   const configuredHost =

@@ -28,7 +28,7 @@ To read from or save into Michael's gallery (not to change this codebase), follo
 the session has them (`.mcp.json` registers the hosted server for Claude Code);
 otherwise `bun skills/laniameda-gallery/scripts/gallery.mjs <tool> '<json>'`,
 which needs only `LANIAMEDA_GALLERY_AGENT_TOKEN` and network access to
-`gallery.laniameda.space`. That is the path in a cloud sandbox. Start with
+`gallery.laniameda.com`. That is the path in a cloud sandbox. Start with
 `gallery.mjs check`. If the token is missing, ask Michael; never print it.
 When Michael sends inspiration (a link, a reel, screenshots, photos), with or
 without a project name, run the intake procedure in

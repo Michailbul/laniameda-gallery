@@ -15,8 +15,8 @@ and read it back before reporting a save complete.
 
 ## Start with the current contract
 
-The discovery index is https://gallery.laniameda.space/llms.txt. Fetch
-https://gallery.laniameda.space/skills/laniameda-gallery/SKILL.md and its sibling
+The discovery index is https://gallery.laniameda.com/llms.txt. Fetch
+https://gallery.laniameda.com/skills/laniameda-gallery/SKILL.md and its sibling
 manifest.json for the deployed version, content hashes and resource URLs.
 Public resources come from the deployed repository. Owner-only world and
 maintenance policies are private data served through the same skill paths;
@@ -315,7 +315,7 @@ route disappears and story/preset links may need repair. Deleting a filter prese
 removes only that saved view. These approval rules are agent instructions, not a
 claim that an agent-supplied flag proves human consent.
 
-1. Prefer authenticated Gallery MCP at https://gallery.laniameda.space/api/mcp.
+1. Prefer authenticated Gallery MCP at https://gallery.laniameda.com/api/mcp.
 2. Without MCP, run scripts/gallery.mjs with `node` (20+) or `bun`; token auth
    reaches the same tools. The token comes from `LANIAMEDA_GALLERY_AGENT_TOKEN`
    or, when that variable is empty, from the `export` line in

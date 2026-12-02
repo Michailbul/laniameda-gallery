@@ -2,7 +2,7 @@
 
 A project is a world with project details. CASSANDRA (the animated feature for
 Sula Entertainment; Michael is the art director) is the first. Its project
-room is `https://gallery.laniameda.space/w/cassandra/project`, owner only.
+room is `https://gallery.laniameda.com/w/cassandra/project`, owner only.
 
 ## Art-director scope first (Michael, 9 Nov 2026)
 

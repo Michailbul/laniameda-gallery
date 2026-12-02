@@ -4,7 +4,7 @@
 # The token is read from the environment and is never printed.
 
 ROOT="${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}"
-ENDPOINT="https://gallery.laniameda.space/api/mcp"
+ENDPOINT="https://gallery.laniameda.com/api/mcp"
 TOKEN="${CLAUDE_PLUGIN_OPTION_GALLERY_TOKEN:-}"
 
 VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | head -n 1)
@@ -13,7 +13,7 @@ VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RO
 echo "laniameda-gallery plugin $VERSION (gallery MCP server: gallery, skill: gallery-worlds)."
 
 if [ -z "$TOKEN" ]; then
-  echo "Gallery token: not set. The gallery MCP tools will answer 401 until a token from https://gallery.laniameda.space/agents is saved in /plugin -> laniameda-gallery -> configure."
+  echo "Gallery token: not set. The gallery MCP tools will answer 401 until a token from https://gallery.laniameda.com/agents is saved in /plugin -> laniameda-gallery -> configure."
   exit 0
 fi
 echo "Gallery token: set."
@@ -37,7 +37,7 @@ fi
 
 case "$RESPONSE" in
   *invalid_token*|*Unauthorized*|*'"error":"unauthorized"'*)
-    echo "Gallery status: the token was rejected (401). A new token can be created at https://gallery.laniameda.space/agents."
+    echo "Gallery status: the token was rejected (401). A new token can be created at https://gallery.laniameda.com/agents."
     exit 0 ;;
 esac
 

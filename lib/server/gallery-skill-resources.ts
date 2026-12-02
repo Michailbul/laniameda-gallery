@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { canActorAccessByUserId } from "@/lib/identity";
 
-export const GALLERY_SKILL_ORIGIN = "https://gallery.laniameda.space";
+export const GALLERY_SKILL_ORIGIN = "https://gallery.laniameda.com";
 export const GALLERY_SKILL_PATH = "/skills/laniameda-gallery";
 
 // Private world policy belongs to this gallery's owner, even if the

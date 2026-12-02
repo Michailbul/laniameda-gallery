@@ -24,7 +24,7 @@ const scopes: Record<(typeof actions)[number], AgentTokenScope> = {
   edit: "gallery:write",
 };
 
-const TASKS_URL = "https://gallery.laniameda.space/tasks";
+const TASKS_URL = "https://gallery.laniameda.com/tasks";
 
 const stripLink = <T extends { id: string }>(link: T) => ({ ...link, id: link.id.replace(/^(asset|story|stack|moodboard|character|collection|folder|doc):/, "") });
 

@@ -1,7 +1,7 @@
 # Fetch and use the deployed gallery skill
 
-Start at https://gallery.laniameda.space/llms.txt, then fetch
-https://gallery.laniameda.space/skills/laniameda-gallery/SKILL.md and manifest.json.
+Start at https://gallery.laniameda.com/llms.txt, then fetch
+https://gallery.laniameda.com/skills/laniameda-gallery/SKILL.md and manifest.json.
 The manifest reports the deployed public version/fingerprints and resource URLs.
 Public resources are repository-backed. Detailed worlds/maintenance content is
 owner-scoped agentInstructions data served through authenticated resource paths;
@@ -9,7 +9,7 @@ public Git/plugin files at those paths are bootstrap instructions only.
 
 ## Start a session
 
-Use hosted Gallery MCP at https://gallery.laniameda.space/api/mcp with OAuth or an
+Use hosted Gallery MCP at https://gallery.laniameda.com/api/mcp with OAuth or an
 owner-issued bearer token. Call get_skill_instructions for the needed reference,
 check_connection, then discover tools/input schemas. get_skill reads a saved
 reusable Skill; get_skill_instructions reads this instruction package.
@@ -18,8 +18,8 @@ Without a connector, download both public client modules into the same directory
 and run them with `node` (20 or newer) or `bun`; neither needs packages:
 
 ```bash
-curl --fail --silent --show-error https://gallery.laniameda.space/skills/laniameda-gallery/scripts/gallery.mjs --output gallery.mjs
-curl --fail --silent --show-error https://gallery.laniameda.space/skills/laniameda-gallery/scripts/gallery-client.mjs --output gallery-client.mjs
+curl --fail --silent --show-error https://gallery.laniameda.com/skills/laniameda-gallery/scripts/gallery.mjs --output gallery.mjs
+curl --fail --silent --show-error https://gallery.laniameda.com/skills/laniameda-gallery/scripts/gallery-client.mjs --output gallery-client.mjs
 node gallery.mjs check
 node gallery.mjs tools
 node gallery.mjs schema save_assets

@@ -149,7 +149,7 @@
   // The panel is an extension page with the same host access as the worker, so
   // when the worker is asleep, restarting or reloading after a pull ("Receiving
   // end does not exist", 20 Nov 2026), it reads and saves the queue itself.
-  const LEGACY_HOSTS = new Set(["laniameda.gallery", "laniameda-galery.vercel.app"]);
+  const LEGACY_HOSTS = new Set(["gallery.laniameda.space", "laniameda.gallery", "laniameda-galery.vercel.app"]);
   async function callDirect(message) {
     let cfg = {};
     try {
@@ -159,13 +159,13 @@
     }
     let url;
     try {
-      url = new URL(String(cfg.apiUrl || "").trim() || "https://gallery.laniameda.space");
+      url = new URL(String(cfg.apiUrl || "").trim() || "https://gallery.laniameda.com");
       if (LEGACY_HOSTS.has(url.hostname)) {
         url.protocol = "https:";
-        url.hostname = "gallery.laniameda.space";
+        url.hostname = "gallery.laniameda.com";
       }
     } catch {
-      url = new URL("https://gallery.laniameda.space");
+      url = new URL("https://gallery.laniameda.com");
     }
     url.pathname = "/api/extension/mj-queue";
     url.search = "";

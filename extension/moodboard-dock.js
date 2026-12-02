@@ -9,8 +9,8 @@
   const DEFAULT_WORLD_KEY = "dear-annete";
   const REFRESH_INTERVAL_MS = 45000;
   const DOCK_GAP_PX = 6;
-  const CANONICAL_API_HOST = "gallery.laniameda.space";
-  const LEGACY_API_HOSTS = ["laniameda.gallery", "laniameda-galery.vercel.app"];
+  const CANONICAL_API_HOST = "gallery.laniameda.com";
+  const LEGACY_API_HOSTS = ["gallery.laniameda.space", "laniameda.gallery", "laniameda-galery.vercel.app"];
   const MOODBOARDS_ROUTE_PATH = "/api/extension/moodboards";
   const TRANSIENT_RUNTIME_ERROR = /message port closed|receiving end does not exist/i;
   const PROFILE_FLAG_PATTERN = /(^|\s)(--profile|--p|-p)((?:\s+[^\s-]\S*)+)/g;

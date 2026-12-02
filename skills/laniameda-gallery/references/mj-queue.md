@@ -178,9 +178,9 @@ The same queue is a page in the gallery, for running prompts by hand from any
 device (phone included). It reads the same rows as the extension: a change in
 one shows in the other (the page live, the panel on its next refresh).
 
-- One world: the world's **Queue** tab, `https://gallery.laniameda.space/w/<world>/queue`
+- One world: the world's **Queue** tab, `https://gallery.laniameda.com/w/<world>/queue`
   (also reachable from every collection inside the world).
-- Every world: `https://gallery.laniameda.space/queue`, threads grouped by world.
+- Every world: `https://gallery.laniameda.com/queue`, threads grouped by world.
 - One thread: add `?thread=thr-xxxxxxxx`. `queue_mj_prompts` and
   `list_mj_queue` return this link as `url` on the batch and on every item:
   link Michael there when a batch is ready ("ready to send: <url>").

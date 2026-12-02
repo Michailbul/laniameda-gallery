@@ -2,7 +2,7 @@
 
 Every morning at 07:30 Prague (05:30 UTC, a Convex cron) the gallery compiles
 one edition of the newspaper from its own tables and shows it at
-`https://gallery.laniameda.space/newspaper` (the latest) and
+`https://gallery.laniameda.com/newspaper` (the latest) and
 `/newspaper/<YYYY-MM-DD>` (one date, Europe/Prague). Michael reads it on his
 phone: what needs him first, then what was done per world with thumbnails,
 then the questions and decisions, then the agent's paragraph. When a Telegram

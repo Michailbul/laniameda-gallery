@@ -5,7 +5,7 @@ they think. The first one is CASSANDRA, the animated feature: its director
 opens `https://www.mishabuloichyk.com/cassandra` (the gallery serves it at
 `/review/cassandra`), signs in with Google and likes, dislikes and comments on
 frames. Michael opens the same page as the owner: through his gallery session
-on `gallery.laniameda.space`, or on the public address with a Google account
+on `gallery.laniameda.com`, or on the public address with a Google account
 listed in the project's `ownerEmails`. He also sees the draft round and each
 frame's making-of.
 

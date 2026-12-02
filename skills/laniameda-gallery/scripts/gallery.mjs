@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { galleryEnvFilePath, resolveGalleryToken } from "./gallery-client.mjs";
 
-const DEFAULT_API_URL = "https://gallery.laniameda.space";
+const DEFAULT_API_URL = "https://gallery.laniameda.com";
 const PROTOCOL_VERSION = "2025-06-18";
 
 const USAGE = `Usage: gallery.mjs <command> [json | @file | -] [--out <dir>]

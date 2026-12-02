@@ -24,7 +24,7 @@ const sections: { title: string; body: string[] }[] = [
   {
     title: "Where data goes",
     body: [
-      "Saved items and queue updates go only to the laniameda.gallery server (gallery.laniameda.space) over HTTPS, signed with your token. Nothing is sent to any other party, and nothing is sold, shared or used for advertising.",
+      "Saved items and queue updates go only to the laniameda.gallery server (gallery.laniameda.com) over HTTPS, signed with your token. Nothing is sent to any other party, and nothing is sold, shared or used for advertising.",
     ],
   },
   {
