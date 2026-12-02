@@ -1110,6 +1110,10 @@ export default defineSchema({
     // asset leads the grid even when its natural page hasn't streamed in yet.
     .index("by_owner_starredAt", ["ownerUserId", "starredAt"])
     .index("by_isPublic_createdAt", ["isPublic", "createdAt"])
+    // The public featured reel: only the pieces flagged featured, so the
+    // showcase home never scans every public asset (that ran past Convex's
+    // 16 MB read limit on 2 Dec 2026 and crashed the public worlds page).
+    .index("by_isPublic_isFeatured_createdAt", ["isPublic", "isFeatured", "createdAt"])
     .index("by_isPublic_kind_createdAt", ["isPublic", "kind", "createdAt"])
     .index("by_isPublic_pillar_createdAt", ["isPublic", "pillar", "createdAt"])
     .index("by_owner_modelName_createdAt", ["ownerUserId", "modelName", "createdAt"])
