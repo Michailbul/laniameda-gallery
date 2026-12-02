@@ -40,12 +40,14 @@ export const GALLERY_SKILL_RESOURCES = [
   { path: "references/guest-tokens.md", title: "Guest reader tokens: read-only, chosen shelves", access: "public" },
   { path: "references/motion.md", title: "Motion media and facets", access: "public" },
   { path: "references/cinematography.md", title: "Cinematography Skill packs", access: "public" },
+  { path: "references/cinematic-shots.md", title: "Cinematic frames Michael liked: crop, shot card, CINEMATIC SHOTS shelf, moodboard, reuse", access: "public" },
   { path: "references/extraction.md", title: "Reference capture and provenance", access: "public" },
   { path: "references/intake.md", title: "Inspiration intake: file, clean and process what Michael sends", access: "public" },
   { path: "references/worlds.md", title: "Michael's current world rules and IDs", access: "owner" },
   { path: "references/maintenance.md", title: "Private installation and deployment notes", access: "owner" },
   { path: "scripts/gallery.mjs", title: "Standalone MCP client (Node or Bun)", access: "public" },
   { path: "scripts/gallery-client.mjs", title: "Importable Gallery client for custom Node or Bun scripts", access: "public" },
+  { path: "scripts/crop-film-frames.py", title: "Crop player screenshots to the bare film frame (Python, Pillow + numpy)", access: "public" },
 ] as const;
 
 type Dependencies = {

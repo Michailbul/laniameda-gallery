@@ -217,7 +217,9 @@ codes, and attach the frame in Midjourney V8.2 Edit so the layout holds.
 The extension's writer (quick edit, Grow) reads the shelf by itself when a
 request asks for cinematic shots, framing or a camera angle
 (convex/cinematicShots.ts, lib/cinematic-shots.ts). Save a new shot with the
-same card layout so the writer can parse it.
+same card layout so the writer can parse it: the whole procedure, from
+Michael's screenshots to the shelf and its moodboard, is
+references/cinematic-shots.md.
 
 The Shots switch (Grow card row "Shots", quick edit chip; one setting,
 `writerShots` in the extension's local storage) decides how: Off; Auto (the

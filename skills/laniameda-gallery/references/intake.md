@@ -32,6 +32,10 @@ direct-to-world filing in the steps below.
 
 ## 2. Make a clean source and save it as inspiration
 
+Film or series frames he screenshotted for the shot itself take their own
+path, references/cinematic-shots.md (crop to the picture, shot card, CINEMATIC
+SHOTS shelf, a `cinematic-<film>` moodboard), not the steps below.
+
 - Strip social and app UI by cropping: Instagram/TikTok/X chrome, captions,
   buttons, status bars, watermarks. Crop to the picture; never upscale,
   inpaint or invent pixels to fill a gap. A video gets its clean frames or its

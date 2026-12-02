@@ -4,7 +4,7 @@ description: >-
   Michael's gallery: save and find media, references, reusable Skills, Worlds,
   named Characters, collections, tags, native Stories/Scripts, X bookmarks and
   separate YouTube research. Use for gallery saves, organization, reference selection and retrieval.
-version: 1.49.0
+version: 1.50.0
 ---
 
 # Laniameda Gallery
@@ -97,6 +97,8 @@ building one; the inbox tools already return a stack's `url` the same way.
 
 Motion and Cinematography are discovery views over tagged media/Skills, not new
 storage objects. Read references/motion.md or references/cinematography.md.
+The shot library of film frames Michael liked (CINEMATIC SHOTS) is
+references/cinematic-shots.md.
 An ordinary group of images belongs in a collection or asset pack. A Skill is
 reusable knowledge; do not turn every group or prompt variation into a Skill.
 Legacy table/function names containing workflow or folder are implementation
@@ -114,6 +116,15 @@ then, once he names a world, write the treatment, do pre-production (cast sheets
 location plates, style frames) and package it as a storybook. Be proactive; ask
 only about a truly ambiguous destination, a casting choice that is his, or a
 cost above the limits there.
+
+Film and series frames Michael screenshots because he likes the shot ("frames
+I liked", "shots I took today") are a standing workflow with no brief needed:
+crop each to the bare picture (no subtitles, player bar or thumbnail), write
+its shot card (breakdown plus a style-neutral base prompt), tag it and file it
+on CINEMATIC › CINEMATIC SHOTS, and gather the batch on a `cinematic-<film>`
+moodboard. Agents, the extension's writer and the Midjourney queue reuse the
+shots from there by description, base prompt or image. Read
+references/cinematic-shots.md before saving or using one.
 
 Saved references also live in the Inspiration library (/inspiration), library
 first: register each saved source with `register_inspiration` (its assets stay
