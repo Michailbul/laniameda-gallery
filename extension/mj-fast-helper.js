@@ -260,7 +260,16 @@
   // ── The bar ──
 
   function findBar() {
-    return [...document.querySelectorAll("textarea")].find((area) => /imagine/i.test(area.getAttribute("placeholder") || "")) || null;
+    // Midjourney's prompt box. The newer composer has no placeholder on it (the
+    // words sit in a box beside it), so it is found by its id first, then by
+    // the older placeholder, then by its label.
+    const areas = [...document.querySelectorAll("textarea")];
+    return (
+      areas.find((area) => area.id === "desktop_input_bar") ||
+      areas.find((area) => /imagine/i.test(area.getAttribute("placeholder") || "")) ||
+      areas.find((area) => /^prompt$/i.test(area.getAttribute("aria-label") || "") && /composer/i.test(area.getAttribute("aria-controls") || "")) ||
+      null
+    );
   }
   function writeBar(text) {
     const area = findBar();
