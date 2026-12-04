@@ -74,6 +74,36 @@ are composed as `--v 8.2`, and the AndromedaCartoon profile is stripped.
 - Esc, a click elsewhere, a page change or leaving the window closes every
   menu and tooltip of the bar.
 
+## Image agent (⌥Z, 0.51)
+
+Point at a Midjourney picture and press **⌥Z** (⌥F opens the same card). The
+cursor is in the field. Seedream is the thinking model here: it gets the
+picture right, then Midjourney repaints it in the frame's own style.
+
+- **Agent** (default): write a loose instruction and press Enter. The agent
+  writes the edit prompt and runs it on Seedream 5.5 with the frame and any
+  reference pictures dropped on the card. It runs up to $0.20 a send by
+  itself; the gear sets that limit, the writer and whether it reads the
+  gallery. **Direct** (Tab): your text goes to the model as written. ⌘Enter
+  sends the other way once. Models: Seedream 5.5, Krea 3, GPT Flare, Nano 2.1.
+- The writer runs on this Mac and falls back to fal, then Pika, by itself.
+- Takes are named r1t1 (run 1, take 1). ← → step through them, **1** keep,
+  **2** drop, **N** copy the name, **E** back to the field, **R** again,
+  **G** grow a set from the take, **F** Fantasy, Space shows the original.
+- **To Midjourney (M)**: the take described in words plus the original frame's
+  codes, written into the Imagine bar. The extension never presses Enter. "Use
+  the take as" picks image prompt, style reference or words only. Edits in the
+  panel refill the bar. **Q** holds it in the MJ Queue, **C** copies, **W**
+  describes again. The take can also be dragged into Midjourney's box.
+- **Keeps go to**: the world or collection, and a Laniameda Studio project.
+  A kept take lands in the gallery with the Midjourney job as its source and,
+  when a project is picked, in Studio.
+- Conversations are saved per frame in the gallery and reopen on both Macs.
+
+Routes: `/api/extension/image-edit-chat`, `/api/extension/image-edit-recreate`
+(`lib/mj-recreate.ts`), `convex/mjImageEdits.ts`. Card:
+`extension/mj-fast-helper.js`.
+
 ## Fast edit (⌥F, 0.36)
 
 Point at a Midjourney picture and press **⌥F** (or hold ⌥ and click EDIT).
