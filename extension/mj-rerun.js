@@ -46,6 +46,16 @@
     return rect.bottom > picture.top - 8 && rect.top < picture.bottom + reach;
   }
 
+  // A job's own picture, by its drawn size. Midjourney's newer feed also draws
+  // tiny pictures (18 to 22 px) inside a job's settings chips (its style
+  // pictures, its profile), in the toolbar under the prompt box and in the
+  // side menu. Those carry job ids too, and each got a bar or a dice button of
+  // its own, on top of the chips (Michael's screenshot, 4 Dec 2026).
+  const MIN_PICTURE = 64;
+  function isJobPicture(rect) {
+    return Boolean(rect) && rect.width >= MIN_PICTURE && rect.height >= MIN_PICTURE;
+  }
+
   // Every job is V8.2: an older --v in a rerun becomes --v 8.2.
   function onCurrentVersion(command) {
     return String(command || "").replace(/(^|\s)--(v|version)\s+(?!8\.2(?:\s|$))\d+(?:\.\d+)?(?=\s|$)/gi, "$1--v 8.2");
@@ -82,7 +92,7 @@
     return lines >= min ? lines : 0;
   }
 
-  globalScope.SaveToGalleryMjRerun = { isChipText, besideJob, onCurrentVersion, rerunCommand, linesThatFit };
+  globalScope.SaveToGalleryMjRerun = { isChipText, besideJob, isJobPicture, onCurrentVersion, rerunCommand, linesThatFit };
 
   // ── The page ──
 
@@ -228,6 +238,17 @@
   };
 
   const isOurs = (node) => Boolean(node.closest?.(".stg-rerun-host, [class*='stg-']"));
+  const isPicture = (img) => isJobPicture(img.getBoundingClientRect());
+
+  // Inside Midjourney's own prompt block (the box and the toolbar under it):
+  // nothing there is a job, whatever its size.
+  function inComposer(img) {
+    let node = findTextarea();
+    for (let level = 0; level < 8 && node; level += 1, node = node.parentElement) {
+      if (node.contains(img)) return node.getBoundingClientRect().height < 420;
+    }
+    return false;
+  }
 
   function chipsIn(scope, near = () => true) {
     const out = [];
@@ -284,7 +305,7 @@
       const ids = new Set();
       for (const other of node.querySelectorAll("img")) {
         const id = jobIdOf(other);
-        if (id) ids.add(id);
+        if (id && isPicture(other)) ids.add(id);
         if (ids.size > 1) break;
       }
       if (ids.size > 1) break;
@@ -633,6 +654,7 @@
   // ── Scan: one bar per job row, put back when Midjourney redraws ──
 
   const rows = new Map();
+  const pending = new WeakSet();
   let relayout = true;
   function scan() {
     if (!alive()) return teardown();
@@ -644,6 +666,11 @@
     for (const img of document.querySelectorAll("img[src*='cdn.midjourney.com/']")) {
       const jobId = jobIdOf(img);
       if (!jobId || seen.has(jobId)) continue;
+      // Not drawn yet: looked at again once it has a size.
+      const drawn = img.getBoundingClientRect();
+      if (!(drawn.width > 0) || !(drawn.height > 0)) { pending.add(img); sizes?.observe(img); continue; }
+      if (pending.delete(img) && !rows.has(jobId)) sizes?.unobserve(img);
+      if (!isJobPicture(drawn) || inComposer(img)) continue;
       seen.add(jobId);
       const known = rows.get(jobId);
       if (known && known.root.isConnected && (!known.chips || known.chips.isConnected) && known.host.isConnected) {

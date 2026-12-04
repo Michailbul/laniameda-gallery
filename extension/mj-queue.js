@@ -1459,10 +1459,55 @@
   function hidePill() {
     if (pill) pill.hidden = true;
   }
+  // Midjourney pins bars of its own at the bottom of the page: the one for
+  // selected pictures ("Selected: 293 … More"), the narrow page's prompt box.
+  // The pill sat on top of them (Michael's screenshot, 4 Dec 2026). It rises
+  // just above whatever Midjourney has pinned under it. Reads the page only.
+  function pinnedBarUnder(x, y) {
+    for (const node of document.elementsFromPoint(x, y)) {
+      if (node === pill || node.closest?.("[class*='stg-']")) continue;
+      // The topmost thing at this point. It is a pinned bar when it sits
+      // outside the scrolling feed (Midjourney scrolls an inner box, so its
+      // overlays can be plain absolute boxes) or is fixed or sticky.
+      let bar = null;
+      for (let box = node; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+        const rect = box.getBoundingClientRect();
+        if (rect.height <= 220 && rect.width >= 120) bar = rect;
+        const style = getComputedStyle(box);
+        if (style.position === "fixed" || style.position === "sticky") return bar;
+        // Scrolls with the feed: page content, not a bar.
+        if (/auto|scroll/.test(style.overflowY) && box.scrollHeight > box.clientHeight + 40) return null;
+      }
+      return bar;
+    }
+    return null;
+  }
+  function placePill() {
+    if (!pill || pill.hidden) return;
+    const height = globalScope.innerHeight;
+    const x = globalScope.innerWidth / 2;
+    let top = height;
+    for (const y of [height - 26, height - 48, height - 70]) {
+      const bar = pinnedBarUnder(x, y);
+      if (bar && bar.bottom > height - 160) top = Math.min(top, bar.top);
+    }
+    pill.style.bottom = top < height ? `${Math.round(height - top + 12)}px` : "";
+  }
+  let placeTimer = null;
+  const placePillSoon = () => {
+    if (!pill || pill.hidden) return;
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(placePill, 260);
+  };
+  // A bar of Midjourney's appears or goes after his click or key (selecting pictures).
+  listen(document, "click", placePillSoon, true);
+  listen(document, "keyup", placePillSoon, true);
+  listen(globalScope, "resize", placePillSoon);
   function notePanel(queue) {
     const left = queue && Number(queue.open);
     const node = pillNode();
-    if (!left || left < 1) {
+    // No prompt box on this page: the pill could put nothing anywhere.
+    if (!left || left < 1 || !findTextarea()) {
       node.hidden = true;
       return;
     }
@@ -1475,11 +1520,13 @@
     node.append(label, meta);
     node.title = `${queue.thread ? queue.thread + ": " : ""}put the next prompt in the bar (⌥⇧N), then press Enter to send it`;
     node.hidden = false;
+    placePill();
     clearTimeout(pillHideTimer);
     pillHideTimer = setTimeout(hidePill, PILL_STALE_MS);
   }
   cleanups.push(() => {
     clearTimeout(pillHideTimer);
+    clearTimeout(placeTimer);
     pill?.remove();
     hideToast();
   });
