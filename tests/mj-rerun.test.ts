@@ -12,6 +12,7 @@ const g = globalThis as unknown as {
   };
   SaveToGalleryMjRerun: {
     isChipText(text: string): boolean;
+    besideJob(rect: object, picture: object, viewportHeight?: number): boolean;
     onCurrentVersion(command: string): string;
     rerunCommand(input: object): { command: string; mix: Mix; sref: { code: string; label?: string } | null };
   };
@@ -77,6 +78,25 @@ describe("Rerun random on a Midjourney job", () => {
   test("chip texts", () => {
     for (const text of ["ar 16:9", "chaos 35", "raw", "hd", "profile GLOBAL", "stylize 250", "sref 123"]) expect(X.isChipText(text)).toBe(true);
     for (const text of ["Flat animation illustration", "Thinking", "", "a".repeat(50)]) expect(X.isChipText(text)).toBe(false);
+  });
+
+  test("Midjourney's newer feed: value-first chips count too", () => {
+    for (const text of ["25 chaos", "3:2 AR", "450 strength", "6 styles", "1 style", "100 weird", "8.2 v"]) expect(X.isChipText(text)).toBe(true);
+    for (const text of ["Image 28:37", "Attach", "CAS STORYBOOK · World", "12 images in this folder"]) expect(X.isChipText(text)).toBe(false);
+  });
+
+  test("only words and chips beside the job's pictures belong to it, never the Imagine bar up top", () => {
+    const picture = { top: 600, bottom: 1000, height: 400 };
+    // the prompt column beside the pictures (newer feed)
+    expect(X.besideJob({ top: 610, bottom: 700, height: 90 }, picture, 1300)).toBe(true);
+    // the prompt under the pictures (older feed)
+    expect(X.besideJob({ top: 1010, bottom: 1060, height: 50 }, picture, 1300)).toBe(true);
+    // the Imagine bar's toolbar at the top of the page
+    expect(X.besideJob({ top: 180, bottom: 210, height: 30 }, picture, 1300)).toBe(false);
+    // the next job far below
+    expect(X.besideJob({ top: 1800, bottom: 1850, height: 50 }, picture, 1300)).toBe(false);
+    // nothing to measure
+    expect(X.besideJob({ top: 0, bottom: 0, height: 0 }, picture, 1300)).toBe(false);
   });
 });
 

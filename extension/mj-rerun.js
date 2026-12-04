@@ -22,14 +22,28 @@
 
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const CHIP = /^(ar|aspect|chaos|stylize|weird|profile|p|raw|hd|sref|sw|sv|seed|v|version|niji|draft|exp|tile|quality|iw|oref|ow|cref|cw|relax|fast|turbo)(\s|$)/i;
+  // Midjourney's newer feed (Dec 2026, shown to some sessions, the older one
+  // to others) puts the value first: "25 chaos", "3:2 AR", "450 strength",
+  // "6 styles". Both forms are chips.
+  const CHIP_VALUE_FIRST = /^(\d+(?:\.\d+)?|\d+\s*:\s*\d+)\s+(ar|aspect|chaos|stylize|strength|weird|weirdness|variety|seed|quality|styles?|sw|sv|iw|ow|cw|exp|version|v)$/i;
   const space = (value) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
 
   // ── Pure helpers (tested) ──
 
-  // A chip's text: short, starts with a Midjourney parameter name.
+  // A chip's text: short, a Midjourney parameter name with its value, either way round.
   function isChipText(text) {
     const value = space(text);
-    return value.length > 0 && value.length <= 40 && CHIP.test(value);
+    return value.length > 0 && value.length <= 40 && (CHIP.test(value) || CHIP_VALUE_FIRST.test(value));
+  }
+
+  // Whether a box found while looking for a job's prompt sits beside that
+  // job's pictures: it overlaps their rows, or starts just under them (the
+  // older feed puts the prompt under the pictures). Midjourney's own prompt
+  // block at the top of the page is never beside a job further down.
+  function besideJob(rect, picture, viewportHeight = 1000) {
+    if (!rect || !picture || !(rect.height > 0) || !(picture.height > 0)) return false;
+    const reach = Math.min(Math.max(picture.height, 120), viewportHeight * 0.6);
+    return rect.bottom > picture.top - 8 && rect.top < picture.bottom + reach;
   }
 
   // Every job is V8.2: an older --v in a rerun becomes --v 8.2.
@@ -68,7 +82,7 @@
     return lines >= min ? lines : 0;
   }
 
-  globalScope.SaveToGalleryMjRerun = { isChipText, onCurrentVersion, rerunCommand, linesThatFit };
+  globalScope.SaveToGalleryMjRerun = { isChipText, besideJob, onCurrentVersion, rerunCommand, linesThatFit };
 
   // ── The page ──
 
@@ -206,7 +220,7 @@
 
   const isOurs = (node) => Boolean(node.closest?.(".stg-rerun-host, [class*='stg-']"));
 
-  function chipsIn(scope) {
+  function chipsIn(scope, near = () => true) {
     const out = [];
     for (const node of scope.querySelectorAll("button, [role='button'], span, div, a")) {
       if (node.childElementCount > 3 || isOurs(node)) continue;
@@ -214,16 +228,18 @@
       if (!isChipText(node.textContent)) continue;
       // The outermost chip-like box only (a span inside a chip button is the same chip).
       if (node.parentElement && isChipText(node.parentElement.textContent) && node.parentElement.childElementCount <= 3 && out.includes(node.parentElement)) continue;
+      if (!near(node)) continue;
       out.push(node);
     }
     return out.filter((node) => !out.some((other) => other !== node && other.contains(node)));
   }
 
   // The innermost element that holds the prompt's words.
-  function longText(scope) {
+  function longText(scope, near = () => true) {
     for (const node of scope.querySelectorAll("p, span, div")) {
       if (isOurs(node) || space(node.textContent).length < 40) continue;
       if ([...node.children].some((child) => space(child.textContent).length >= 40)) continue;
+      if (!near(node)) continue;
       return node;
     }
     return null;
@@ -240,10 +256,22 @@
   // prompt and its chips, and no other job.
   // With no chips found (Midjourney changed them), the bar goes under the
   // prompt text of the row instead, so it still shows.
+  // Never the Imagine bar's block: in Midjourney's newer layout its own
+  // settings chips sit in the toolbar under the prompt, and a search that
+  // climbed that far put every bar there (Michael's screenshot, 4 Dec 2026).
+  // So the climb stops at any box holding a text field, and only words and
+  // chips beside this job's pictures count.
   function rowFor(img, jobId) {
     let node = img.parentElement;
     let fallback = null;
+    const picture = img.getBoundingClientRect();
+    const near = (el) => besideJob(el.getBoundingClientRect(), picture, globalScope.innerHeight || 1000);
+    // The box of this job's pictures alone, for the corner button when no
+    // words or chips can be found beside them.
+    let pictures = null;
+    const maxPictureBox = Math.max(picture.height * 3, 900);
     for (let level = 0; level < 14 && node && node !== document.body; level += 1, node = node.parentElement) {
+      if ([...node.querySelectorAll("textarea, input[type='text'], [contenteditable='true']")].some((field) => !isOurs(field))) break;
       const ids = new Set();
       for (const other of node.querySelectorAll("img")) {
         const id = jobIdOf(other);
@@ -251,14 +279,16 @@
         if (ids.size > 1) break;
       }
       if (ids.size > 1) break;
-      const text = longText(node);
-      if (!text) continue;
-      const chips = chipsIn(node);
+      if (node.getBoundingClientRect().height <= maxPictureBox) pictures = node;
+      const text = longText(node, near);
+      // The newer feed can show the chips with the prompt only on hover.
+      const chips = chipsIn(node, near);
       const row = chips.length ? chipRow(chips) : null;
-      if (row) return { root: node, chips: row, text, img, jobId, imageUrl: img.currentSrc || img.src };
-      fallback ??= { root: node, chips: text, text, img, jobId, imageUrl: img.currentSrc || img.src };
+      if (row && near(row)) return { root: node, chips: row, text, img, jobId, imageUrl: img.currentSrc || img.src };
+      if (text) fallback ??= { root: node, chips: text, text, img, jobId, imageUrl: img.currentSrc || img.src };
     }
-    return fallback;
+    if (fallback) return fallback;
+    return pictures && pictures !== img ? { root: pictures, chips: null, text: null, img, jobId, imageUrl: img.currentSrc || img.src } : null;
   }
 
   // ── The bar ──
@@ -542,6 +572,9 @@
     row.clampEl = null;
     host.dataset.mode = "";
     host.style.cssText = "";
+    // No words or chips beside the pictures (a layout we do not know yet):
+    // the dice button in the corner of the job's pictures.
+    if (!row.chips) return dock(host, row);
     if (host.previousElementSibling !== row.chips || host.parentElement !== row.chips.parentElement) row.chips.after(host);
     if (tooWide(host)) host.dataset.mode = "compact";
     if (fitted(host, row)) return;
@@ -604,7 +637,7 @@
       if (!jobId || seen.has(jobId)) continue;
       seen.add(jobId);
       const known = rows.get(jobId);
-      if (known && known.root.isConnected && known.chips.isConnected && known.host.isConnected) {
+      if (known && known.root.isConnected && (!known.chips || known.chips.isConnected) && known.host.isConnected) {
         if (layout) place(known.host, known);
         continue;
       }
