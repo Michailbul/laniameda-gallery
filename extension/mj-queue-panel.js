@@ -82,6 +82,11 @@
     autoNext: true,
     confirmDelete: "",
     deleting: false,
+    // Duplicate a thread, clear its profiles (4 Dec 2026); undo: the last clear, for one click back.
+    duplicating: false,
+    confirmClear: "",
+    clearing: false,
+    undo: null,
     // The Archive: deleted threads, kept with their history (20 Nov 2026).
     archive: { open: false, loading: false, batches: [], error: "", restoring: "" },
     paramsDraft: null,
@@ -417,6 +422,89 @@
     state.archive.batches = [];
     flash("Deleted. It is in the Archive: Restore brings it back.");
     void refresh({ quiet: true });
+  }
+
+  // ── Duplicate a thread; clear its profiles, with Undo (4 Dec 2026) ──
+
+  // A new thread "<name> · copy" with every prompt of this one, queued. Nothing is sent.
+  async function duplicateThread(batchKey) {
+    if (state.duplicating) return;
+    state.duplicating = true;
+    render();
+    const res = await call({ method: "POST", body: { action: "duplicateThread", batch: batchKey } });
+    state.duplicating = false;
+    if (!res.ok) {
+      state.message = `Not copied. ${String(res.error || "").slice(0, 120)}`;
+      render();
+      return;
+    }
+    state.batchKey = res.batchKey;
+    state.signature = "";
+    await refresh({ quiet: true });
+    openThread(res.batchKey);
+    flash(`Copied ${res.count} prompt${res.count === 1 ? "" : "s"} into “${res.batch}”. Nothing sent.`);
+  }
+
+  const withProfiles = (items) => items.filter((item) => (item.status === "queued" || item.status === "injected") && (item.profileCodes || []).length);
+
+  // Every --profile code off the prompts still to send (all of the thread, or the ones named).
+  async function clearProfiles(itemIds) {
+    if (state.clearing) return;
+    const batchKey = state.batchKey;
+    state.clearing = true;
+    state.confirmClear = "";
+    render();
+    const body = { action: "clearProfiles", batch: batchKey };
+    if (itemIds) body.items = itemIds;
+    const res = await call({ method: "POST", body });
+    state.clearing = false;
+    if (!res.ok) {
+      state.message = `Profiles not cleared. ${String(res.error || "").slice(0, 120)}`;
+      render();
+      return;
+    }
+    if (!res.changed) {
+      flash("No prompt left to send has a profile.");
+      return;
+    }
+    const kept = res.leftAlone ? ` Sent ones keep theirs.` : "";
+    offerUndo(`Profiles off ${res.changed} prompt${res.changed === 1 ? "" : "s"}.${kept}`, res.before || [], batchKey);
+    state.signature = "";
+    void refresh({ quiet: true });
+  }
+
+  let undoTimer = null;
+  function offerUndo(text, before, batchKey) {
+    state.undo = { text, before, batchKey };
+    render();
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => {
+      state.undo = null;
+      render();
+    }, 20000);
+  }
+
+  async function undoClear() {
+    const undo = state.undo;
+    if (!undo || !undo.before.length) return;
+    state.undo = null;
+    clearTimeout(undoTimer);
+    render();
+    const res = await call({ method: "POST", body: { action: "restoreProfiles", items: undo.before } });
+    if (!res.ok) {
+      state.message = `Not put back. ${String(res.error || "").slice(0, 120)}`;
+      render();
+      return;
+    }
+    state.signature = "";
+    flash(`Profiles back on ${res.restored} prompt${res.restored === 1 ? "" : "s"}.`);
+    void refresh({ quiet: true });
+  }
+
+  function undoBar() {
+    const bar = el("div", "mjq-undo");
+    bar.append(el("span", "mjq-grow", state.undo.text), button("Undo", "mjq-btn--small", undoClear, "Put the profiles back on these prompts"));
+    return bar;
   }
 
   async function loadArchive() {
@@ -1278,6 +1366,11 @@
         render();
       }));
     }
+    if (withProfiles([item]).length) {
+      const off = button("No profiles", "", () => clearProfiles([item.id]), `Take ${item.profileCodes.join(" ")} off this prompt (Undo puts them back)`);
+      off.disabled = state.clearing;
+      actions.appendChild(off);
+    }
     if (item.status !== "skipped") {
       const mixes = el("span", "mjq-mixes");
       const busy = Boolean(state.varying);
@@ -1460,6 +1553,19 @@
       setTimeout(() => no.isConnected && !state.deleting && no.focus(), 0);
       return bar;
     }
+    const profiled = withProfiles(items);
+    if (state.confirmClear === batch.batchKey) {
+      bar.classList.add("mjq-tools--confirm");
+      const yes = button(state.clearing ? "Clearing…" : "Clear profiles", "mjq-btn--small mjq-btn--danger", () => clearProfiles());
+      yes.disabled = state.clearing || !profiled.length;
+      const no = button("Cancel", "mjq-btn--small", () => {
+        state.confirmClear = "";
+        render();
+      });
+      bar.append(el("span", "mjq-confirm-text", `Take every profile and moodboard off the ${profiled.length} prompt${profiled.length === 1 ? "" : "s"} not sent yet? Sent ones keep theirs. Undo puts them back.`), yes, no);
+      setTimeout(() => yes.isConnected && !state.clearing && yes.focus(), 0);
+      return bar;
+    }
     const inBar = activeItem();
     const sourceText = space(state.barValue)
       ? (inBar && H().belongsToItem(state.barValue, inBar) ? inBar.title || state.barValue : state.barValue)
@@ -1491,7 +1597,15 @@
       state.confirmDelete = batch.batchKey;
       render();
     }, "Delete this thread: it leaves the queue and goes to the Archive with its history (Restore brings it back)");
-    bar.append(test, random, extreme, count, on, del);
+    const dup = button(state.duplicating ? "Copying…" : "Duplicate", "mjq-btn--small mjq-btn--ghost", () => duplicateThread(batch.batchKey),
+      "Copy every prompt of this thread into a new thread, ready to send. This one stays as it is. Nothing is sent.");
+    dup.disabled = state.duplicating || !items.length;
+    const clear = button(state.clearing ? "Clearing…" : "Clear profiles", "mjq-btn--small mjq-btn--ghost", () => {
+      state.confirmClear = batch.batchKey;
+      render();
+    }, profiled.length ? `Take every profile and moodboard off the ${profiled.length} prompts not sent yet` : "No prompt left to send has a profile");
+    clear.disabled = state.clearing || !profiled.length;
+    bar.append(test, random, extreme, count, on, dup, clear, del);
     return bar;
   }
 
@@ -1694,6 +1808,9 @@
       chips.appendChild(chip);
     }
     if (!v.codes.length) chips.appendChild(el("span", "mjq-rr-none", "No moodboard or profile"));
+    else {
+      chips.appendChild(button("Clear all", "mjq-btn--small mjq-btn--ghost mjq-rr-clear", () => { v.codes = []; render(); }, "Take every moodboard and profile out"));
+    }
     const options = lookOf().filter((entry) => !v.codes.includes(entry.code) && entry.kind !== "code");
     const addSelect = el("select", "mjq-rr-add");
     addSelect.setAttribute("aria-label", "Add a moodboard or profile");
@@ -2084,6 +2201,7 @@
     sendBar.append(next, skipBtn, auto, keys, pace);
     box.appendChild(sendBar);
     box.appendChild(toolsBar(items, batch));
+    if (state.undo && state.undo.batchKey === state.batchKey) box.appendChild(undoBar());
     box.appendChild(stylizeBar(items));
     box.appendChild(paramsBar(items));
     const reason = el("p", "mjq-pace-reason");

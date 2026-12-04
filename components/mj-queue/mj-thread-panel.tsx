@@ -212,7 +212,8 @@ export function RerunForm({ ownerUserId, batch, state, look, items, onDone, onCl
             <button type="button" aria-label={`Take ${name(code)} out`} onClick={() => set("codes", values.codes.filter((other) => other !== code))}>×</button>
           </span>;
         })}
-        {!values.codes.length && <span className="mjr-none">No moodboard or profile</span>}
+        {!values.codes.length ? <span className="mjr-none">No moodboard or profile</span>
+          : <button type="button" className="mjq-ghost" onClick={() => set("codes", [])} title="Take every moodboard and profile out">Clear all</button>}
         <select className="mjr-add" value="" disabled={!addable.length} aria-label="Add a moodboard or profile"
           onChange={(event) => { if (event.target.value) set("codes", [...values.codes, event.target.value].slice(0, 10)); }}>
           <option value="">{look === undefined ? "+ Add (loading…)" : addable.length ? "+ Add" : "All added"}</option>

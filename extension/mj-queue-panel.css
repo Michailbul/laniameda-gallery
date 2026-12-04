@@ -337,6 +337,18 @@ body.mjq-mode .badge { color: var(--text-3); }
 .mjq-del:hover:not(:disabled) { color: #ffb4ab; }
 .mjq-tools--confirm { background: rgba(242, 97, 87, 0.1); border-color: rgba(242, 97, 87, 0.4); }
 .mjq-confirm-text { flex: 1; min-width: 160px; color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.mjq-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font: 600 12.5px/1.35 var(--sans);
+}
+.mjq-rr-clear { padding: 3px 8px; font-size: 11px; }
 .mjq-btn--danger { color: #0e0d0c; background: var(--coral); border-color: var(--coral); font-weight: 800; }
 .mjq-btn--danger:hover:not(:disabled) { background: #ff7468; border-color: #ff7468; }
 

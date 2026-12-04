@@ -5,7 +5,7 @@ import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } 
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl } from "./r2_url";
 import {
-  batchRows, cleanCodes, mjQueueItemOutValidator, ownedRows, personalProfileCodes, resolveRef, text, toOut,
+  batchRows, cleanCodes, freshBatch, itemFor, mjQueueItemOutValidator, ownedRows, personalProfileCodes, resolveRef, text, toOut,
 } from "./mjQueue";
 import { mjRecipeValidator, mjThreadRoleValidator } from "./mjQueueValidators";
 import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, threadIdOf } from "../lib/mj-queue";
@@ -364,6 +364,134 @@ export const editThread = ownerMutation({
     }) : undefined;
     const result = await editOpen(ctx, args.ownerUserId, thread.rows, args.recipe, targets);
     return { batchKey: thread.batchKey, ...result };
+  },
+});
+
+// ── Duplicate a thread, clear its profiles (4 Dec 2026) ──
+
+/**
+ * Duplicate a thread: a new thread "<name> · copy" (a label no thread uses
+ * yet, same world) holding a copy of every prompt (or only the latest run's)
+ * with all its fields: words, references, profile codes, params, title, note
+ * and order. Every copy is queued, with no sent command, job id or run. The
+ * original thread is untouched. Nothing is sent to Midjourney.
+ */
+export async function duplicate(ctx: MutationCtx, owner: string, thread: Awaited<ReturnType<typeof threadFor>>, input: {
+  name?: string; onlyLatestRun?: boolean; clearProfiles?: boolean; createdBy: string;
+}) {
+  const latest = thread.rows.reduce((max, row) => Math.max(max, runOf(row)), 1);
+  const sources = input.onlyLatestRun ? thread.rows.filter((row) => runOf(row) === latest) : thread.rows;
+  if (!sources.length) throw new ConvexError("This thread has no prompts to copy.");
+  if (sources.length > MJ_QUEUE_LIMITS.itemsPerBatch) throw new ConvexError(`A thread holds at most ${MJ_QUEUE_LIMITS.itemsPerBatch} prompts.`);
+  const wanted = text(input.name, MJ_QUEUE_LIMITS.batch, "A thread name")?.replace(/\s+/g, " ");
+  const base = wanted || `${thread.batch.slice(0, MJ_QUEUE_LIMITS.batch - 12).trim()} · copy`;
+  const batch = await freshBatch(ctx, owner, base);
+  const batchKey = batchKeyOf(batch);
+  const now = Date.now();
+  const v8Only = await personalProfileCodes(ctx, owner);
+  const items = [];
+  for (const [index, source] of sources.entries()) {
+    const {
+      _id, _creationTime, status: _s, injectedAt: _i, sentAt: _t, sentCommand: _c, jobId: _j, ingestKey: _k,
+      archivedAt: _a, requeuedFrom: _r, run: _run, batch: _b, batchKey: _bk, order: _o, ...fields
+    } = source;
+    void _id; void _creationTime; void _s; void _i; void _t; void _c; void _j; void _k; void _a; void _r; void _run; void _b; void _bk; void _o;
+    const id = await ctx.db.insert("mjQueueItems", {
+      ...fields,
+      ...(input.clearProfiles && fields.profileCodes.length ? { profileCodes: [], ...detachedLook } : {}),
+      batch, batchKey,
+      order: index + 1,
+      status: "queued" as const,
+      createdBy: input.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    items.push(toOut((await ctx.db.get(id))!, v8Only));
+  }
+  return { batch, batchKey, threadId: threadIdOf(batchKey), worldKey: thread.worldKey, count: items.length, items };
+}
+
+export const duplicateThread = ownerMutation({
+  args: {
+    ownerUserId: v.string(),
+    batch: v.string(),
+    name: v.optional(v.string()),
+    onlyLatestRun: v.optional(v.boolean()),
+    clearProfiles: v.optional(v.boolean()),
+    createdBy: createdByArg,
+  },
+  returns: v.object({
+    from: v.string(), fromBatchKey: v.string(), batch: v.string(), batchKey: v.string(), threadId: v.string(),
+    worldKey: v.optional(v.string()), count: v.number(), items: v.array(mjQueueItemOutValidator),
+  }),
+  handler: async (ctx, args) => {
+    const thread = await threadFor(ctx, args.ownerUserId, args.batch);
+    const createdBy = text(args.createdBy, 80, "createdBy") ?? "duplicate";
+    const result = await duplicate(ctx, args.ownerUserId, thread, { ...args, createdBy });
+    return { from: thread.batch, fromBatchKey: thread.batchKey, ...result };
+  },
+});
+
+// What a prompt's look was before its profiles were cleared, so Undo puts it back.
+const profileSnapshotValidator = v.object({
+  itemId: v.string(),
+  profileCodes: v.array(v.string()),
+  styleId: v.optional(v.id("worldStyles")),
+  styleLabel: v.optional(v.string()),
+  presetId: v.optional(v.id("stylePresets")),
+  presetLabel: v.optional(v.string()),
+  runId: v.optional(v.id("promptRuns")),
+});
+
+/**
+ * Clear profiles: every --profile code (profiles and moodboards) comes off the
+ * thread's prompts still to send (all, or the ones named). Sent and skipped
+ * prompts keep theirs. before holds what each changed prompt had, for Undo
+ * (restoreProfiles).
+ */
+export const clearProfiles = ownerMutation({
+  args: { ownerUserId: v.string(), batch: v.string(), itemIds: v.optional(v.array(v.string())) },
+  returns: v.object({ batchKey: v.string(), changed: v.number(), leftAlone: v.number(), before: v.array(profileSnapshotValidator) }),
+  handler: async (ctx, args) => {
+    const thread = await threadFor(ctx, args.ownerUserId, args.batch);
+    const chosen = args.itemIds?.length ? args.itemIds.map((ref) => {
+      const row = rowIdIn(thread.rows, ref);
+      if (!row) throw new ConvexError(`${ref} is not a prompt of this thread.`);
+      return row;
+    }) : thread.rows;
+    const open = chosen.filter(isOpen);
+    const now = Date.now();
+    const before: Array<Infer<typeof profileSnapshotValidator>> = [];
+    for (const row of open) {
+      if (!row.profileCodes.length) continue;
+      before.push({
+        itemId: row._id, profileCodes: row.profileCodes, styleId: row.styleId, styleLabel: row.styleLabel,
+        presetId: row.presetId, presetLabel: row.presetLabel, runId: row.runId,
+      });
+      await ctx.db.patch(row._id, { profileCodes: [], ...detachedLook, updatedAt: now });
+    }
+    return { batchKey: thread.batchKey, changed: before.length, leftAlone: chosen.length - open.length, before };
+  },
+});
+
+/** Undo of clearProfiles: puts each prompt's codes (and its style) back, if it is still to send. */
+export const restoreProfiles = ownerMutation({
+  args: { ownerUserId: v.string(), items: v.array(profileSnapshotValidator) },
+  returns: v.object({ restored: v.number(), leftAlone: v.number() }),
+  handler: async (ctx, args) => {
+    if (args.items.length > MJ_QUEUE_LIMITS.itemsPerBatch) throw new ConvexError(`Restore at most ${MJ_QUEUE_LIMITS.itemsPerBatch} prompts per call.`);
+    const now = Date.now();
+    let restored = 0;
+    for (const entry of args.items) {
+      const row = await itemFor(ctx, args.ownerUserId, entry.itemId);
+      if (!isOpen(row)) continue;
+      await ctx.db.patch(row._id, {
+        profileCodes: cleanCodes(entry.profileCodes), styleId: entry.styleId, styleLabel: entry.styleLabel,
+        presetId: entry.presetId, presetLabel: entry.presetLabel, runId: entry.runId, updatedAt: now,
+      });
+      restored += 1;
+    }
+    return { restored, leftAlone: args.items.length - restored };
   },
 });
 

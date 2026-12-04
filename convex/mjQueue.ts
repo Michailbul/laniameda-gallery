@@ -186,7 +186,7 @@ export async function itemFor(ctx: Ctx, owner: string, ref: string) {
 }
 
 // A label no thread uses yet: "Test · a fox" or else "Test · a fox · 2", "· 3" …
-async function freshBatch(ctx: Ctx, owner: string, label: string) {
+export async function freshBatch(ctx: Ctx, owner: string, label: string) {
   const base = label.slice(0, MJ_QUEUE_LIMITS.batch - 5).trim();
   for (let n = 1; n <= 50; n += 1) {
     const candidate = n === 1 ? base : `${base} · ${n}`;
