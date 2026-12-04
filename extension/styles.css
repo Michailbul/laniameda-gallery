@@ -3249,7 +3249,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-root, .stg-fh-tag, .stg-fh-ring, .stg-fh-toast {
   --fh-ink: #fff4ea;
   --fh-ink2: rgba(255, 244, 234, 0.66);
-  --fh-ink3: rgba(255, 244, 234, 0.42);
+  --fh-ink3: rgba(255, 244, 234, 0.55);
   --fh-line: rgba(255, 244, 234, 0.11);
   --fh-line2: rgba(255, 244, 234, 0.24);
   --fh-coral: #f26157;
@@ -3353,7 +3353,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-settings { position: absolute; left: 10px; right: 10px; top: 44px; z-index: 6; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; padding: 12px; border-radius: 12px; background: var(--fh-raise2); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--fh-line2); }
 .stg-fh-settings label, .stg-fh-dest label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .stg-fh-settings label > span, .stg-fh-dest label > span, .stg-fh-mj-label {
-  color: var(--fh-ink3); font: 800 8.5px/1 var(--fh-sans); letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--fh-ink3); font: 800 9.5px/1 var(--fh-sans); letter-spacing: 0.12em; text-transform: uppercase;
 }
 .stg-fh-settings select, .stg-fh-dest select { width: 100%; background-color: var(--fh-ground); }
 .stg-fh-settings .stg-fh-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
@@ -3395,10 +3395,11 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-stage.stg-fh-draggable .stg-fh-main:active { cursor: grabbing; }
 .stg-fh-stage.stg-fh-dim .stg-fh-main { opacity: 0.35; filter: grayscale(1); }
 .stg-fh-pip {
-  position: absolute; right: 8px; bottom: 8px; width: 17%; aspect-ratio: inherit; border-radius: 6px; overflow: hidden; cursor: pointer;
+  position: absolute; right: 8px; bottom: 8px; width: 12%; opacity: 0.85; aspect-ratio: inherit; border-radius: 6px; overflow: hidden; cursor: pointer; transition: width 0.12s ease, opacity 0.12s ease;
   border: 1px solid rgba(255, 244, 234, 0.4); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5); background: var(--fh-raise); touch-action: none;
 }
 .stg-fh-pip::after { content: "Before"; position: absolute; left: 4px; bottom: 4px; padding: 2px 4px; border-radius: 3px; background: rgba(10, 8, 5, 0.8); color: var(--fh-ink2); font: 700 7.5px/1 var(--fh-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.stg-fh-pip:hover, .stg-fh-stage:hover .stg-fh-pip { width: 17%; opacity: 1; }
 .stg-fh-pip:hover { border-color: var(--fh-ink); }
 .stg-fh-pip--held { opacity: 0; }
 .stg-fh-pip img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
@@ -3417,6 +3418,8 @@ html.stg-x-capturing .stg-badge {
 }
 .stg-fh-draghint i { width: 7px; height: 9px; background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 3.5px 3px; }
 .stg-fh-stage.stg-fh-draggable .stg-fh-draghint { display: flex; }
+.stg-fh-draghint span { display: none; }
+.stg-fh-stage.stg-fh-draggable:hover .stg-fh-draghint span { display: inline; }
 .stg-fh-stage.stg-fh-draggable:hover .stg-fh-draghint { color: var(--fh-ground); background: var(--fh-ink); }
 .stg-fh-wait {
   position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 8px; background: rgba(10, 8, 5, 0.55);
@@ -3438,7 +3441,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-x2 { color: var(--fh-coral); font: 800 14px/1 var(--fh-mono); }
 .stg-fh-take em, .stg-fh-tthumb em {
   position: absolute; left: 3px; bottom: 3px; padding: 2px 4px; border-radius: 4px; background: rgba(10, 8, 5, 0.8); color: var(--fh-ink);
-  font: 700 8.5px/1 var(--fh-mono); font-style: normal;
+  font: 700 10px/1 var(--fh-mono); font-style: normal;
 }
 .stg-fh-tthumb--kept em, .stg-fh-take.stg-fh-kept em { background: var(--fh-teal); color: var(--fh-ground); }
 /* The take the next words are about. */
@@ -3472,7 +3475,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-act--done, .stg-fh-acts-main .stg-fh-act--done { background: rgba(121, 183, 145, 0.16); border-color: transparent; color: var(--fh-teal); }
 .stg-fh-act--done kbd { background: rgba(121, 183, 145, 0.2); color: var(--fh-teal); }
 /* Where a keep lands, right under Keep. */
-.stg-fh-destline { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--fh-ink3); font: 500 11px/1.3 var(--fh-sans); white-space: nowrap; }
+.stg-fh-destline { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fh-ink3); font: 500 11px/1.3 var(--fh-sans); white-space: nowrap; }
 .stg-fh-destline > span { flex: none; }
 .stg-fh-destline > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fh-ink); font-weight: 700; }
 .stg-fh-destline > b i { color: var(--fh-ink3); font-style: normal; font-weight: 500; }
@@ -3520,10 +3523,10 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-mj-codes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .stg-fh-mj-codes img { margin-right: 2px; }
 .stg-fh-mj-codes code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 6px; border-radius: 5px; background: var(--fh-raise2); color: var(--fh-ink); font: 600 9.5px/1 var(--fh-mono); }
-.stg-fh-mj-codes .stg-fh-link { margin-left: 4px; color: var(--fh-ink3); font: 600 10.5px/1 var(--fh-sans); }
+.stg-fh-mj-codes .stg-fh-link { margin-left: 4px; color: var(--fh-ink2); font: 600 10.5px/1 var(--fh-sans); }
 .stg-fh-mj-codes .stg-fh-link:hover { color: var(--fh-ink); }
 .stg-fh-root input.stg-fh-mj-tail { width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--fh-raise2); color: var(--fh-ink); font: 600 10.5px/1 var(--fh-mono); outline: none; }
-.stg-fh-mj-use { display: grid; gap: 6px; }
+.stg-fh-mj-use { display: grid; gap: 6px; padding: 2px 10px 10px; }
 .stg-fh-mj-use .stg-fh-mj-label { white-space: nowrap; }
 .stg-fh-mj-use .stg-fh-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
 .stg-fh-mj-use .stg-fh-seg button { height: 24px; padding: 0 4px; }
@@ -3543,11 +3546,12 @@ html.stg-x-capturing .stg-badge {
   font: 800 10px/1 var(--fh-sans); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .stg-fh-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fh-ground); }
+.stg-fh-mj-use .stg-fh-seg { background: var(--fh-raise); }
 .stg-fh-seg button {
-  height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fh-ink3);
+  height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fh-ink2);
   font: 700 10.5px/1 var(--fh-sans); white-space: nowrap;
 }
-.stg-fh-seg button:hover { color: var(--fh-ink2); }
+.stg-fh-seg button:hover { color: var(--fh-ink); }
 .stg-fh-seg button.stg-fh-on { background: var(--fh-raise2); color: var(--fh-ink); }
 
 /* The conversation: what you asked, what the agent did, every run with its takes. */
@@ -3570,7 +3574,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-runhead small { flex: none; color: var(--fh-ink3); font: 600 10px/1 var(--fh-mono); }
 .stg-fh-root button.stg-fh-runprompt { display: flex; align-items: baseline; gap: 8px; width: 100%; margin: 6px 0 8px; padding: 0; border: 0; background: none; color: var(--fh-ink2); font: 500 11px/1.45 var(--fh-sans); text-align: left; cursor: pointer; }
 .stg-fh-runprompt span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stg-fh-runprompt i { flex: none; color: var(--fh-ink3); font: 600 10.5px/1.45 var(--fh-sans); font-style: normal; text-decoration: underline; text-underline-offset: 2px; }
+.stg-fh-runprompt i { flex: none; color: var(--fh-ink2); font: 600 10.5px/1.45 var(--fh-sans); font-style: normal; text-decoration: underline; text-underline-offset: 2px; }
 .stg-fh-runprompt:hover i { color: var(--fh-ink); }
 .stg-fh-runprompt.stg-fh-open span { white-space: normal; overflow: visible; }
 .stg-fh-tstrip { display: grid; gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -3602,11 +3606,11 @@ html.stg-x-capturing .stg-badge {
   margin: 8px 12px 0; border-radius: 13px; border: 1px solid var(--fh-line2); background: var(--fh-raise); display: flex; flex-direction: column;
   transition: border-color 0.12s ease;
 }
-.stg-fh-composer:focus-within { border-color: rgba(255, 244, 234, 0.42); }
+.stg-fh-composer:focus-within { border-color: var(--fh-ink); box-shadow: 0 0 0 0.5px var(--fh-ink); background: #1d1a17; }
 .stg-fh-refs { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; min-height: 0; overflow-x: auto; scrollbar-width: none; }
-.stg-fh-ref { position: relative; flex: none; width: 40px; height: 28px; border-radius: 6px; overflow: hidden; border: 1px solid var(--fh-line2); background: var(--fh-ground); }
+.stg-fh-ref { position: relative; flex: none; width: 44px; height: 32px; border-radius: 6px; overflow: hidden; border: 1px solid var(--fh-line2); background: var(--fh-ground); }
 .stg-fh-ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.stg-fh-ref em { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 2px; background: rgba(10, 8, 5, 0.74); color: var(--fh-ink2); text-align: center; font: 600 7.5px/1 var(--fh-sans); font-style: normal; letter-spacing: 0.02em; }
+.stg-fh-ref em { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 2px; background: rgba(10, 8, 5, 0.8); color: var(--fh-ink); text-align: center; font: 700 9px/1 var(--fh-mono); font-style: normal; }
 .stg-fh-ref--frame { border-color: var(--fh-ink); }
 .stg-fh-ref button {
   position: absolute; inset: 0; border: 0; padding: 0; background: rgba(10, 8, 5, 0.72); color: var(--fh-ink); opacity: 0;
@@ -3624,14 +3628,14 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-idea:disabled { opacity: 0.6; }
 .stg-fh-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px 6px 8px; }
 .stg-fh-mode { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: var(--fh-ground); }
-.stg-fh-mode button { height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fh-ink3); font: 700 10.5px/1 var(--fh-sans); }
-.stg-fh-mode button:hover { color: var(--fh-ink2); }
+.stg-fh-mode button { height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fh-ink2); font: 700 10.5px/1 var(--fh-sans); }
+.stg-fh-mode button:hover { color: var(--fh-ink); }
 .stg-fh-mode button.stg-fh-on { background: var(--fh-raise2); color: var(--fh-ink); }
 .stg-fh-bar .stg-fh-modelsel { flex: 1 1 96px; min-width: 96px; max-width: 132px; width: auto; height: 26px; border-color: transparent; background-color: transparent; color: var(--fh-ink2); font: 600 11px/1 var(--fh-sans); padding-left: 6px; }
 .stg-fh-bar .stg-fh-modelsel:hover { border-color: var(--fh-line); color: var(--fh-ink); }
 .stg-fh-count { display: inline-flex; flex: none; margin-right: auto; }
-.stg-fh-n { height: 22px; min-width: 21px; padding: 0 3px; border: 0; border-radius: 6px; background: transparent; color: var(--fh-ink3); font: 700 10px/1 var(--fh-mono); }
-.stg-fh-n:hover { color: var(--fh-ink2); }
+.stg-fh-n { height: 22px; min-width: 21px; padding: 0 3px; border: 0; border-radius: 6px; background: transparent; color: var(--fh-ink2); font: 700 10px/1 var(--fh-mono); }
+.stg-fh-n:hover { color: var(--fh-ink); }
 .stg-fh-n.stg-fh-on { background: var(--fh-raise2); color: var(--fh-ink); }
 .stg-fh-go {
   flex: none; min-width: 106px; height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fh-coral); color: var(--fh-ground);
@@ -3646,7 +3650,7 @@ html.stg-x-capturing .stg-badge {
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .stg-fh-keys span { flex: none; }
-.stg-fh-keys b { color: var(--fh-ink2); font: 700 9.5px/1 var(--fh-mono); margin-right: 3px; }
+.stg-fh-keys b { color: var(--fh-ink); font: 700 9.5px/1 var(--fh-mono); margin-right: 3px; }
 
 /* Direct mode: the words go to the model as typed, so the field reads as a prompt. */
 .stg-fh-root .stg-fh-composer--direct textarea.stg-fh-idea { font-family: var(--fh-mono); font-size: 12px; }
@@ -3655,4 +3659,37 @@ html.stg-x-capturing .stg-badge {
 
 .stg-fh-tpls[hidden] { display: none; }
 /* Send waits for words. */
-.stg-fh-root .stg-fh-go.stg-fh-go--idle { opacity: 0.5; }
+.stg-fh-root .stg-fh-go.stg-fh-go--idle, .stg-fh-root .stg-fh-go:disabled { opacity: 1; background: var(--fh-raise2); color: var(--fh-ink3); }
+.stg-fh-root .stg-fh-go.stg-fh-go--idle em, .stg-fh-root .stg-fh-go:disabled em { opacity: 1; color: var(--fh-ink2); }
+.stg-fh-root .stg-fh-go:disabled { color: var(--fh-ink2); }
+.stg-fh-root .stg-fh-go:disabled .stg-fh-spin { border-color: var(--fh-line2); border-top-color: var(--fh-coral); }
+
+/* Round five. While he types, the single-letter keys are letters: their caps step back. */
+.stg-fh-root.stg-fh-typing kbd { opacity: 0.35; }
+.stg-fh-ekey { flex: none; margin-left: auto; padding-left: 6px; }
+.stg-fh-composer:focus-within .stg-fh-ekey { display: none; }
+/* Words under the pinned bar fade out instead of being cut. */
+.stg-fh-mini-in::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px; margin-top: 1px; background: linear-gradient(var(--fh-ground), transparent); pointer-events: none; }
+/* Settings sit above a dimmed card. */
+.stg-fh-root:has(.stg-fh-settings:not([hidden])) .stg-fh-body { opacity: 0.4; }
+.stg-fh-settings { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--fh-line2); }
+.stg-fh-settings .stg-fh-check { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 8px; }
+.stg-fh-settings .stg-fh-check > span { grid-column: 1 / -1; }
+/* To Midjourney, open: the button reads as pressed. */
+.stg-fh-acts-main .stg-fh-act--main.stg-fh-act--open { background: var(--fh-raise2); color: var(--fh-ink); border-color: var(--fh-ink); }
+.stg-fh-acts-main .stg-fh-act--main.stg-fh-act--open:hover { background: var(--fh-raise2); border-color: #fff; }
+.stg-fh-act--main.stg-fh-act--open kbd { background: rgba(255, 244, 234, 0.1); color: var(--fh-ink2); }
+/* The panel's first line: where the command stands, and the way out. */
+.stg-fh-mj-head { align-items: flex-start; }
+.stg-fh-mj-head .stg-fh-mj-status, .stg-fh-mj-head .stg-fh-mj-msg { flex: 1; min-width: 0; }
+.stg-fh-mj-head .stg-fh-mj-x { flex: none; align-self: flex-start; margin-top: -3px; }
+/* The description is a field: it says so before he clicks. */
+.stg-fh-root textarea.stg-fh-mj-text { margin: 8px 8px 8px 4px; width: calc(100% - 12px); border: 1px solid var(--fh-line); border-radius: 7px; background: rgba(255, 244, 234, 0.025); transition: border-color 0.12s ease; }
+.stg-fh-root textarea.stg-fh-mj-text:hover { border-color: var(--fh-line2); }
+.stg-fh-root textarea.stg-fh-mj-text:focus { border-color: var(--fh-ink2); }
+.stg-fh-mj-cmd:focus-within { box-shadow: none; }
+/* A run with one take shows it at the size two would have. */
+.stg-fh-root .stg-fh-tstrip--1 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Scrolled: what passes under the header fades instead of being cut. */
+.stg-fh-head { position: relative; z-index: 5; }
+.stg-fh-root.stg-fh-scrolled:not(:has(.stg-fh-mini.stg-fh-in)) .stg-fh-head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; background: linear-gradient(var(--fh-ground), transparent); pointer-events: none; }

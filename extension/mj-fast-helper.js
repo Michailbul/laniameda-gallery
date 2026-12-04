@@ -244,7 +244,7 @@
   const ATTACH = [
     ["image", "Image reference", "Midjourney also sees the take, so the layout stays closest.", "goes in as an image reference"],
     ["sref", "Style reference", "The take is a second style reference: its colour and light, a freer layout.", "goes in as a style reference"],
-    ["none", "Words only", "Only the description and the original’s codes.", "stays here: words only"],
+    ["none", "Not at all", "Only the description and the original’s codes.", "is left out: words only"],
   ];
   const CARD_WIDTH = 432;
   const POLL_MS = 3000;
@@ -402,7 +402,7 @@
         <img class="stg-fh-main" alt="" draggable="false">
         <div class="stg-fh-pip" title="The picture this edit works on. Press and hold it (or hold Space) to see it full size."><img alt="" draggable="false"></div>
         <button type="button" class="stg-fh-chip"></button>
-        <div class="stg-fh-draghint"><i></i>Drag into Midjourney</div>
+        <div class="stg-fh-draghint"><i></i><span>Drag into Midjourney</span></div>
         <div class="stg-fh-wait"><span class="stg-fh-spin"></span><span></span></div>
       </div>
       <div class="stg-fh-takes"></div>
@@ -1007,9 +1007,9 @@
   function paintPrice() {
     const tool = modelOf(state.model)?.tool;
     const price = priceText(perTake(state.model), state.count);
-    const label = tool ? esc(modelOf(state.model).chip) : state.chatting ? "Thinking" : state.busy ? "Running" : state.mode === "agent" ? "Send" : "Run";
+    const label = tool ? esc(modelOf(state.model).chip) : state.chatting ? "Thinking" : state.busy ? "Running" : "Send";
     ui.go.innerHTML = `${state.chatting || state.busy ? '<span class="stg-fh-spin"></span>' : ""}${label}${price && !state.chatting && !state.busy ? `<em>${esc(price)}</em>` : ""}`;
-    ui.go.title = state.mode === "agent" ? "The agent writes the edit and runs it (Enter). ⌘↵ sends your words to the model as they are." : "Your words go to the model as they are (Enter). ⌘↵ asks the agent instead.";
+    ui.go.title = state.mode === "agent" ? "Agent: it writes the edit and runs it (Enter). ⌘↵ sends direct, your words as they are." : "Direct: your words go to the model as they are (Enter). ⌘↵ sends to the agent instead.";
     ui.go.disabled = state.busy || state.chatting || !state.source;
     ui.go.classList.toggle("stg-fh-go--idle", !tool && !clean(ui.idea.value) && !state.busy && !state.chatting);
     ui.idea.disabled = state.chatting;
@@ -1019,7 +1019,7 @@
   function pickModel(id) {
     state.model = id;
     setLocal({ [STORE.model]: id });
-    paintControls();
+    paintControls(); paintRefs();
     saveControls();
   }
   function pickCount(n) {
@@ -1180,8 +1180,10 @@
       noFocusSteal(tile);
       return tile;
     });
-    const hint = el("span", "stg-fh-refhint", `${state.mode === "direct" ? "Straight to the model, on" : "Editing"} <b${parent ? ' class="stg-fh-id"' : ""}>${esc(editing)}</b>${state.refs.length ? ` · ${state.refs.length} reference${state.refs.length > 1 ? "s" : ""}` : " · ⇧-click a frame to add a reference"}`);
-    const nodes = [frame, ...tiles, hint];
+    const hint = el("span", "stg-fh-refhint", `${state.mode === "direct" ? `Direct to ${esc(modelOf(state.model)?.name || "the model")}, on` : "Editing"} <b${parent ? ' class="stg-fh-id"' : ""}>${esc(editing)}</b>${state.refs.length ? ` · ${state.refs.length} reference${state.refs.length > 1 ? "s" : ""}` : " · ⇧-click a frame to add a reference"}`);
+    // Shown while the field is not focused: the key that puts the cursor in it.
+    const ekey = el("span", "stg-fh-ekey", "<kbd>E</kbd>"); ekey.title = "E puts the cursor in the field";
+    const nodes = [frame, ...tiles, hint, ekey];
     ui.refs.replaceChildren(...nodes);
   }
 
@@ -1549,9 +1551,12 @@
     const isFrame = Boolean(sourceTile());
     ui.chip.innerHTML = showBefore ? "Before" : entry ? `<b>${esc(name)}</b> · ${esc(entry.run.modelName)}${done ? '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.2 8V2.9c0-.4.3-.7.7-.7H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>' : ""}` : isFrame ? "Original" : "The picture";
     ui.chip.classList.toggle("stg-fh-chip--src", !entry || showBefore);
-    ui.chip.disabled = !done || showBefore;
-    ui.chip.dataset.copy = done && !showBefore ? name : "";
-    ui.chip.title = done && !showBefore ? `Copy “${name}” to paste to an agent` : "";
+    const tile = !entry && !showBefore && isFrame ? sourceTile() : null;
+    const frameId = tile ? `mj-${tile.jobId}-${tile.index}` : "";
+    if (frameId) ui.chip.innerHTML = `Original · <b>${esc(String(tile.jobId).slice(0, 8))}·${tile.index + 1}</b><svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.2 8V2.9c0-.4.3-.7.7-.7H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    ui.chip.disabled = showBefore || !(done || frameId);
+    ui.chip.dataset.copy = showBefore ? "" : done ? name : frameId;
+    ui.chip.title = showBefore ? "" : done ? `Copy “${name}” to paste to an agent` : frameId ? `Copy this frame's id (${frameId})` : "";
     const waiting = take && take.status !== "done" && take.status !== "error";
     ui.wait.style.display = waiting ? "flex" : "none";
     if (waiting) ui.wait.lastElementChild.textContent = `${entry.run.modelName} is working…`;
@@ -1564,7 +1569,12 @@
   }
 
   const copyName = (name) => { if (name) void navigator.clipboard?.writeText(name).then(() => showToast(`Copied ${name}`)).catch(() => showToast("Could not copy")); };
-  const pickedName = () => { const entry = selected(); return entry ? takeName(runNumbers(state.runs), { runId: entry.run._id, index: entry.take.index }) : ""; };
+  const pickedName = () => {
+    const entry = selected();
+    if (entry) return takeName(runNumbers(state.runs), { runId: entry.run._id, index: entry.take.index });
+    const tile = sourceTile();
+    return tile ? `mj-${tile.jobId}-${tile.index}` : "";
+  };
   ui.chip.addEventListener("click", () => copyName(ui.chip.dataset.copy));
   ui.miniName.addEventListener("click", () => copyName(pickedName()));
   ui.miniName.title = "Copy the take's name";
@@ -1600,7 +1610,7 @@
     main.append(
       act("1", kept ? "Kept" : "Keep", keep, kept ? "stg-fh-act--done" : "", `Save it to ${savesTo()}`),
       act("2", take.review === "dropped" ? "Undrop" : "Drop", drop, "stg-fh-act--drop", "Grey it out; it stays in the strip"),
-      act("M", "To Midjourney", toMidjourney, "stg-fh-act--main", "Describe this take and put it in Midjourney's prompt box in the original frame's look. Nothing is sent."),
+      act("M", "To Midjourney", toMidjourney, state.mjOpen && recreated.get(entry.key) ? "stg-fh-act--main stg-fh-act--open" : "stg-fh-act--main", "Describe this take and put it in Midjourney's prompt box in the original frame's look. Nothing is sent."),
     );
     const more = el("div", "stg-fh-acts-more");
     more.append(
@@ -1634,6 +1644,7 @@
     ui.mini.classList.toggle("stg-fh-in", gone && ui.mini.classList.contains("stg-fh-has"));
   }
   ui.body.addEventListener("scroll", placeMini, { passive: true });
+  ui.body.addEventListener("scroll", () => root.classList.toggle("stg-fh-scrolled", ui.body.scrollTop > 2), { passive: true });
   ui.idea.addEventListener("focus", () => paintKeys());
   ui.idea.addEventListener("blur", () => setTimeout(paintKeys, 0));
   ui.miniKeep.addEventListener("click", () => void keep());
@@ -1643,14 +1654,17 @@
 
   // One pinned line of keys, for where the hands are.
   function paintKeys() {
-    const sends = state.mode === "agent" ? "<span><b>↵</b> send</span><span><b>⌘↵</b> send as typed</span>" : "<span><b>↵</b> run</span><span><b>⌘↵</b> ask the agent</span>";
+    const sends = state.mode === "agent" ? "<span><b>↵</b> send</span><span><b>⌘↵</b> send direct</span>" : "<span><b>↵</b> send</span><span><b>⌘↵</b> send to agent</span>";
     const typing = document.activeElement === ui.idea || (root.getRootNode().activeElement === ui.idea);
     const has = takes().length > 0;
+    // While he types, the letter keys on the card are letters: their caps step back.
+    root.classList.toggle("stg-fh-typing", typing);
+    const esc1 = `<span><b>Esc</b> ${state.mjOpen ? "close panel" : "close"}</span>`;
     ui.keys.innerHTML = typing
-      ? `${sends}${has ? "<span><b>Esc</b> keys for the takes</span>" : "<span><b>Tab</b> agent / direct</span><span><b>Esc Esc</b> close</span>"}`
+      ? `${sends}<span><b>Tab</b> agent / direct</span><span><b>Esc</b> leave field</span>`
       : has
-        ? "<span><b>←→</b> takes</span><span><b>1</b> keep</span><span><b>2</b> drop</span><span><b>M</b> Midjourney</span><span><b>N</b> copy name</span><span><b>E</b> type</span><span><b>Esc</b> close</span>"
-        : "<span><b>E</b> type</span><span><b>1</b> keep the original</span><span><b>G</b> grow</span><span><b>Esc</b> close</span>";
+        ? `<span><b>←→</b> takes</span><span><b>1</b> keep</span><span><b>2</b> drop</span>${state.mjOpen ? "" : "<span><b>M</b> Midjourney</span>"}<span><b>N</b> copy name</span><span><b>E</b> type</span>${esc1}`
+        : `<span><b>E</b> type</span><span><b>1</b> keep the original</span><span><b>G</b> grow</span><span><b>N</b> copy id</span>${esc1}`;
   }
 
   function replaceRun(updated) {
@@ -1863,17 +1877,19 @@
     ui.mj.classList.toggle("stg-fh-has", show);
     if (!show) { ui.mj.replaceChildren(); return; }
     const name = takeName(runNumbers(state.runs), { runId: entry.run._id, index: entry.take.index });
-    const head = el("div", "stg-fh-mj-head", `<b>To Midjourney</b><span></span>`);
-    const shut = el("button", "stg-fh-mj-x", "×"); shut.type = "button"; shut.title = "Hide";
-    shut.addEventListener("click", () => { state.mjOpen = false; paintActions(); paintMidjourney(); root.focus(); });
-    head.append(shut);
-    if (made.status === "writing") { ui.mj.replaceChildren(head, el("div", "stg-fh-mj-msg", '<span class="stg-fh-spin"></span>Describing the take…')); scheduleLayout(); return; }
+    paintKeys();
+    // No title of its own: the button above already says where this goes.
+    const head = el("div", "stg-fh-mj-head");
+    const shut = el("button", "stg-fh-mj-x", "×"); shut.type = "button"; shut.title = "Close the panel (Esc)";
+    shut.addEventListener("click", () => { state.mjOpen = false; paintActions(); paintMidjourney(); paintKeys(); root.focus(); });
+    if (made.status === "writing") { head.append(el("div", "stg-fh-mj-msg", '<span class="stg-fh-spin"></span>Describing the take…'), shut); ui.mj.replaceChildren(head); scheduleLayout(); return; }
     if (made.status === "error") {
       const msg = el("div", "stg-fh-mj-msg stg-fh-mj-msg--err", `${esc(made.error)} `);
       const retry = el("button", "stg-fh-link", "Try again"); retry.type = "button";
       retry.addEventListener("click", () => void toMidjourney({ again: true }));
       msg.append(retry);
-      ui.mj.replaceChildren(head, msg); scheduleLayout(); return;
+      head.append(msg, shut);
+      ui.mj.replaceChildren(head); scheduleLayout(); return;
     }
     // Any change goes back into Midjourney's box by itself, a moment after the last keystroke.
     const changed = () => {
@@ -1923,7 +1939,6 @@
     };
     const top = el("div", "stg-fh-mj-top");
     top.append(token, area);
-    block.append(top, look);
 
     // What Midjourney gets from the take itself.
     const seg = el("div", "stg-fh-seg");
@@ -1940,7 +1955,8 @@
       seg.append(button);
     }
     const use = el("div", "stg-fh-mj-use");
-    use.append(el("span", "stg-fh-mj-label", "Take rides along as"), seg);
+    use.append(el("span", "stg-fh-mj-label", "Use the take as"), seg);
+    block.append(top, use, look);
 
     const buttons = el("div", "stg-fh-mj-acts");
     const paintState = () => {
@@ -1967,7 +1983,8 @@
     };
     made.paintState = paintState;
     paintLook(); paintState();
-    ui.mj.replaceChildren(head, status, block, use, buttons);
+    head.append(status, shut);
+    ui.mj.replaceChildren(head, block, buttons);
     scheduleLayout();
   }
 
@@ -2101,7 +2118,7 @@
       else if (!ui.settings.hidden) ui.gear.click();
       else if (state.mjOpen && !inIdea) { state.mjOpen = false; paintActions(); paintMidjourney(); root.focus(); }
       else if (state.destOpen && !inIdea) toggleDest();
-      else if (inField) root.focus();
+      else if (inField || inIdea) root.focus();
       else close();
       return;
     }
@@ -2109,7 +2126,7 @@
     if (inField) return;
     if (inIdea) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(event.metaKey || event.ctrlKey); return; }
-      if (event.key === "Tab" && !event.shiftKey && !ui.idea.value) { event.preventDefault(); setMode(state.mode === "agent" ? "direct" : "agent"); return; }
+      if (event.key === "Tab" && !event.shiftKey) { event.preventDefault(); setMode(state.mode === "agent" ? "direct" : "agent"); return; }
       if (digit && plain(event) && !ui.idea.value) { event.preventDefault(); const model = editModels()[Number(digit) - 1]; if (model) { pickModel(model.id); showToast(model.name); } return; }
       if (event.key === "ArrowUp" && takes().length && !ui.idea.value) { event.preventDefault(); root.focus(); return; }
       return;
