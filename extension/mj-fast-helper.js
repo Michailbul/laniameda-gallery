@@ -509,6 +509,7 @@
   ui.gear.addEventListener("click", () => {
     const open = ui.settings.hidden;
     ui.settings.hidden = !open; ui.gear.setAttribute("aria-expanded", String(open)); ui.gear.classList.toggle("stg-fh-on", open);
+    paintKeys();
     scheduleLayout();
   });
   function chatButton(label, onClick, cls = "") {
@@ -547,7 +548,7 @@
     const row = el("div", "stg-fh-runrow");
     const from = owner.source?.parentRunId ? takeName(numbers, { runId: owner.source.parentRunId, index: owner.source.parentIndex || 0 }) : "";
     const cost = owner.costUsd ?? owner.estimateUsd;
-    row.append(el("div", "stg-fh-runhead", `<b>r${n}</b><span>${esc(owner.modelName)}${from ? ` · from ${esc(from)}` : ""}</span><small>${Number.isFinite(cost) ? esc(money(cost)) : ""}</small>`));
+    row.append(el("div", "stg-fh-runhead", `<b>r${n}</b><span>${esc(owner.modelName)}${from ? ` · from <i>${esc(from)}</i>` : ""}</span><small>${Number.isFinite(cost) ? esc(money(cost)) : ""}</small>`));
     // The prompt the model got: one line, opened on a click.
     const prompt = el("button", "stg-fh-runprompt", `<span>${esc(owner.instruction)}</span><i>More</i>`);
     prompt.type = "button"; prompt.title = "The edit prompt the model got";
@@ -1138,7 +1139,7 @@
   }
   function toggleDest() {
     state.destOpen = !state.destOpen;
-    paintFolders();
+    paintFolders(); paintKeys();
     if (state.destOpen) { void loadFolders(true); ui.dest.scrollIntoView({ block: "nearest" }); }
     scheduleLayout();
   }
@@ -1384,6 +1385,7 @@
       const after = state.runs.map((entry) => entry.status).join();
       if (before !== after && !anyInFlight(state.runs)) {
         const latest = state.runs[0];
+        if (latest?.status !== "error" && document.activeElement === ui.idea && !ui.idea.value.trim()) root.focus();
         const errors = (latest?.takes || []).filter((take) => take.status === "error");
         if (latest?.status === "error") setLine(esc(errors[0]?.error || latest.error || "Nothing came back."), "err");
         else setLine(`<span>${esc(latest.modelName)} · ${latest.takes.filter((t) => t.status === "done").length} back${latest.costUsd ? ` · ${esc(usd(latest.costUsd))}` : ""}${errors.length ? ` · ${errors.length} failed` : ""}</span>`);
@@ -1648,6 +1650,7 @@
   ui.idea.addEventListener("focus", () => paintKeys());
   document.addEventListener("focusin", () => { if (state.open) paintKeys(); }, true);
   root.addEventListener("focus", () => paintKeys());
+  root.addEventListener("focusout", () => setTimeout(() => { if (state.open) paintKeys(); }, 0));
   ui.idea.addEventListener("blur", () => setTimeout(paintKeys, 0));
   ui.miniKeep.addEventListener("click", () => void keep());
   ui.miniMj.addEventListener("click", () => void toMidjourney());
@@ -1663,16 +1666,30 @@
     const away = Boolean(active && !root.contains(active) && active.matches?.("textarea, input, [contenteditable]"));
     if (away) {
       root.classList.add("stg-fh-typing");
-      ui.keys.innerHTML = "<span>The cursor is in Midjourney’s box</span><span><b>Enter</b> sends it there</span><span><b>Click the card</b> for its keys</span>";
+      ui.keys.innerHTML = "<span>Cursor in Midjourney’s box</span><span><b>Enter</b> sends</span><span><b>Click the card</b> for keys</span>";
+      return;
+    }
+    // The cursor is in another field of the card (the description, a code, a name): letters are letters there too.
+    if (active && active !== ui.idea && root.contains(active) && active.matches?.("input, textarea")) {
+      root.classList.add("stg-fh-typing");
+      ui.keys.innerHTML = `<span>${active.classList.contains("stg-fh-mj-text") ? "Editing the description" : "Typing"}</span>${active.closest(".stg-fh-mj") ? "<span>Midjourney’s box follows</span>" : ""}<span><b>Esc</b> leave field</span>`;
       return;
     }
     // While he types, the letter keys on the card are letters: their caps step back.
     root.classList.toggle("stg-fh-typing", typing);
-    const esc1 = `<span><b>Esc</b> ${state.mjOpen ? "close panel" : "close"}</span>`;
+    const esc1 = `<span><b>Esc</b> ${state.fantasyOpen ? "close video" : !ui.settings.hidden ? "close settings" : state.mjOpen ? "close panel" : state.destOpen ? "close list" : "close"}</span>`;
+    const entry = selected();
+    const kept = entry?.take.review === "kept";
+    const studio = kept ? currentStudio() : null;
+    const one = !kept ? "<span><b>1</b> keep</span>"
+      : studio && state.studioSent[`${entry.run._id}:${entry.take.index}`] !== studio.name ? "<span><b>1</b> to Studio</span>" : "";
+    const made = entry && state.mjOpen ? recreated.get(entry.key) : null;
     ui.keys.innerHTML = typing
       ? `${sends}<span><b>Tab</b> agent / direct</span><span><b>Esc</b> leave field</span>`
       : has
-        ? `<span><b class="stg-fh-arrows">← →</b> takes</span><span><b>1</b> keep</span><span><b>2</b> drop</span>${state.mjOpen ? "" : "<span><b>M</b> Midjourney</span>"}<span><b>N</b> copy name</span><span><b>E</b> type</span>${esc1}`
+        ? made?.status === "ready"
+          ? `<span><b class="stg-fh-arrows">← →</b> takes</span><span><b>Q</b> queue</span><span><b>C</b> copy</span><span><b>W</b> reword</span><span><b>E</b> type</span>${esc1}`
+          : `<span><b class="stg-fh-arrows">← →</b> takes</span>${one}<span><b>2</b> drop</span>${state.mjOpen ? "" : "<span><b>M</b> Midjourney</span>"}<span><b>N</b> copy name</span><span><b>E</b> type</span>${esc1}`
         : `<span><b>E</b> type</span><span><b>1</b> keep the original</span><span><b>G</b> grow</span><span><b>N</b> copy id</span>${esc1}`;
   }
 
@@ -1844,7 +1861,7 @@
       // With room, the strip and its buttons stay above the panel; else the panel sits under the pinned line.
       const end = ui.mj.offsetTop + ui.mj.offsetHeight + 8;
       const fromStrip = ui.takes.offsetTop + 2;
-      const top = end <= ui.body.clientHeight ? 0 : end - fromStrip <= ui.body.clientHeight ? fromStrip : ui.mj.offsetTop - 54;
+      const top = end <= ui.body.clientHeight ? 0 : end - fromStrip <= ui.body.clientHeight ? end - ui.body.clientHeight : ui.mj.offsetTop - 54;
       ui.body.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     });
   }
@@ -1973,9 +1990,9 @@
     const paintState = () => {
       const moved = made.moved ? ` (${esc(made.wrote)} wrote it: ${esc(made.moved)} did not answer.)` : "";
       status.className = `stg-fh-mj-status${made.queued || made.inBar ? " stg-fh-mj-status--ok" : made.barError ? " stg-fh-mj-status--err" : made.pending ? " stg-fh-mj-status--wait" : ""}`;
-      const where = [made.inBar ? "in Midjourney’s prompt box" : "", made.queued ? "in your Midjourney Queue" : ""].filter(Boolean).join(" and ");
-      status.innerHTML = where ? `<i></i><span><b>It is ${where}.</b>${made.inBar ? " Check it, then press Enter there." : " Send it from the queue."}${moved}</span>`
-        : `<i></i><span>${esc(made.barError || (made.pending ? "Updating Midjourney’s prompt box…" : "Not in Midjourney’s prompt box."))}</span>`;
+      const where = [made.inBar ? "Midjourney’s box" : "", made.queued ? "your queue" : ""].filter(Boolean).join(" and ");
+      status.innerHTML = where ? `<i></i><span><b>In ${where}.</b>${made.inBar ? " Check it, press Enter there." : " Send it from the queue."}${moved}</span>`
+        : `<i></i><span>${esc(made.barError || (made.pending ? "Updating Midjourney’s box…" : "Not in Midjourney’s box."))}</span>`;
       const mk = (key, label, fn, cls = "", title = "") => {
         const button = el("button", `stg-fh-btn ${cls}`.trim(), `<kbd>${key}</kbd>${label}`); button.type = "button"; if (title) button.title = title;
         noFocusSteal(button); button.addEventListener("click", fn); return button;
@@ -1989,7 +2006,7 @@
         ...(made.inBar || made.pending ? [] : [mk("B", "Fill the box", () => void sendToBar(entry.key), "stg-fh-btn--fill", "Write the whole command into Midjourney's prompt box. Nothing is sent.")]),
         mk("Q", made.queued ? "In your queue" : "Hold in queue", () => void queueRecreated(entry.key), made.queued ? "stg-fh-done" : "", "Keep it in your Midjourney Queue to send later, instead of now"),
         quiet("C", "Copy", () => copyRecreated(entry.key), "Copy the whole command"),
-        quiet("W", "Rewrite", () => void toMidjourney({ again: true }), "Describe the take again"),
+        quiet("W", "Reword", () => void toMidjourney({ again: true }), "Describe the take again"),
       );
     };
     made.paintState = paintState;

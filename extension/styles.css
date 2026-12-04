@@ -3719,3 +3719,17 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-mj-head .stg-fh-mj-status span { flex: 1; white-space: normal; overflow: visible; color: inherit; font: inherit; }
 .stg-fh-mj-head .stg-fh-mj-status b { flex: none; font: inherit; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fh-ink); }
 .stg-fh-keys b.stg-fh-arrows { font-size: 10px; }
+
+/* Round eight. */
+/* A take's name is mono wherever it stands. */
+.stg-fh-root .stg-fh-aboutchip span { font: 700 10px/1 var(--fh-mono); color: var(--fh-ink); letter-spacing: 0; }
+.stg-fh-runhead span i { font: 700 10.5px/1 var(--fh-mono); font-style: normal; color: var(--fh-ink); }
+/* The field is two lines tall, empty or typed: nothing moves on the first keystroke. */
+.stg-fh-root textarea.stg-fh-idea { min-height: 54px; }
+/* How the take is used: each choice is as wide as its words need. */
+.stg-fh-mj-use .stg-fh-seg { display: flex; }
+.stg-fh-mj-use .stg-fh-seg button { flex: 1 1 auto; padding: 0 8px; white-space: nowrap; }
+/* The price on a live Send reads. */
+.stg-fh-root .stg-fh-go:not(.stg-fh-go--idle):not(:disabled) em { opacity: 0.86; color: #191919; }
+/* The status sentence stays on one line. */
+.stg-fh-mj-status span { min-width: 0; }
