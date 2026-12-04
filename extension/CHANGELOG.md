@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.50.0 (4 Dec 2026)
+
+- MJ Queue: build a command from pieces. Click any picture on a queued prompt
+  and it goes into the Imagine bar next to what is already there: a style ref
+  as `--sref`, every other picture as an image prompt. Shift-click uses the
+  other role. Click it again to take it out. Pictures already in the bar get
+  a coral ring.
+- The same for profile codes: click `-p code` to add it to the bar or take it
+  out.
+- Each prompt has an "Into the bar" row: Prompt puts only the words in the
+  bar, Settings puts only the flags (a flag already there takes the new
+  value). Nothing is sent; Put in bar still puts the whole command.
+
 ## 0.49.0 (4 Dec 2026)
 
 - MJ Queue: Duplicate on a thread copies every prompt into a new thread,
