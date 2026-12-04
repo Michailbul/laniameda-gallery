@@ -8,7 +8,9 @@ import { registerGalleryTools } from "@/mcp/laniameda-gallery/tools";
 // The actual MCP registrations, schemas and handlers. No copied API schemas,
 // writes, uploads or paid generation are exposed to the editing conversation.
 const READ_TOOLS = new Set(["get_skill_instructions", "open_world", "list_styles", "get_style", "get_story", "get_gallery_item",
-  "list_characters", "get_character", "list_collections", "search_gallery", "find_assets", "get_moodboard", "list_moodboards", "search_skills", "get_skill"]);
+  "list_characters", "get_character", "list_collections", "search_gallery", "find_assets", "get_moodboard", "list_moodboards", "search_skills", "get_skill",
+  // The Midjourney Queue, so the agent knows what is already waiting there, and the saved style codes.
+  "list_mj_queue", "read_mj_thread", "list_srefs"]);
 
 export async function imageEditGallery(request: Request, call?: { name: string; arguments: Record<string, unknown> }) {
   return withExtensionGalleryReader(request, async () => {

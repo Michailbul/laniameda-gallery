@@ -2,9 +2,9 @@ import { ConvexError, v } from "convex/values";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { editFrame, editMessage, imageEditFields } from "./mjImageEditValidators";
+import { editFrame, editMessage, editRef, imageEditFields } from "./mjImageEditValidators";
 import { fastModelById } from "../lib/mj-fast-helper";
-import { AGENT_CAP_MAX_USD } from "../lib/mj-image-edit-contract";
+import { AGENT_CAP_MAX_USD, EDIT_REFS_MAX, editThreadTitle } from "../lib/mj-image-edit-contract";
 import { buildR2PublicUrl } from "./r2_url";
 
 const DEFAULT_TITLE = "Midjourney edit";
@@ -32,7 +32,7 @@ export const list = ownerQuery({
     const pages = await Promise.all(resolveUserIdCandidates(args.ownerUserId).map(owner => ctx.db.query("mjImageEditThreads")
       .withIndex("by_owner_updated", q => q.eq("ownerUserId", owner)).order("desc").take(30)));
     return pages.flat().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
-      .map(row => ({ id: row._id, title: row.title, image: row.activeSource.url, updatedAt: row.updatedAt }));
+      .map(row => ({ id: row._id, title: editThreadTitle(row), image: row.activeSource.url, updatedAt: row.updatedAt }));
   },
 });
 
@@ -70,7 +70,7 @@ export const create = ownerMutation({
     const source = { ...args.source, url: (args.source.r2Key ? buildR2PublicUrl(args.source.r2Key) : null) || args.source.url };
     const id = await ctx.db.insert("mjImageEditThreads", { ownerUserId: args.ownerUserId, key: args.key,
       title: (source.prompt || DEFAULT_TITLE).slice(0, 100), source, activeSource: source,
-      model: "seedream-5.5", count: 1, draft: "", galleryEnabled: false, messages: [], runIds: [], createdAt: now, updatedAt: now });
+      model: "seedream-5.5", count: 1, draft: "", galleryEnabled: true, messages: [], runIds: [], createdAt: now, updatedAt: now });
     return (await ctx.db.get(id))!;
   },
 });
@@ -78,7 +78,7 @@ export const create = ownerMutation({
 export const update = ownerMutation({
   args: { ownerUserId: v.string(), id: v.string(), draft: v.optional(v.string()), model: v.optional(v.string()), count: v.optional(v.number()),
     galleryEnabled: v.optional(v.boolean()), world: v.optional(v.string()), activeSource: v.optional(editFrame),
-    agentCapUsd: v.optional(v.number()), message: v.optional(v.object(editMessage)) },
+    agentCapUsd: v.optional(v.number()), refs: v.optional(v.array(editRef)), message: v.optional(v.object(editMessage)) },
   returns: threadOut,
   handler: async (ctx, args) => {
     const row = await owned(ctx, args.ownerUserId, args.id);
@@ -86,6 +86,7 @@ export const update = ownerMutation({
     if (args.model && !fastModelById(args.model)) throw new ConvexError("Choose an edit model.");
     if (args.count !== undefined && (!Number.isInteger(args.count) || args.count < 1 || args.count > 3)) throw new ConvexError("Choose 1, 2 or 3 takes.");
     if (args.agentCapUsd !== undefined && (!Number.isFinite(args.agentCapUsd) || args.agentCapUsd < 0 || args.agentCapUsd > AGENT_CAP_MAX_USD)) throw new ConvexError("That limit is out of range.");
+    if (args.refs && (args.refs.length > EDIT_REFS_MAX || args.refs.some(ref => ref.url.length > 2000 || !ref.url.startsWith("https://")))) throw new ConvexError(`Up to ${EDIT_REFS_MAX} reference pictures.`);
     if ((args.message?.actions?.length ?? 0) > 3) throw new ConvexError("At most three actions per answer.");
     if ((args.draft?.length ?? 0) > 2000 || (args.message?.text.length ?? 0) > 6000) throw new ConvexError("That message is too long.");
     if (args.message && !row.messages.some(m => m.id === args.message!.id) && row.messages.length >= 200) throw new ConvexError("This thread is full. Start another edit to keep its history.");
@@ -98,8 +99,10 @@ export const update = ownerMutation({
       const url = (take.r2Key ? buildR2PublicUrl(take.r2Key) : undefined) || take.falUrl;
       if (!url || args.activeSource.url !== url) throw new ConvexError("That picture does not match the selected take.");
     }
-    const { ownerUserId: _owner, id: _id, message, ...patch } = args;
+    const { ownerUserId: _owner, id: _id, message, refs, ...rest } = args;
     void _owner; void _id;
+    // A reference in the gallery's storage is read from its public address.
+    const patch = { ...rest, ...(refs ? { refs: refs.map(ref => ({ ...ref, url: (ref.r2Key ? buildR2PublicUrl(ref.r2Key) : null) || ref.url, label: ref.label?.slice(0, 80) })) } : {}) };
     const messages = message && !row.messages.some(m => m.id === message.id)
       ? [...row.messages, { ...message, text: message.text.slice(0, 6000), prompt: message.prompt?.slice(0, 2000), reads: message.reads?.slice(0, 24), skipped: message.skipped?.slice(0, 300), createdAt: Date.now() }] : row.messages;
     // A thread is named after what it asks for, once it asks for something.

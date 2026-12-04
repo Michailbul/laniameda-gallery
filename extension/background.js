@@ -1296,7 +1296,8 @@ const WRITER_KEYS = { mode: "writerMode", model: "writerModel", rules: "writerRu
 const writerChoice = globalThis.SaveToGalleryWriterChoice;
 // Models the bridge can run (DeepSeek is cloud only). An older bridge lists fewer in /health.
 const WRITER_LOCAL_MODELS = ["haiku", "sonnet", "opus", "fable"];
-const WRITER_TOOL_BY_PATH = { [EXPAND_ROUTE_PATH]: "grow", [DESCRIBE_ROUTE_PATH]: "describe", [QUICK_EDIT_ROUTE_PATH]: "edit", [THREAD_CHAT_ROUTE_PATH]: "chat" };
+const RECREATE_ROUTE_PATH = "/api/extension/image-edit-recreate";
+const WRITER_TOOL_BY_PATH = { [EXPAND_ROUTE_PATH]: "grow", [DESCRIBE_ROUTE_PATH]: "describe", [RECREATE_ROUTE_PATH]: "describe", [QUICK_EDIT_ROUTE_PATH]: "edit", [THREAD_CHAT_ROUTE_PATH]: "chat" };
 let writerSeen = { at: 0, up: false, models: [] };
 
 async function writerSettings() {
@@ -1358,9 +1359,9 @@ async function rememberSystem(tool, res) {
 
 // One writer call, where the picker says. A failure carries `where` (the place
 // that failed), `model` and `offer` (the other place, for a one-click retry).
-async function writerCall(path, body) {
+async function writerCall(path, body, place) {
   const tool = WRITER_TOOL_BY_PATH[path];
-  const settings = await writerSettings();
+  const settings = { ...(await writerSettings()), ...(place ? { mode: writerChoice.modeOf(place) } : {}) };
   const rules = await writerRulesFor(tool);
   const model = writerChoice.modelOf(body.model || settings.model);
   const full = { ...body, model, ...(rules ? { rules } : {}) };
@@ -1390,6 +1391,27 @@ async function writerCall(path, body) {
   if (!written.ok) return failed("local", `The writer on this Mac failed: ${written.error}.`);
   const res = await post({ ...full, local: { stage: "finish", raw: written.text, model: written.model, ms: written.ms } });
   return res?.ok ? res : failed("local", res?.error || "Could not write.");
+}
+
+// A writer call that does not stop on one refused key or a sleeping bridge:
+// the chosen place first, then the others (writerChoice.rotation). `hold`
+// keeps the place that answered for the next step of the same answer. The
+// result says where it moved from (`moved`), so the card can tell him.
+async function writerCallAny(path, body, hold = {}) {
+  const settings = await writerSettings();
+  const model = writerChoice.modelOf(body.model || settings.model);
+  const tried = [];
+  for (const place of writerChoice.rotation(hold.mode || settings.mode, model)) {
+    const res = await writerCall(path, { ...body, model: place.model }, place.mode);
+    if (res?.ok) {
+      hold.mode = place.mode;
+      const wrote = { where: place.mode, label: writerChoice.label(place.mode, place.model) };
+      return tried.length ? { ...res, wrote, moved: { from: writerChoice.whereOf(tried[0].where).name, why: tried[0].error } } : { ...res, wrote };
+    }
+    tried.push({ where: place.mode, error: String(res?.error || "no answer") });
+    if (writerChoice.sameEverywhere(res?.error)) return res;
+  }
+  return { ok: false, error: `No writer answered. ${tried.map((entry) => entry.error).join(" ")}`.slice(0, 600), tried };
 }
 
 // The Shots switch (Grow card and quick edit, one setting): off, auto or
@@ -2434,6 +2456,80 @@ async function fastFantasySend(message) {
   return { ok: true, draftId, mode: added.data.mode, run: marked?.ok ? marked.run : undefined };
 }
 
+// The frame the edit started from, saved as it is (a Midjourney picture with its
+// prompt), into the collection the card is working in.
+async function fastSaveSource(message) {
+  const urls = (Array.isArray(message.urls) ? message.urls : []).filter((url) => typeof url === "string" && /^https:\/\//.test(url)).slice(0, 3);
+  if (!urls.length) return { ok: false, error: "No picture to save." };
+  const folderId = typeof message.folderId === "string" && message.folderId ? message.folderId : undefined;
+  let lastError = "Could not read the picture.";
+  for (const url of urls) {
+    const captured = await fetchCapturedImage({ imageUrl: url, preferredContentType: /\.png(\?|$)/.test(url) ? "image/png" : undefined });
+    if (!captured.ok) { lastError = captured.error || lastError; continue; }
+    const uploaded = await uploadCapturedImageToR2(url, captured);
+    if (!uploaded.ok) return { ok: false, error: uploaded.error || "Could not upload the picture." };
+    const { ok: _ok, ...media } = uploaded;
+    void _ok;
+    const saved = await saveToGallery({
+      imageUrl: url, sourceUrl: message.pageUrl || undefined, promptText: message.promptText || undefined, modelName: "Midjourney",
+      midjourneyMetadata: message.midjourneyMetadata || undefined, tagNames: message.section ? [String(message.section)] : [],
+      ...(folderId ? { folderId, folderIds: [folderId] } : {}), ...media,
+    });
+    if (saved?.ok) assetStatus.markSaved(url);
+    return saved;
+  }
+  return { ok: false, error: lastError };
+}
+
+// A kept picture into a Laniameda Studio project's library, as a finished
+// render (Studio's own import: nothing is generated, nothing is charged).
+async function fastStudioImport(message) {
+  const project = String(message.project || "");
+  const imageUrl = String(message.imageUrl || "");
+  if (!project || !/^https:\/\//.test(imageUrl)) return { ok: false, error: "Pick a Studio project and a picture." };
+  let bytes;
+  try {
+    const response = await fetch(imageUrl, { cache: "force-cache" });
+    if (!response.ok) return { ok: false, error: `The picture answered ${response.status}.` };
+    bytes = await response.blob();
+  } catch (err) {
+    return { ok: false, error: `Could not read the picture: ${err.message}` };
+  }
+  const ext = /jpe?g/.test(bytes.type) ? "jpg" : /webp/.test(bytes.type) ? "webp" : "png";
+  const base = String(message.name || "midjourney").replace(/[^a-z0-9._-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "midjourney";
+  const q = new URLSearchParams({ name: `${base}.${ext}` });
+  if (message.folder) q.set("folder", String(message.folder).slice(0, 80));
+  const res = await fastFantasyFetch(`/api/projects/${encodeURIComponent(project)}/import/file?${q}`, { method: "POST", body: bytes, timeoutMs: 30000 });
+  if (!res.ok) return res;
+  return { ok: true, file: res.data.generation?.file || res.data.generation?.id || "" };
+}
+
+async function fastPictureData(url) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url)) return { ok: false, error: "No picture." };
+  try {
+    const response = await fetch(url, { cache: "force-cache" });
+    if (!response.ok) return { ok: false, error: `The picture answered ${response.status}.` };
+    const blob = await response.blob();
+    if (blob.size > 24_000_000) return { ok: false, error: "The picture is too large to drag." };
+    const type = blob.type || "image/png";
+    return { ok: true, type, dataUrl: `data:${type};base64,${arrayBufferToBase64(await blob.arrayBuffer())}` };
+  } catch (err) {
+    return { ok: false, error: `Could not read the picture: ${err.message}` };
+  }
+}
+
+// One message to the Midjourney tab in front (the side panel's card lives outside the page).
+async function fastTellTab(payload) {
+  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const tab = tabs.find((entry) => /^https:\/\/([a-z0-9-]+\.)*midjourney\.com\//i.test(entry.url || ""));
+  if (!tab?.id) return { ok: false, error: "Open midjourney.com in this window first." };
+  try {
+    return (await chrome.tabs.sendMessage(tab.id, payload)) || { ok: false, error: "The Midjourney tab did not answer. Reload it." };
+  } catch (err) {
+    return { ok: false, error: "The Midjourney tab did not answer. Reload it." };
+  }
+}
+
 async function fastRequest(message) {
   const op = String(message.action || "").slice("fast:".length);
   switch (op) {
@@ -2455,9 +2551,13 @@ async function fastRequest(message) {
       return describeFetchJson("/api/extension/image-edit", { method: "POST", body: JSON.stringify({ ...message.body, action: "update" }) });
     case "chat": {
       const results = [];
+      const hold = {};
+      let moved;
+      const savesTo = typeof message.savesTo === "string" && message.savesTo ? message.savesTo.slice(0, 200) : undefined;
       for (let step = 0; step < 4; step++) {
-        const res = await writerCall("/api/extension/image-edit-chat", { id: message.id, messageId: message.messageId, results });
-        if (!res?.ok || !res.tools?.length) return res;
+        const res = await writerCallAny("/api/extension/image-edit-chat", { id: message.id, messageId: message.messageId, results, ...(savesTo ? { savesTo } : {}) }, hold);
+        moved = moved || res?.moved;
+        if (!res?.ok || !res.tools?.length) return moved && res?.ok ? { ...res, moved } : res;
         for (const call of res.tools.slice(0, 3)) {
           if (results.length >= 9) return { ok: false, error: "The writer reached the Gallery reading limit. Ask a more specific question." };
           const read = await describeFetchJson("/api/extension/image-edit-gallery", { method: "POST", body: JSON.stringify({ id: message.id, name: call.name, arguments: call.arguments }) });
@@ -2496,6 +2596,35 @@ async function fastRequest(message) {
     case "save":
     case "review":
       return describeFetchJson(FAST_ROUTE_PATH, { method: "POST", body: JSON.stringify({ ...message.body, action: op }) });
+    // A take described and put back in the original frame's look, as one Midjourney command.
+    case "recreate": {
+      const imageUrl = String(message.imageUrl || "");
+      if (!/^https:\/\//.test(imageUrl)) return { ok: false, error: "That take has no picture yet." };
+      const prepared = await prepareDescribeImage({ imageUrl });
+      if (!prepared.ok) return prepared;
+      const attach = ["image", "sref", "none"].includes(message.attach) ? message.attach : "image";
+      return writerCallAny(RECREATE_ROUTE_PATH, {
+        image: prepared.dataUrl, width: prepared.width, height: prepared.height, takeUrl: imageUrl, attach,
+        ...(message.command ? { command: String(message.command).slice(0, 6000) } : {}),
+        ...(message.note ? { note: String(message.note).slice(0, 400) } : {}),
+      });
+    }
+    // The picture as a data URL, so a take can be dragged into Midjourney as a file.
+    case "picture":
+      return fastPictureData(message.url);
+    // The side panel has no Imagine bar of its own: the Midjourney tab writes it.
+    case "bar":
+      return fastTellTab({ action: "mjFastBar", text: String(message.text || "") });
+    case "growTab":
+      return fastTellTab({ action: "mjFastGrow", source: message.source, idea: String(message.idea || "") });
+    case "folders": {
+      const res = await getFolders();
+      return res?.ok ? { ok: true, folders: (res.folders || []).map((folder) => ({ id: folder._id, name: folder.name, parent: folder.parentFolderId || "" })) } : res;
+    }
+    case "saveSource":
+      return fastSaveSource(message);
+    case "studioImport":
+      return fastStudioImport(message);
     case "fantasyProjects":
       return fastFantasyProjects();
     case "fantasySend":

@@ -549,6 +549,8 @@
     .world-hint button.fits{height:22px;padding:0 8px;border:1px dashed var(--line);border-radius:6px;background:none;color:var(--ink2);cursor:pointer;font:700 8.5px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
     .world-hint button.fits:hover{color:var(--ink);border-color:var(--coral)}
     select.from:disabled{opacity:.4}
+    .ed{flex:none;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#191919;color:var(--ink2);cursor:pointer;font:700 8.5px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase}
+    .ed:hover{color:var(--ink);border-color:rgba(255,244,234,.34)}
     .wr{flex:none;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:6px;background:#191919;color:var(--ink2);cursor:pointer;font:700 8.5px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
     .wr.mac{color:#79B791;border-color:rgba(121,183,145,.45)}
     .wr:hover{color:var(--ink)}
@@ -668,7 +670,7 @@
     <div class="head">
       <img class="thumb" alt="">
       <div class="meta">
-        <div class="top"><span class="name"><i></i>Grow</span><select class="wr" aria-label="Writer model"></select><button class="x" type="button" title="Close (Esc)">×</button></div>
+        <div class="top"><span class="name"><i></i>Grow</span><select class="wr" aria-label="Writer model"></select><button class="ed" type="button" title="Edit this picture with the image agent (⌥Z): change it on Seedream, then bring the take back to Midjourney">Edit</button><button class="x" type="button" title="Close (Esc)">×</button></div>
         <div class="src"></div>
       </div>
     </div>
@@ -1226,6 +1228,18 @@
     syncHistory();
   }
 
+  // From the image agent: a take (or its frame) to grow, with the original
+  // frame's command so its codes are put back on every result.
+  async function openSource(source, ideaText) {
+    if (!source || !source.key || !mount()) return false;
+    globalScope.SaveToGalleryFastHelper?.close?.();
+    await adopt({ ...source, commandRead: true }, null);
+    present();
+    syncHistory();
+    if (ideaText) { idea.value = String(ideaText).slice(0, 400); idea.focus(); }
+    return true;
+  }
+
   // From the Recent list or the side panel: a picture grown before.
   async function openKey(key) {
     const entry = entryOf(await loadHistory(), key);
@@ -1532,6 +1546,17 @@
   });
   go.addEventListener("click", () => void run(null));
   $(".x").addEventListener("click", close);
+  // Grow → the image agent, on the same picture (the two cards never show together).
+  $(".ed").addEventListener("click", () => {
+    const edit = globalScope.SaveToGalleryFastHelper;
+    const source = state.source;
+    if (!edit?.open || !source) return;
+    const el = state.el && state.el.isConnected ? state.el : null;
+    close();
+    if (el) edit.open(el);
+    else if (edit.openUrl && /^https:/.test(source.srefUrl || source.imageUrl || "")) edit.openUrl(source.srefUrl || source.imageUrl);
+    else showToast("Point at the picture, then ⌥Z");
+  });
 
   // ── Keys ──
   // One listener at the window, capture phase: Midjourney's own shortcuts
@@ -1675,4 +1700,5 @@
   globalScope.SaveToGalleryExpand.open = open;
   globalScope.SaveToGalleryExpand.close = close;
   globalScope.SaveToGalleryExpand.openKey = openKey;
+  globalScope.SaveToGalleryExpand.openSource = openSource;
 })(typeof globalThis !== "undefined" ? globalThis : self);
