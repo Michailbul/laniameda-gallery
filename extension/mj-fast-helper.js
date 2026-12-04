@@ -356,7 +356,16 @@
   // ── The bar ──
 
   function findBar() {
-    return [...document.querySelectorAll("textarea")].find((area) => /imagine/i.test(area.getAttribute("placeholder") || "")) || null;
+    // Midjourney's prompt box. The newer composer has no placeholder on it (the
+    // words sit in a box beside it), so it is found by its id first, then by
+    // the older placeholder, then by its label.
+    const areas = [...document.querySelectorAll("textarea")];
+    return (
+      areas.find((area) => area.id === "desktop_input_bar") ||
+      areas.find((area) => /imagine/i.test(area.getAttribute("placeholder") || "")) ||
+      areas.find((area) => /^prompt$/i.test(area.getAttribute("aria-label") || "") && /composer/i.test(area.getAttribute("aria-controls") || "")) ||
+      null
+    );
   }
   function writeBar(text, quiet = false) {
     const area = findBar();
@@ -1650,6 +1659,26 @@
   ui.idea.addEventListener("focus", () => paintKeys());
   document.addEventListener("focusin", () => { if (state.open) paintKeys(); }, true);
   root.addEventListener("focus", () => paintKeys());
+  // His own Enter in Midjourney's box, with our command in it: once Midjourney
+  // has emptied the box, the panel says it went. Reads the page only.
+  document.addEventListener("keydown", (event) => {
+    if (!state.open || !event.isTrusted || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    const bar = findBar();
+    if (!bar || event.target !== bar) return;
+    const key = selected()?.key;
+    const made = key ? recreated.get(key) : null;
+    if (!made?.inBar) return;
+    let tries = 0;
+    const check = () => {
+      const now = findBar();
+      if (!now || recreated.get(key) !== made || !made.inBar) return;
+      if (!now.value.trim()) {
+        made.inBar = false; made.sent = true;
+        if (selected()?.key === key) { paintMidjourney(); paintKeys(); }
+      } else if ((tries += 1) < 10) setTimeout(check, 300);
+    };
+    setTimeout(check, 300);
+  }, true);
   root.addEventListener("focusout", () => setTimeout(() => { if (state.open) paintKeys(); }, 0));
   ui.idea.addEventListener("blur", () => setTimeout(paintKeys, 0));
   ui.miniKeep.addEventListener("click", () => void keep());
@@ -1873,6 +1902,7 @@
     const done = await putInBar(made.command, quiet);
     made.pending = false;
     made.inBar = Boolean(done?.ok);
+    made.sent = false;
     made.barError = done?.ok ? "" : done?.error || "No Imagine bar on this page.";
     if (quiet && made.paintState && state.mjOpen && selected()?.key === key) made.paintState(); else paintMidjourney();
   }
@@ -1919,7 +1949,7 @@
     }
     // Any change goes back into Midjourney's box by itself, a moment after the last keystroke.
     const changed = () => {
-      made.inBar = false; made.queued = false; made.barError = ""; made.pending = true; paintState();
+      made.inBar = false; made.sent = false; made.queued = false; made.barError = ""; made.pending = true; paintState();
       clearTimeout(made.refill);
       made.refill = setTimeout(() => void sendToBar(entry.key, true), 700);
     };
@@ -1974,7 +2004,7 @@
       noFocusSteal(button);
       button.addEventListener("click", () => {
         made.attach = value; state.attach = value; setLocal({ [STORE.attach]: value });
-        made.command = reattach(made.command, made.url, value); made.inBar = false; made.queued = false; made.barError = "";
+        made.command = reattach(made.command, made.url, value); made.inBar = false; made.sent = false; made.queued = false; made.barError = "";
         paintMidjourney();
         void sendToBar(entry.key);
       });
@@ -1989,9 +2019,10 @@
     const buttons = el("div", "stg-fh-mj-acts");
     const paintState = () => {
       const moved = made.moved ? ` (${esc(made.wrote)} wrote it: ${esc(made.moved)} did not answer.)` : "";
-      status.className = `stg-fh-mj-status${made.queued || made.inBar ? " stg-fh-mj-status--ok" : made.barError ? " stg-fh-mj-status--err" : made.pending ? " stg-fh-mj-status--wait" : ""}`;
+      status.className = `stg-fh-mj-status${made.queued || made.inBar || made.sent ? " stg-fh-mj-status--ok" : made.barError ? " stg-fh-mj-status--err" : made.pending ? " stg-fh-mj-status--wait" : ""}`;
       const where = [made.inBar ? "Midjourney’s box" : "", made.queued ? "your queue" : ""].filter(Boolean).join(" and ");
-      status.innerHTML = where ? `<i></i><span><b>In ${where}.</b>${made.inBar ? " Check it, press Enter there." : " Send it from the queue."}${moved}</span>`
+      status.innerHTML = made.sent && !made.inBar ? `<i></i><span><b>Sent to Midjourney.</b>${made.queued ? " Also in your queue." : " Change the words to fill the box again."}</span>`
+        : where ? `<i></i><span><b>In ${where}.</b>${made.inBar ? " Check it, press Enter there." : " Send it from the queue."}${moved}</span>`
         : `<i></i><span>${esc(made.barError || (made.pending ? "Updating Midjourney’s box…" : "Not in Midjourney’s box."))}</span>`;
       const mk = (key, label, fn, cls = "", title = "") => {
         const button = el("button", `stg-fh-btn ${cls}`.trim(), `<kbd>${key}</kbd>${label}`); button.type = "button"; if (title) button.title = title;
@@ -2003,7 +2034,7 @@
       };
       buttons.replaceChildren(
         // The box fills by itself; the button only shows when that did not work.
-        ...(made.inBar || made.pending ? [] : [mk("B", "Fill the box", () => void sendToBar(entry.key), "stg-fh-btn--fill", "Write the whole command into Midjourney's prompt box. Nothing is sent.")]),
+        ...(made.inBar || made.pending || made.sent ? [] : [mk("B", "Fill the box", () => void sendToBar(entry.key), "stg-fh-btn--fill", "Write the whole command into Midjourney's prompt box. Nothing is sent.")]),
         mk("Q", made.queued ? "In your queue" : "Hold in queue", () => void queueRecreated(entry.key), made.queued ? "stg-fh-done" : "", "Keep it in your Midjourney Queue to send later, instead of now"),
         quiet("C", "Copy", () => copyRecreated(entry.key), "Copy the whole command"),
         quiet("W", "Reword", () => void toMidjourney({ again: true }), "Describe the take again"),

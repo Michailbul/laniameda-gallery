@@ -27,6 +27,14 @@
   when the cursor is in Midjourney's box.
 - Fixed: every message to the agent failed while Gallery reading was on.
 - Fixed: the queue dock at the bottom of the page no longer covers the card.
+## 0.50.2 (4 Dec 2026)
+
+- Fixed: nothing reached the Imagine bar on Midjourney's newer prompt box.
+  Midjourney took the "What would you like to imagine?" hint off the box
+  itself, and the extension found the bar by that hint. So Enter no longer
+  brought the next queued prompt, and Next, Skip, Test, Random, Rerun, Grow,
+  Describe, quick edit and the presets dock all saw no bar. The bar is now
+  found by its own id, then by the older hint, then by its label.
 
 ## 0.50.1 (4 Dec 2026)
 
