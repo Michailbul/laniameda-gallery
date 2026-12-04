@@ -562,7 +562,6 @@
     row.append(strip);
     return row;
   }
-  const modelIsTool = (id) => Boolean(state.models.find((model) => model.id === id)?.tool);
   function messageRow(numbers, message) {
     const row = el("div", `stg-fh-message stg-fh-message--${message.role}`);
     const label = el("b"); label.textContent = message.role === "michael" ? "You" : "Agent";
@@ -1641,7 +1640,6 @@
 
   // One pinned line of keys, for where the hands are.
   function paintKeys() {
-    const reviewing = takes().length > 0;
     const sends = state.mode === "agent" ? "<span><b>↵</b> send</span><span><b>⌘↵</b> send as typed</span>" : "<span><b>↵</b> run</span><span><b>⌘↵</b> ask the agent</span>";
     const typing = document.activeElement === ui.idea || (root.getRootNode().activeElement === ui.idea);
     if (!takes().length) { ui.keys.innerHTML = `${sends}<span><b>Tab</b> agent / direct</span><span><b>Esc</b> close</span>`; return; }

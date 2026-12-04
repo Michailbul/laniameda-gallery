@@ -2525,7 +2525,7 @@ async function fastTellTab(payload) {
   if (!tab?.id) return { ok: false, error: "Open midjourney.com in this window first." };
   try {
     return (await chrome.tabs.sendMessage(tab.id, payload)) || { ok: false, error: "The Midjourney tab did not answer. Reload it." };
-  } catch (err) {
+  } catch {
     return { ok: false, error: "The Midjourney tab did not answer. Reload it." };
   }
 }
