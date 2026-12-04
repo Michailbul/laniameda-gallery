@@ -405,6 +405,29 @@
     return kept / words.length >= 0.5;
   }
 
+  // How sure we are that the bar holds this queued prompt (0: not it). The
+  // variants of one shot (1, 1.1, 1.2) share their words and differ only in
+  // their pictures, so the pictures decide between them; the exact command
+  // wins outright. Used to find the prompt he sent when the page lost track.
+  function adoptScore(value, item, composed) {
+    if (!belongsToItem(value, item)) return 0;
+    const bar = space(value);
+    if (composed && space(composed) === bar) return 10;
+    let score = 1;
+    const urls = (item.imagePrompts || []).map((ref) => ref && ref.url).filter(Boolean);
+    const barUrls = bar.match(/https?:\/\/\S+/g) || [];
+    if (urls.length) {
+      const found = urls.filter((url) => bar.includes(url)).length;
+      if (found === urls.length) score += 4;
+      else if (found) score += 2;
+      else score -= 0.5;
+    } else if (!barUrls.length) {
+      score += 3;
+    }
+    if (item.status === "injected") score += 0.5;
+    return score;
+  }
+
   // ── Sending with the keyboard ──
 
   // ⌥⇧S (skip to next): never twice from one held key or a fast double press.
@@ -614,7 +637,7 @@
     addPartToBar, mergeParams,
     PACING, pacing, rateFromHistory,
     recount,
-    nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines,
+    nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines, adoptScore,
     threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, worldLabel,
     stylizeOf, withStylize, threadStylize,
     paramOf, withParam, isRaw, withRaw, cleanParamValue, threadParams, applyThreadParams,
@@ -923,10 +946,14 @@
 
   // The first new job id on the page whose feed row prints the prompt's
   // opening words. Reads the page only; asks Midjourney nothing.
+  // A job already given to one queued prompt is never given to another (the
+  // variants of a shot share their opening words: 1, 1.1 and 1.2 all took the
+  // job of 1 on 4 Dec 2026).
+  const claimedJobs = new Set();
   function watchFeed(item, before, timeoutMs, onFound) {
     const needle = promptNeedle(item);
     if (!needle) return () => {};
-    const seen = new Set(before);
+    const seen = new Set([...before, ...claimedJobs]);
     let timer = null;
     let done = false;
     const stop = () => {
@@ -944,6 +971,7 @@
           for (let level = 0; level < 10 && row; level += 1, row = row.parentElement) {
             if (space(row.textContent).toLowerCase().includes(needle)) {
               stop();
+              claimedJobs.add(id);
               onFound(id);
               return;
             }
@@ -1003,7 +1031,11 @@
         }
         const current = findTextarea();
         const value = current ? space(current.value) : "";
-        if (!current || !value || (!needEmpty && value !== space(command))) {
+        // Midjourney empties the bar when it takes the job. A bar that still
+        // holds this prompt (even edited by him) was not sent: marking it then
+        // skipped prompts that never went (4 Dec 2026). needEmpty: only an
+        // empty bar counts.
+        if (!current || !value || (!needEmpty && !belongsToItem(current.value, item))) {
           markSent(item, command, before, via);
           resolve({ ok: true, sent: true });
           return;
@@ -1070,14 +1102,20 @@
     if (adopting || active) return;
     adopting = true;
     try {
+      // The panel's open thread first, then every live thread: he may have
+      // opened another thread in the panel since this prompt went in the bar.
       const key = await threadOf("");
-      if (!key) return;
-      const res = await askBackground({ method: "GET", query: { batch: key } });
-      if (!res.ok || active) return;
-      const open = (res.items || [])
-        .filter((item) => item.batchKey === key && isOpen(item) && !marked.has(item.id) && belongsToItem(value, item))
-        .sort((a, b) => Number(b.status === "injected") - Number(a.status === "injected") || a.order - b.order);
-      const item = open[0];
+      let item = null;
+      if (key) {
+        const res = await askBackground({ method: "GET", query: { batch: key } });
+        if (active) return;
+        if (res.ok) item = bestMatch(value, (res.items || []).filter((entry) => entry.batchKey === key));
+      }
+      if (!item) {
+        const res = await askBackground({ method: "GET" });
+        if (active) return;
+        if (res.ok) item = bestMatch(value, res.items || []);
+      }
       if (!item) return;
       active = { item, command: value, lastValue: value, before, feedWatch: null };
       sending = true;
@@ -1093,6 +1131,29 @@
     }
   }
 
+  // The queued prompt the bar holds: the best adoptScore among the open ones,
+  // the one put in the bar most recently on a tie.
+  function bestMatch(value, items) {
+    let best = null;
+    let bestScore = 0;
+    for (const item of items) {
+      if (!isOpen(item) || marked.has(item.id)) continue;
+      let composed = "";
+      try {
+        composed = compose().composeMjCommand(item).command;
+      } catch {
+        composed = "";
+      }
+      const score = adoptScore(value, item, composed);
+      if (!score) continue;
+      if (score > bestScore || (score === bestScore && (item.injectedAt || 0) > (best.injectedAt || 0))) {
+        best = item;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
   // His own Enter in the Imagine bar while a queued prompt is in it counts as
   // Send. Heard on the document, so a bar Midjourney redrew is still heard.
   function onAreaKeydown(event) {
@@ -1100,8 +1161,14 @@
     if (!event.isTrusted || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     const area = event.target instanceof HTMLTextAreaElement ? event.target : null;
     if (!area || area !== findTextarea()) return;
+    if (!space(area.value)) return;
+    // The page remembers another prompt than the one in the bar (he put this
+    // one in some other way, opened another thread, or the page lost track):
+    // find the one he is sending among the queued prompts instead of letting
+    // it go unmarked with no next one after it.
+    if (active && !sending && !belongsToItem(area.value, active.item)) release("other prompt");
     if (!active) {
-      if (space(area.value)) void adoptAndSend(area.value, snapshotJobIds());
+      void adoptAndSend(area.value, snapshotJobIds());
       return;
     }
     beginSend(area.value, "enter", false);
@@ -1179,14 +1246,19 @@
   // A click on another button of the bar counts only if the bar then empties
   // and the job shows in the feed (the bar poll below).
   listen(document, "click", (event) => {
-    if (!extensionAlive() || !event.isTrusted || !active || sending) return;
+    if (!extensionAlive() || !event.isTrusted || sending) return;
     const area = findTextarea();
     const button = event.target instanceof Element ? event.target.closest('button, [role="button"]') : null;
-    if (!area || !button || isOurs(button)) return;
+    if (!area || !button || isOurs(button) || !space(area.value)) return;
     const block = promptBlock(area);
     if (!block || !block.contains(button)) return;
     const rightmost = rightmostButton(blockButtons(area), area);
     if (sendButtonScore(buttonInfo(button, area, rightmost)) < 3) return;
+    if (active && !belongsToItem(area.value, active.item)) release("other prompt");
+    if (!active) {
+      void adoptAndSend(area.value, snapshotJobIds());
+      return;
+    }
     beginSend(area.value, "click", true);
   }, true);
 
