@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.51.1 (4 Dec 2026)
+
+- Fixed: on Midjourney's newer Create page the Rerun bar sat in the toolbar
+  under the prompt box, and dice buttons covered a job's settings chips. The
+  newer page draws tiny pictures inside those chips and in that toolbar (style
+  pictures, profiles, attachments), and each one was taken for a job. Now only
+  a job's own pictures get a bar, and nothing inside Midjourney's prompt block
+  does. Every job has its bar under its own settings again.
+
 ## 0.51.0 (4 Dec 2026)
 
 - Image agent (⌥Z or ⌥F on a frame). The card opens with the cursor in the

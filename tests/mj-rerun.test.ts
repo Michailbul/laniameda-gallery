@@ -13,6 +13,7 @@ const g = globalThis as unknown as {
   SaveToGalleryMjRerun: {
     isChipText(text: string): boolean;
     besideJob(rect: object, picture: object, viewportHeight?: number): boolean;
+    isJobPicture(rect: { width: number; height: number } | null): boolean;
     onCurrentVersion(command: string): string;
     rerunCommand(input: object): { command: string; mix: Mix; sref: { code: string; label?: string } | null };
   };
@@ -83,6 +84,17 @@ describe("Rerun random on a Midjourney job", () => {
   test("Midjourney's newer feed: value-first chips count too", () => {
     for (const text of ["25 chaos", "3:2 AR", "450 strength", "6 styles", "1 style", "100 weird", "8.2 v"]) expect(X.isChipText(text)).toBe(true);
     for (const text of ["Image 28:37", "Attach", "CAS STORYBOOK · World", "12 images in this folder"]) expect(X.isChipText(text)).toBe(false);
+  });
+
+  test("the tiny pictures inside chips, the toolbar and the side menu are not jobs", () => {
+    // sizes read on Midjourney's Create page, 4 Dec 2026
+    expect(X.isJobPicture({ width: 420, height: 235 })).toBe(true); // a job's picture in the feed
+    expect(X.isJobPicture({ width: 96, height: 96 })).toBe(true); // a small grid
+    expect(X.isJobPicture({ width: 18, height: 18 })).toBe(false); // a style or profile picture inside a chip
+    expect(X.isJobPicture({ width: 22, height: 22 })).toBe(false); // the side menu
+    expect(X.isJobPicture({ width: 400, height: 20 })).toBe(false); // a strip
+    expect(X.isJobPicture({ width: 0, height: 0 })).toBe(false); // not drawn yet
+    expect(X.isJobPicture(null)).toBe(false);
   });
 
   test("only words and chips beside the job's pictures belong to it, never the Imagine bar up top", () => {
