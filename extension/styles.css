@@ -3374,7 +3374,9 @@ html.stg-x-capturing .stg-badge {
 }
 .stg-fh-mini.stg-fh-in .stg-fh-mini-in { opacity: 1; transform: none; pointer-events: auto; }
 .stg-fh-mini img { flex: none; width: 48px; height: 32px; object-fit: cover; border-radius: 5px; border: 1px solid var(--fh-line2); cursor: pointer; }
-.stg-fh-mini b { flex: none; font: 700 10.5px/1 var(--fh-mono); letter-spacing: 0.04em; }
+.stg-fh-mini b { flex: none; font: 700 10.5px/1 var(--fh-mono); letter-spacing: 0.04em; cursor: copy; }
+.stg-fh-mini b:hover, .stg-fh-mj-token b:hover { text-decoration: underline; text-underline-offset: 2px; }
+.stg-fh-mj-token b { cursor: copy; }
 .stg-fh-mini span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fh-ink3); font: 500 10.5px/1 var(--fh-sans); }
 
 .stg-fh-source-drop { margin: 0 12px 12px; padding: 40px 12px; border: 1px dashed var(--fh-line2); border-radius: 12px; color: var(--fh-ink); font: 700 13px/1.5 var(--fh-sans); text-align: center; }
@@ -3441,7 +3443,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-tthumb--kept em, .stg-fh-take.stg-fh-kept em { background: var(--fh-teal); color: var(--fh-ground); }
 /* The take the next words are about. */
 .stg-fh-tthumb--stage { border-color: var(--fh-ink); box-shadow: 0 0 0 1px var(--fh-ink); }
-.stg-fh-tthumb strong { position: absolute; right: 5px; bottom: 5px; padding: 3px 6px; border-radius: 4px; background: var(--fh-ink); color: var(--fh-ground); font: 800 8.5px/1 var(--fh-sans); letter-spacing: 0.1em; text-transform: uppercase; }
+.stg-fh-tthumb strong { position: absolute; right: 5px; bottom: 5px; padding: 3px 6px; border-radius: 4px; background: rgba(10, 8, 5, 0.82); color: var(--fh-ink); font: 700 9px/1 var(--fh-sans); letter-spacing: 0.02em; }
 .stg-fh-take--frame { width: 56px; margin-right: 4px; }
 .stg-fh-take--frame em { color: var(--fh-ink2); font-family: var(--fh-sans); font-weight: 600; }
 .stg-fh-take u { position: absolute; right: 3px; top: 3px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-decoration: none; }
@@ -3521,9 +3523,10 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-mj-codes .stg-fh-link { margin-left: 4px; color: var(--fh-ink3); font: 600 10.5px/1 var(--fh-sans); }
 .stg-fh-mj-codes .stg-fh-link:hover { color: var(--fh-ink); }
 .stg-fh-root input.stg-fh-mj-tail { width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--fh-raise2); color: var(--fh-ink); font: 600 10.5px/1 var(--fh-mono); outline: none; }
-.stg-fh-mj-use { display: flex; align-items: center; gap: 8px; }
+.stg-fh-mj-use { display: grid; gap: 6px; }
 .stg-fh-mj-use .stg-fh-mj-label { white-space: nowrap; }
-.stg-fh-mj-use .stg-fh-seg { margin-left: auto; }
+.stg-fh-mj-use .stg-fh-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
+.stg-fh-mj-use .stg-fh-seg button { height: 24px; padding: 0 4px; }
 .stg-fh-mj-acts { display: flex; align-items: center; gap: 5px; }
 .stg-fh-mj-acts .stg-fh-btn { height: 30px; flex: 1 1 0; }
 .stg-fh-mj-acts .stg-fh-btn:first-child { flex: 1.5 1 0; }
@@ -3603,7 +3606,7 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-refs { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; min-height: 0; overflow-x: auto; scrollbar-width: none; }
 .stg-fh-ref { position: relative; flex: none; width: 40px; height: 28px; border-radius: 6px; overflow: hidden; border: 1px solid var(--fh-line2); background: var(--fh-ground); }
 .stg-fh-ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.stg-fh-ref em { position: absolute; left: 2px; top: 2px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 4px; background: rgba(10, 8, 5, 0.82); color: var(--fh-ink); display: grid; place-items: center; font: 700 8.5px/1 var(--fh-mono); font-style: normal; }
+.stg-fh-ref em { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 2px; background: rgba(10, 8, 5, 0.74); color: var(--fh-ink2); text-align: center; font: 600 7.5px/1 var(--fh-sans); font-style: normal; letter-spacing: 0.02em; }
 .stg-fh-ref--frame { border-color: var(--fh-ink); }
 .stg-fh-ref button {
   position: absolute; inset: 0; border: 0; padding: 0; background: rgba(10, 8, 5, 0.72); color: var(--fh-ink); opacity: 0;
@@ -3646,7 +3649,10 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-keys b { color: var(--fh-ink2); font: 700 9.5px/1 var(--fh-mono); margin-right: 3px; }
 
 /* Direct mode: the words go to the model as typed, so the field reads as a prompt. */
-.stg-fh-composer--direct { border-style: dashed; }
 .stg-fh-root .stg-fh-composer--direct textarea.stg-fh-idea { font-family: var(--fh-mono); font-size: 12px; }
 /* The agent's gallery switch: teal when on. */
 .stg-fh-root .stg-fh-check input:checked { border-color: var(--fh-teal); background-color: var(--fh-teal); }
+
+.stg-fh-tpls[hidden] { display: none; }
+/* Send waits for words. */
+.stg-fh-root .stg-fh-go.stg-fh-go--idle { opacity: 0.5; }
