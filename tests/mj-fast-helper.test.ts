@@ -11,11 +11,16 @@ type PageApi = {
   placeBeside: (rect: { left: number; right: number; top: number; bottom: number }, view: { width: number; height: number }, size: { width: number; height: number }) => { x: number; y: number };
   barWithImage: (bar: string, url: string) => string;
   frameUrls: (tile: { jobId: string; index: number } | null, rendered: string) => string[];
-  urlFromDrop: (drop: { uri?: string; text?: string; html?: string }) => string;
+  urlFromDrop: (drop: { uri?: string; text?: string; html?: string }, any?: boolean) => string;
+  splitCommandText: (text: string) => { images: string[]; words: string; tail: string };
+  reattach: (command: string, url: string, mode: "image" | "sref" | "none") => string;
+  tailChips: (tail: string, takeUrl?: string) => Array<{ flag: string; text: string; look: boolean; title: string }>;
+  folderChoices: (folders: Array<{ id: string; name: string; parent?: string }>, rootId: string) => Array<{ id: string; name: string; depth: number; path: string }>;
+  savesToText: (world: string, folder: string, studio: string) => string;
+  CAP_CHOICES: Array<[number, string]>;
   anyInFlight: (runs: Array<{ status: string }>) => boolean;
   flattenTakes: (runs: Run[]) => Array<{ key: string; take: Take }>;
   stepSelection: (count: number, current: number, delta: number) => number;
-  takeLabel: (run: Run, take: Take) => string;
   fantasyNote: (run: Partial<Run>) => string;
   priceText: (perTake: number, count: number) => string;
   runNumbers: (runs: Array<{ _id: string; createdAt: number }>) => Map<string, number>;
@@ -188,7 +193,7 @@ describe("the card's helpers", () => {
     expect(page().urlFromDrop({ text: "https://example.com/a.png" })).toBe("");
   });
 
-  test("takes on screen, selection and labels", () => {
+  test("takes on screen and selection", () => {
     const runs: Run[] = [
       { _id: "b", count: 2, modelName: "Krea 3", instruction: "x", status: "running", takes: [{ index: 0, status: "done" }, { index: 1, status: "running" }] },
       { _id: "a", count: 1, modelName: "Seedream 5.5", instruction: "y", status: "done", takes: [{ index: 0, status: "done" }] },
@@ -199,15 +204,77 @@ describe("the card's helpers", () => {
     expect(page().stepSelection(3, -1, 1)).toBe(0);
     expect(page().stepSelection(3, 2, 1)).toBe(2);
     expect(page().stepSelection(0, 0, 1)).toBe(-1);
-    expect(page().takeLabel(runs[0]!, runs[0]!.takes[1]!)).toBe("Take 2/2 · Krea 3");
-    expect(page().takeLabel(runs[1]!, runs[1]!.takes[0]!)).toBe("Take · Seedream 5.5");
   });
 
   test("the Fantasy note and the price on the Run button", () => {
     expect(page().fantasyNote({ modelName: "Seedream 5.5", instruction: "Make it night" })).toBe("From Midjourney · Seedream 5.5: Make it night");
-    expect(page().priceText(0.03, 1)).toBe("≈ $0.030");
-    expect(page().priceText(0.03, 4)).toBe("≈ $0.12");
+    // One way to write money: cents, the third digit only when it says something.
+    expect(page().priceText(0.035, 1)).toBe("~$0.035");
+    expect(page().priceText(0.035, 2)).toBe("~$0.07");
+    expect(page().priceText(0.03, 4)).toBe("~$0.12");
     expect(page().priceText(0, 2)).toBe("");
+  });
+
+  test("the agent's limit reads as what it may do; 0 only suggests", () => {
+    expect(page().CAP_CHOICES.map(([usd]) => usd)).toEqual([0, 0.1, 0.2, 0.5, 1]);
+    expect(page().CAP_CHOICES[0]![1]).toBe("Nothing: it only suggests");
+    expect(page().CAP_CHOICES[2]![1]).toBe("Up to $0.20 a send");
+  });
+
+  test("a reference can be any https picture; the frame to edit stays a Midjourney one", () => {
+    expect(page().urlFromDrop({ text: "https://example.com/a.png" }, true)).toBe("https://example.com/a.png");
+    expect(page().urlFromDrop({ text: "http://example.com/a.png" }, true)).toBe("");
+    expect(page().urlFromDrop({ text: "https://example.com/a.png" })).toBe("");
+  });
+});
+
+describe("to Midjourney: the command in the card", () => {
+  const TAKE = "https://media.laniameda.com/takes/t1.webp";
+  const FULL = `${TAKE} A girl by a door --ar 16:9 --stylize 750 --v 8.2 --sref 2204117733 --profile 2k7kjkp m7302x9`;
+
+  test("a command splits into its pictures, its words and every code", () => {
+    expect(page().splitCommandText(FULL)).toEqual({ images: [TAKE], words: "A girl by a door", tail: "--ar 16:9 --stylize 750 --v 8.2 --sref 2204117733 --profile 2k7kjkp m7302x9" });
+    expect(page().splitCommandText("just words")).toEqual({ images: [], words: "just words", tail: "" });
+  });
+
+  test("the take rides as a picture, as a style reference, or not at all; the frame's own codes stay", () => {
+    const asStyle = page().reattach(FULL, TAKE, "sref");
+    expect(asStyle).toBe(`A girl by a door --ar 16:9 --stylize 750 --v 8.2 --sref ${TAKE} 2204117733 --profile 2k7kjkp m7302x9`);
+    const words = page().reattach(asStyle, TAKE, "none");
+    expect(words).toBe("A girl by a door --ar 16:9 --stylize 750 --v 8.2 --sref 2204117733 --profile 2k7kjkp m7302x9");
+    expect(page().reattach(words, TAKE, "image")).toBe(FULL);
+    // Switching twice never doubles the take.
+    expect(page().reattach(page().reattach(FULL, TAKE, "image"), TAKE, "image")).toBe(FULL);
+    // A frame with no style reference of its own gets one for the take.
+    expect(page().reattach("A door --ar 16:9 --v 8.2", TAKE, "sref")).toBe(`A door --ar 16:9 --v 8.2 --sref ${TAKE}`);
+  });
+
+  test("codes show one chip each: style codes are the look, the take's own link reads plainly", () => {
+    const chips = page().tailChips(page().splitCommandText(page().reattach(FULL, TAKE, "sref")).tail, TAKE);
+    expect(chips.map((chip) => chip.text)).toEqual(["--ar 16:9", "--stylize 750", "--v 8.2", "--sref this take 2204117733", "--profile 2k7kjkp m7302x9"]);
+    expect(chips.filter((chip) => chip.look).map((chip) => chip.flag)).toEqual(["--sref", "--profile"]);
+    expect(chips[3]!.title).toContain(TAKE);
+    expect(page().tailChips("")).toEqual([]);
+  });
+});
+
+describe("where a keep goes", () => {
+  const folders = [
+    { id: "w", name: "CASSANDRA" }, { id: "l", name: "Locations", parent: "w" }, { id: "c", name: "Colonia streets", parent: "l" },
+    { id: "k", name: "Characters", parent: "w" }, { id: "x", name: "Other world" },
+  ];
+  test("a world offers its own shelves at every level, each with its path", () => {
+    expect(page().folderChoices(folders, "w").map((folder) => folder.path)).toEqual(["Characters", "Locations", "Locations › Colonia streets"]);
+    expect(page().folderChoices(folders, "w").find((folder) => folder.id === "c")!.depth).toBe(1);
+  });
+  test("with no world, every collection is offered, orphans included", () => {
+    expect(page().folderChoices([{ id: "l", name: "Locations", parent: "gone" }, { id: "c", name: "Colonia streets", parent: "l" }], "").map((folder) => folder.path))
+      .toEqual(["Locations", "Locations › Colonia streets"]);
+  });
+  test("the place in plain words, for the card and for the agent", () => {
+    expect(page().savesToText("CASSANDRA", "Locations › Colonia streets", "CASSANDRA")).toBe("CASSANDRA › Locations › Colonia streets + Studio · CASSANDRA");
+    expect(page().savesToText("CASSANDRA", "", "")).toBe("CASSANDRA");
+    expect(page().savesToText("", "", "")).toBe("the gallery");
   });
 
   test("the card sits beside the frame", () => {

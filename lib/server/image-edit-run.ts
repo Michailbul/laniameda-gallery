@@ -6,7 +6,8 @@ import { runNames, type ImageEditAnswer } from "@/lib/mj-image-edit-chat";
 
 type Client = ReturnType<typeof getServerConvexClient>;
 type Frame = { url: string; r2Key?: string; pageUrl?: string; mjJobId?: string; mjIndex?: number; prompt?: string; width?: number; height?: number; parentRunId?: string; parentIndex?: number };
-type Thread = { _id: string; model: string; count: number; world?: string; agentCapUsd?: number; activeSource: Frame };
+type Ref = { url: string; r2Key?: string; mjJobId?: string; mjIndex?: number };
+type Thread = { _id: string; model: string; count: number; world?: string; agentCapUsd?: number; activeSource: Frame; refs?: Ref[] };
 type Run = { _id: string; takes: Array<{ index: number; status: string; url?: string; width?: number; height?: number }> };
 
 const startRun = makeFunctionReference<"mutation">("mjQuickRuns:startRun");
@@ -25,7 +26,7 @@ export function resolveActions(actions: ImageEditAnswer["actions"], runs: Parame
   const out: EditAction[] = [];
   for (const action of actions) {
     const take = "take" in action && action.take ? resolve(action.take) : undefined;
-    if (action.type === "save") { if (take) out.push({ ...action, take }); continue; }
+    if (action.type === "save" || action.type === "recreate") { if (take) out.push({ ...action, take }); continue; }
     const { take: _name, ...rest } = action; void _name;
     out.push({ ...rest, ...(take ? { take } : {}) } as EditAction);
   }
@@ -42,7 +43,9 @@ export async function runForAgent(client: Client, ownerUserId: string, thread: T
   capUsd = agentCapOf(thread)): Promise<{ runId: string; estimateUsd: number } | { skipped: string }> {
   if (capUsd <= 0) return { skipped: "Agent runs are off for this edit." };
   const model = action.model && fastModelById(action.model) ? action.model : thread.model;
-  const count = Math.min(3, Math.max(1, Math.floor(action.count || 1)));
+  const count = Math.min(3, Math.max(1, Math.floor(action.count || thread.count || 1)));
+  // The thread's reference pictures ride on every run, the agent's too (image 2, image 3 …).
+  const refs = (thread.refs || []).slice(0, 6);
   let source: Frame = thread.activeSource;
   if (action.take) {
     const run = runs.find(r => r._id === action.take!.runId);
@@ -50,7 +53,7 @@ export async function runForAgent(client: Client, ownerUserId: string, thread: T
     if (!take || take.status !== "done" || !take.url) return { skipped: "That take is not ready." };
     source = { url: take.url, width: take.width, height: take.height, parentRunId: run!._id, parentIndex: take.index };
   }
-  const plan = planFastRun({ modelId: model, instruction: action.prompt, count, refs: 0, width: source.width, height: source.height });
+  const plan = planFastRun({ modelId: model, instruction: action.prompt, count, refs: refs.length, width: source.width, height: source.height });
   if (!plan.ok) return { skipped: plan.error };
   if (plan.totalUsd > capUsd + 1e-9) return { skipped: `About $${plan.totalUsd.toFixed(2)}, over the agent's $${capUsd.toFixed(2)} limit.` };
   if (action.take) await client.mutation(update, { ownerUserId, id: thread._id, activeSource: source });
@@ -65,7 +68,8 @@ export async function runForAgent(client: Client, ownerUserId: string, thread: T
       ...(source.width ? { width: source.width } : {}),
       ...(source.height ? { height: source.height } : {}),
     },
-    refs: [],
+    refs: refs.slice(0, plan.refs).map(ref => ({ ...(ref.r2Key ? { r2Key: ref.r2Key } : { url: ref.url }),
+      ...(ref.mjJobId ? { mjJobId: ref.mjJobId, mjIndex: ref.mjIndex } : {}) })),
     ...(thread.world ? { world: { key: thread.world } } : {}),
   }) as { runId: string; estimateUsd: number };
   return { runId: result.runId, estimateUsd: result.estimateUsd };

@@ -18,14 +18,13 @@ export async function POST(request: Request) {
     const input = imageEditDraftSchema.parse(await request.json());
     const ownerUserId = resolveExtensionOwnerUserId(); const client = getServerConvexClient(ownerUserId);
     const thread = await client.query(read, { ownerUserId, id: input.id });
-    if (thread.world && !thread.galleryEnabled) throw new Error("Enable Gallery access so the agent can read this world's style lock.");
     const message = thread.messages.find((m: { id: string; role: string }) => m.id === input.messageId && m.role === "michael");
     if (!message) throw new Error("Save your message before asking the writer.");
     const prior = thread.messages.find((m: { id: string }) => m.id === `${input.messageId}:answer`);
     if (prior) return Response.json({ ok: true, ...prior, thread }, { headers });
     const runs = await threadRuns(client, ownerUserId, thread.runIds);
     const tools = thread.galleryEnabled ? await imageEditGallery(request) : [];
-    const result = await client.action(answer, { ownerUserId, context: { ...thread, runs, agentLimitUsd: agentCapOf(thread) }, tools,
+    const result = await client.action(answer, { ownerUserId, context: { ...thread, runs, agentLimitUsd: agentCapOf(thread), ...(input.savesTo ? { savesTo: input.savesTo } : {}) }, tools,
       results: thread.galleryEnabled ? input.results : [], model: input.model, provider: input.provider, rules: input.rules, local: input.local });
     if (result.tools?.length && !thread.galleryEnabled) throw new Error("Gallery access is off. Enable it to read the gallery.");
     if (!result.local && !result.tools?.length) {
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
       const firstRun = actions.find(a => a.type === "run");
       const started = firstRun?.type === "run"
         ? await runForAgent(client, ownerUserId, thread, runs, firstRun, `agent:${input.messageId.slice(0, 90)}`) : undefined;
-      const saved = await client.mutation(update, { ownerUserId, id: input.id, ...(result.prompt !== undefined ? { draft: result.prompt } : {}),
+      const saved = await client.mutation(update, { ownerUserId, id: input.id,
         message: { id: `${input.messageId}:answer`, role: "agent", text: result.reply, ...(result.prompt ? { prompt: result.prompt } : {}),
           reads: input.results.map(r => r.name), ...(actions.length ? { actions } : {}),
           ...(started && "runId" in started ? { ran: started } : {}), ...(started && "skipped" in started ? { skipped: started.skipped } : {}) } });

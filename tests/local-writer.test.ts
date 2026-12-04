@@ -78,6 +78,8 @@ type Choice = {
   offerFor: (res: { ok: boolean; where?: string; model?: string }) => { mode: string; model: string; label: string } | null;
   parse: (value: string) => { mode: string; model: string };
   runs: (mode: string, model: string) => string;
+  rotation: (mode: string, model: string) => Array<{ mode: string; model: string }>;
+  sameEverywhere: (error: unknown) => boolean;
 };
 const choice = () => (globalThis as typeof globalThis & { SaveToGalleryWriterChoice: Choice }).SaveToGalleryWriterChoice;
 
@@ -90,6 +92,22 @@ describe("writer choice: one pick for Grow, Describe and the quick edit", () => 
     expect(choice().groups({ vision: true })[1]!.items.map((i) => i.model)).not.toContain("deepseek");
     expect(choice().parse("pika:sonnet")).toEqual({ mode: "pika", model: "sonnet" });
     expect(choice().parse("nonsense")).toEqual({ mode: "local", model: "haiku" });
+  });
+
+  test("the image agent tries the chosen place first, then the others, on a model each can run", () => {
+    expect(choice().rotation("local", "sonnet")).toEqual([{ mode: "local", model: "sonnet" }, { mode: "fal", model: "sonnet" }, { mode: "pika", model: "sonnet" }]);
+    expect(choice().rotation("pika", "haiku").map((step) => step.mode)).toEqual(["pika", "local", "fal"]);
+    // A model the Mac cannot run becomes Haiku there; an unknown pick starts on the Mac with Haiku.
+    expect(choice().rotation("fal", "deepseek")).toEqual([{ mode: "fal", model: "deepseek" }, { mode: "local", model: "haiku" }, { mode: "pika", model: "deepseek" }]);
+    expect(choice().rotation("bogus", "nope")[0]).toEqual({ mode: "local", model: "haiku" });
+  });
+
+  test("an error another place cannot fix stops the rotation", () => {
+    expect(choice().sameEverywhere("Unauthorized extension request.")).toBe(true);
+    expect(choice().sameEverywhere("This thread is full. Start another edit to keep its history.")).toBe(true);
+    expect(choice().sameEverywhere("Save your message before asking the writer.")).toBe(true);
+    expect(choice().sameEverywhere("fal is out of credit")).toBe(false);
+    expect(choice().sameEverywhere("The local writer did not answer.")).toBe(false);
   });
 
   test("a failure offers the other place, never switches by itself", () => {

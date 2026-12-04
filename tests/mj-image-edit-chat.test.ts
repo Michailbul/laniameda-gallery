@@ -1,6 +1,6 @@
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { buildImageEditMessages, editTimeline, parseImageEditAnswer, runNames, takesToShow } from "../lib/mj-image-edit-chat";
-import { agentCapOf, DEFAULT_AGENT_CAP_USD, imageEditUpdateSchema } from "../lib/mj-image-edit-contract";
+import { agentCapOf, DEFAULT_AGENT_CAP_USD, editThreadTitle, imageEditUpdateSchema } from "../lib/mj-image-edit-contract";
 import { resolveActions } from "../lib/server/image-edit-run";
 import { withExtensionGalleryReader, requireAgentAuth, requireAgentReader } from "../lib/server/agent-auth";
 import { imageEditGallery } from "../lib/server/image-edit-gallery";
@@ -23,7 +23,7 @@ describe("image editing conversation", () => {
     expect(JSON.stringify(messages)).toContain("original.png");
     expect(JSON.stringify(messages)).toContain("take.png");
     expect(JSON.stringify(messages)).toContain('"galleryEnabled\\":false');
-    expect(messages[0].content).toContain("agent limit");
+    expect(messages[0].content).toContain("agentLimitUsd");
     expect(messages[0].content).toContain("Never claim a picture ran");
   });
   test("structured drafts and MCP reads are separate; truncated replies fail", () => {
@@ -32,6 +32,13 @@ describe("image editing conversation", () => {
     expect(() => parseImageEditAnswer('{"reply":"unfinished')).toThrow();
     expect(imageEditUpdateSchema.safeParse({ id: "a", count: 4 }).success).toBe(false);
     expect(imageEditUpdateSchema.safeParse({ id: "a", agentCapUsd: 5 }).success).toBe(false);
+  });
+  test("an edit is named after the first thing asked of it", () => {
+    const frame = "a street in Mexico City --ar 16:9 --v 8.2";
+    expect(editThreadTitle({ title: frame, draft: "", runIds: [], messages: [] })).toBe(frame);
+    expect(editThreadTitle({ title: frame, draft: "half typed", runIds: [], messages: [] })).toBe(frame);
+    expect(editThreadTitle({ title: frame, draft: "Make it night", runIds: ["r"], messages: [] })).toBe("Make it night");
+    expect(editThreadTitle({ title: frame, draft: "x", runIds: ["r"], messages: [{ role: "agent", text: "Ready" }, { role: "michael", text: "  move her\n beside the door " }] })).toBe("move her beside the door");
   });
   test("a malformed action is dropped, the answer kept", () => {
     const answer = parseImageEditAnswer('{"reply":"Try a warmer sky","actions":[{"type":"run","prompt":"Warmer sky","take":"r2t1"},{"type":"save"},{"type":"launch"}]}');

@@ -10,11 +10,21 @@ export const editFrame = v.object({
 export const takeRef = v.object({ runId: v.string(), index: v.number() });
 // What the agent offers under its answer. A run within the thread's cap starts
 // by itself (the message's `ran`); queue and save are always Michael's click.
+// A reference picture every run of the thread carries after the frame itself
+// (image 2, image 3 …): another Midjourney frame, a take, a gallery picture.
+export const editRef = v.object({
+  url: v.string(), r2Key: v.optional(v.string()), mjJobId: v.optional(v.string()), mjIndex: v.optional(v.number()),
+  label: v.optional(v.string()),
+});
 export const editAction = v.union(
   v.object({ type: v.literal("run"), prompt: v.string(), model: v.optional(v.string()), count: v.optional(v.number()), take: v.optional(takeRef) }),
   v.object({ type: v.literal("queue"), prompt: v.string(), title: v.optional(v.string()), take: v.optional(takeRef),
-    profileCodes: v.optional(v.array(v.string())), params: v.optional(v.string()) }),
+    profileCodes: v.optional(v.array(v.string())), params: v.optional(v.string()), now: v.optional(v.boolean()) }),
   v.object({ type: v.literal("save"), take: takeRef, section: v.optional(v.string()) }),
+  // Recreate a take in Midjourney: described, with the original frame's codes (his click).
+  v.object({ type: v.literal("recreate"), take: takeRef, attach: v.optional(v.string()), note: v.optional(v.string()) }),
+  // Open Grow on a take (or the frame) with an idea typed in (his click).
+  v.object({ type: v.literal("grow"), take: v.optional(takeRef), idea: v.optional(v.string()) }),
 );
 export const editMessage = {
   id: v.string(), role: v.union(v.literal("michael"), v.literal("agent")), text: v.string(), prompt: v.optional(v.string()),
@@ -25,6 +35,8 @@ export const imageEditFields = {
   ownerUserId: v.string(), key: v.string(), title: v.string(), source: editFrame, activeSource: editFrame,
   model: v.string(), count: v.number(), draft: v.string(), galleryEnabled: v.boolean(),
   world: v.optional(v.string()),
+  // Reference pictures every run carries, the agent's runs too.
+  refs: v.optional(v.array(editRef)),
   // The most one agent answer may spend by running an edit itself; 0 = suggest only.
   agentCapUsd: v.optional(v.number()),
   messages: v.array(v.object({ ...editMessage, createdAt: v.number() })),

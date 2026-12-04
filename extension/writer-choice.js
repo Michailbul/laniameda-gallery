@@ -10,7 +10,8 @@
 // version of the model to write prompt (pika, fal)". The writer never moves to
 // another place by itself: when the chosen one fails (the bridge is down, fal
 // or Pika is out of credit), the card says so and offers the other one as one
-// click. The models each provider runs mirror lib/writer-models.ts (a test
+// click. The image edit agent is the exception (4 Dec 2026): it tries the
+// chosen place, then the others (rotation), and says which one answered. The models each provider runs mirror lib/writer-models.ts (a test
 // keeps them equal).
 
 (function registerWriterChoice(globalScope) {
@@ -106,7 +107,23 @@
     return { mode, model, label: `Try ${label(mode, model)}` };
   }
 
+  /**
+   * The places to try, in order, for a tool that must not stop on one refused
+   * key (the image edit agent; Michael, 4 Dec 2026: "if api key refuses it
+   * rotates to the one that is available"): the chosen place first, then the
+   * others. A model a place cannot run becomes Haiku there.
+   */
+  function rotation(mode, model) {
+    const first = modeOf(mode);
+    return [first, ...WHERE_KEYS.filter((key) => key !== first)].map((where) => ({
+      mode: where, model: runsOn(where, model) ? modelOf(model) : "haiku",
+    }));
+  }
+  /** Errors another place cannot fix: the request itself is wrong. */
+  const sameEverywhere = (error) => /unauthorized|save your message|is unavailable|thread is full|too long|is too large|reading limit/i.test(String(error || ""));
+
   globalScope.SaveToGalleryWriterChoice = {
+    rotation, sameEverywhere,
     WHERE, MODELS, MODEL_KEYS, WHERE_KEYS, modeOf, modelOf, whereOf, modelInfo, runsOn, label, runs, groups, parse, valueOf, fill, otherOf, offerFor,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.51.0 (4 Dec 2026)
+
+- Image agent (⌥Z or ⌥F on a frame). The card opens with the cursor in the
+  field. Write what you want in your own words and press Enter: the agent
+  writes the edit prompt and runs it on Seedream 5.5 with the frame and the
+  references you dropped in. It runs edits up to $0.20 a send without asking
+  (the gear changes that); above it you get a Run button with the price. Tab
+  switches to Direct, where your text goes to the model as written.
+- The writer falls back by itself: this Mac first, then fal, then Pika. The
+  answer says who wrote it when the first choice did not answer.
+- To Midjourney (M) on a take. The card describes the take, adds the original
+  frame's own codes (--sref, --profile, --stylize, --ar, --v) and writes the
+  command into the Imagine bar. It never presses Enter. A switch decides how
+  the take goes along: as an image prompt, as a style reference, or not at
+  all. Edit the words or the codes and the bar follows without moving your
+  cursor. Q holds the command in the MJ Queue, C copies it, W writes the
+  description again.
+- Drag a take from the card into Midjourney's prompt box.
+- Keep (1) saves the take to the gallery in the world or collection named on
+  the "Keeps go to" line, and into a Laniameda Studio project when you pick
+  one there. 1 on the original keeps the Midjourney frame itself.
+- G grows a set from the take, R runs again, F sends it to Fantasy. Every take
+  has a name (r1t2) and the original has its frame id; N copies it.
+- The bottom line of the card shows the keys that work right now, and says so
+  when the cursor is in Midjourney's box.
+- Fixed: every message to the agent failed while Gallery reading was on.
+- Fixed: the queue dock at the bottom of the page no longer covers the card.
 ## 0.50.2 (4 Dec 2026)
 
 - Fixed: nothing reached the Imagine bar on Midjourney's newer prompt box.
