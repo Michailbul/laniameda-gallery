@@ -3221,7 +3221,7 @@ html.stg-x-capturing .stg-badge {
   cursor: pointer;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  transition: border-color 120ms ease, transform 120ms ease;
+  transition: border-color 120ms ease, transform 120ms ease, bottom 160ms ease;
 }
 .stg-mjq-pill[hidden] { display: none; }
 .stg-mjq-pill::before {

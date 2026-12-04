@@ -8,6 +8,10 @@
   pictures, profiles, attachments), and each one was taken for a job. Now only
   a job's own pictures get a bar, and nothing inside Midjourney's prompt block
   does. Every job has its bar under its own settings again.
+- Fixed: the "Next prompt" pill sat on top of Midjourney's own bar for
+  selected pictures ("Selected: 293 … More"). It now rises just above
+  whatever Midjourney pins at the bottom of the page, and stays hidden on
+  pages with no prompt box.
 
 ## 0.51.0 (4 Dec 2026)
 
