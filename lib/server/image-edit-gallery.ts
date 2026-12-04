@@ -12,6 +12,17 @@ const READ_TOOLS = new Set(["get_skill_instructions", "open_world", "list_styles
   // The Midjourney Queue, so the agent knows what is already waiting there, and the saved style codes.
   "list_mj_queue", "read_mj_thread", "list_srefs"]);
 
+// The tool list rides through a Convex action, which refuses field names that
+// start with "$" or "_" (a JSON schema's "$schema", "$ref" …). The agent only
+// needs names, descriptions and argument shapes, so those keys are left out.
+export function storable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(storable);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => key && !key.startsWith("$") && !key.startsWith("_"))
+    .map(([key, entry]) => [key, storable(entry)]));
+}
+
 export async function imageEditGallery(request: Request, call?: { name: string; arguments: Record<string, unknown> }) {
   return withExtensionGalleryReader(request, async () => {
     const server = new McpServer({ name: "image-edit-reader", version: "1" });
@@ -29,7 +40,7 @@ export async function imageEditGallery(request: Request, call?: { name: string; 
     try {
       await server.connect(a);
       await client.connect(b);
-      if (!call) return (await client.listTools()).tools;
+      if (!call) return (await client.listTools()).tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: storable(tool.inputSchema) }));
       if (!READ_TOOLS.has(call.name)) throw new Error("Gallery chat only has reading access.");
       const result = await client.callTool(call);
       return result;

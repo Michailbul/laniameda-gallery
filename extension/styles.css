@@ -2331,8 +2331,9 @@ html.stg-x-capturing .stg-badge {
    backdrop-filter here: the hover sheet inside is position: fixed. */
 
 .stg-mb-dock {
+  /* under the image agent card (2147483646), so its composer is never covered */
   position: fixed;
-  z-index: 2147483647;
+  z-index: 2147483645;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -3526,7 +3527,8 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-mj-codes .stg-fh-link { margin-left: 4px; color: var(--fh-ink2); font: 600 10.5px/1 var(--fh-sans); }
 .stg-fh-mj-codes .stg-fh-link:hover { color: var(--fh-ink); }
 .stg-fh-root input.stg-fh-mj-tail { width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--fh-raise2); color: var(--fh-ink); font: 600 10.5px/1 var(--fh-mono); outline: none; }
-.stg-fh-mj-use { display: grid; gap: 6px; padding: 2px 10px 10px; }
+.stg-fh-mj-use { display: flex; align-items: stretch; gap: 9px; padding: 0; }
+.stg-fh-mj-how { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
 .stg-fh-mj-use .stg-fh-mj-label { white-space: nowrap; }
 .stg-fh-mj-use .stg-fh-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
 .stg-fh-mj-use .stg-fh-seg button { height: 24px; padding: 0 4px; }
@@ -3546,7 +3548,7 @@ html.stg-x-capturing .stg-badge {
   font: 800 10px/1 var(--fh-sans); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .stg-fh-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fh-ground); }
-.stg-fh-mj-use .stg-fh-seg { background: var(--fh-raise); }
+.stg-fh-mj-use .stg-fh-seg { background: var(--fh-ground); }
 .stg-fh-seg button {
   height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fh-ink2);
   font: 700 10.5px/1 var(--fh-sans); white-space: nowrap;
@@ -3684,12 +3686,36 @@ html.stg-x-capturing .stg-badge {
 .stg-fh-mj-head .stg-fh-mj-status, .stg-fh-mj-head .stg-fh-mj-msg { flex: 1; min-width: 0; }
 .stg-fh-mj-head .stg-fh-mj-x { flex: none; align-self: flex-start; margin-top: -3px; }
 /* The description is a field: it says so before he clicks. */
-.stg-fh-root textarea.stg-fh-mj-text { margin: 8px 8px 8px 4px; width: calc(100% - 12px); border: 1px solid var(--fh-line); border-radius: 7px; background: rgba(255, 244, 234, 0.025); transition: border-color 0.12s ease; }
+.stg-fh-root textarea.stg-fh-mj-text { margin: 0; width: 100%; padding: 9px 11px; border: 1px solid var(--fh-line2); border-radius: 9px; background: var(--fh-ground); transition: border-color 0.12s ease; }
 .stg-fh-root textarea.stg-fh-mj-text:hover { border-color: var(--fh-line2); }
 .stg-fh-root textarea.stg-fh-mj-text:focus { border-color: var(--fh-ink2); }
 .stg-fh-mj-cmd:focus-within { box-shadow: none; }
 /* A run with one take shows it at the size two would have. */
-.stg-fh-root .stg-fh-tstrip--1 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stg-fh-root .stg-fh-tstrip--1 .stg-fh-tthumb { max-height: 200px; }
 /* Scrolled: what passes under the header fades instead of being cut. */
 .stg-fh-head { position: relative; z-index: 5; }
-.stg-fh-root.stg-fh-scrolled:not(:has(.stg-fh-mini.stg-fh-in)) .stg-fh-head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; background: linear-gradient(var(--fh-ground), transparent); pointer-events: none; }
+.stg-fh-root.stg-fh-scrolled:not(:has(.stg-fh-mini.stg-fh-has)) .stg-fh-head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; background: linear-gradient(var(--fh-ground), transparent); pointer-events: none; }
+
+/* Round six. The Midjourney panel: one surface, no box inside the box. */
+.stg-fh-acts.stg-fh-acts--mj .stg-fh-destline, .stg-fh-acts.stg-fh-acts--mj .stg-fh-dest, .stg-fh-acts.stg-fh-acts--mj .stg-fh-acts-more, .stg-fh-acts.stg-fh-acts--mj .stg-fh-destlast { display: none; }
+.stg-fh-mj-cmd { background: none; gap: 9px; border-radius: 0; }
+.stg-fh-mj-top { display: block; }
+.stg-fh-mj-token { position: relative; flex: none; width: 84px; padding: 0; gap: 0; }
+.stg-fh-mj-token img { width: 84px; height: 54px; aspect-ratio: auto; }
+.stg-fh-mj-token b { position: absolute; left: 3px; bottom: 3px; padding: 2px 4px; border-radius: 4px; background: rgba(10, 8, 5, 0.8); }
+.stg-fh-mj-look { padding: 9px 0 0; }
+.stg-fh-mj-status b { font-weight: 600; color: var(--fh-ink); }
+.stg-fh-mj-status--ok { color: var(--fh-ink2); }
+.stg-fh-mj-status--wait i { background: none; box-shadow: inset 0 0 0 1.5px var(--fh-ink2); }
+/* The session's own name reads as a name, not as a hint. */
+.stg-fh-head .stg-fh-threads:has(option:checked:not([value=""])) { color: var(--fh-ink); }
+/* Composer: thumb, words and switch start on one line. */
+.stg-fh-refs { padding-left: 12px; }
+.stg-fh-bar { padding-left: 12px; }
+.stg-fh-keys b.stg-fh-arrows { font: 700 11px/1 system-ui, sans-serif; letter-spacing: -0.02em; }
+/* No world picked yet: the same quiet slot as Change. */
+.stg-fh-root .stg-fh-destchange.stg-fh-btn { height: auto; padding: 0; border: 0; background: none; color: var(--fh-ink); font: 600 11px/1.3 var(--fh-sans); letter-spacing: 0; text-transform: none; text-decoration: underline; text-underline-offset: 2px; }
+.stg-fh-root .stg-fh-destchange.stg-fh-btn:hover { background: none; color: #fff; }
+.stg-fh-mj-head .stg-fh-mj-status span { flex: 1; white-space: normal; overflow: visible; color: inherit; font: inherit; }
+.stg-fh-mj-head .stg-fh-mj-status b { flex: none; font: inherit; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fh-ink); }
+.stg-fh-keys b.stg-fh-arrows { font-size: 10px; }

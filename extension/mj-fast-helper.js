@@ -1553,7 +1553,7 @@
     ui.chip.classList.toggle("stg-fh-chip--src", !entry || showBefore);
     const tile = !entry && !showBefore && isFrame ? sourceTile() : null;
     const frameId = tile ? `mj-${tile.jobId}-${tile.index}` : "";
-    if (frameId) ui.chip.innerHTML = `Original · <b>${esc(String(tile.jobId).slice(0, 8))}·${tile.index + 1}</b><svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.2 8V2.9c0-.4.3-.7.7-.7H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    if (frameId) ui.chip.innerHTML = `Original · <b>${esc(String(tile.jobId).slice(0, 8))}-${tile.index + 1}</b><svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.2 8V2.9c0-.4.3-.7.7-.7H8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
     ui.chip.disabled = showBefore || !(done || frameId);
     ui.chip.dataset.copy = showBefore ? "" : done ? name : frameId;
     ui.chip.title = showBefore ? "" : done ? `Copy “${name}” to paste to an agent` : frameId ? `Copy this frame's id (${frameId})` : "";
@@ -1619,6 +1619,7 @@
       act("F", take.fantasyDraftIds?.length ? "Video draft" : "Video", toggleFantasy, take.fantasyDraftIds?.length ? "stg-fh-act--done" : "", "Send it to Laniameda Studio as a waiting Seedance 2.5 draft"),
     );
     ui.acts.replaceChildren(main, destLine, ui.dest, more);
+    ui.acts.classList.toggle("stg-fh-acts--mj", Boolean(state.mjOpen && recreated.get(entry.key)));
     ui.acts.classList.add("stg-fh-has");
     paintDestLine(); paintMini();
   }
@@ -1640,7 +1641,7 @@
   function placeMini() {
     // Once Keep and To Midjourney have scrolled away, they ride in the pinned line.
     const main = ui.acts.querySelector(".stg-fh-acts-main");
-    const gone = Boolean(main) && main.offsetTop + main.offsetHeight - ui.body.scrollTop < 6;
+    const gone = Boolean(main) && main.offsetTop - ui.body.scrollTop < 2;
     ui.mini.classList.toggle("stg-fh-in", gone && ui.mini.classList.contains("stg-fh-has"));
   }
   ui.body.addEventListener("scroll", placeMini, { passive: true });
@@ -1654,7 +1655,7 @@
 
   // One pinned line of keys, for where the hands are.
   function paintKeys() {
-    const sends = state.mode === "agent" ? "<span><b>↵</b> send</span><span><b>⌘↵</b> send direct</span>" : "<span><b>↵</b> send</span><span><b>⌘↵</b> send to agent</span>";
+    const sends = state.mode === "agent" ? "<span><b>Enter</b> send</span><span><b>⌘Enter</b> send direct</span>" : "<span><b>Enter</b> send</span><span><b>⌘Enter</b> send to agent</span>";
     const typing = document.activeElement === ui.idea || (root.getRootNode().activeElement === ui.idea);
     const has = takes().length > 0;
     // While he types, the letter keys on the card are letters: their caps step back.
@@ -1663,7 +1664,7 @@
     ui.keys.innerHTML = typing
       ? `${sends}<span><b>Tab</b> agent / direct</span><span><b>Esc</b> leave field</span>`
       : has
-        ? `<span><b>←→</b> takes</span><span><b>1</b> keep</span><span><b>2</b> drop</span>${state.mjOpen ? "" : "<span><b>M</b> Midjourney</span>"}<span><b>N</b> copy name</span><span><b>E</b> type</span>${esc1}`
+        ? `<span><b class="stg-fh-arrows">← →</b> takes</span><span><b>1</b> keep</span><span><b>2</b> drop</span>${state.mjOpen ? "" : "<span><b>M</b> Midjourney</span>"}<span><b>N</b> copy name</span><span><b>E</b> type</span>${esc1}`
         : `<span><b>E</b> type</span><span><b>1</b> keep the original</span><span><b>G</b> grow</span><span><b>N</b> copy id</span>${esc1}`;
   }
 
@@ -1905,8 +1906,8 @@
     // as a picture), the words, then every code at the end.
     const block = el("div", "stg-fh-mj-cmd");
     const token = el("div", `stg-fh-mj-token${made.attach === "none" ? " stg-fh-mj-token--off" : ""}`,
-      `<img alt="" src="${esc(entry.take.thumbUrl || entry.take.url || "")}"><span><b>${esc(name)}</b> ${esc(ATTACH.find(([value]) => value === made.attach)?.[3] || "")}</span>`);
-    token.title = "The take being described. Click its name to copy it.";
+      `<img alt="" src="${esc(entry.take.thumbUrl || entry.take.url || "")}"><b>${esc(name)}</b>`);
+    token.title = `${name} ${ATTACH.find(([value]) => value === made.attach)?.[3] || ""}. Click its name to copy it.`;
     token.querySelector("b").addEventListener("click", () => copyName(name));
     const area = el("textarea", "stg-fh-mj-text");
     area.spellcheck = false; area.rows = 3; area.value = splitCommandText(made.command).words;
@@ -1938,7 +1939,7 @@
       look.replaceChildren(label, row);
     };
     const top = el("div", "stg-fh-mj-top");
-    top.append(token, area);
+    top.append(area);
 
     // What Midjourney gets from the take itself.
     const seg = el("div", "stg-fh-seg");
@@ -1955,15 +1956,17 @@
       seg.append(button);
     }
     const use = el("div", "stg-fh-mj-use");
-    use.append(el("span", "stg-fh-mj-label", "Use the take as"), seg);
+    const how = el("div", "stg-fh-mj-how");
+    how.append(el("span", "stg-fh-mj-label", "Use the take as"), seg);
+    use.append(token, how);
     block.append(top, use, look);
 
     const buttons = el("div", "stg-fh-mj-acts");
     const paintState = () => {
       const moved = made.moved ? ` (${esc(made.wrote)} wrote it: ${esc(made.moved)} did not answer.)` : "";
-      status.className = `stg-fh-mj-status${made.queued || made.inBar ? " stg-fh-mj-status--ok" : made.barError ? " stg-fh-mj-status--err" : ""}`;
+      status.className = `stg-fh-mj-status${made.queued || made.inBar ? " stg-fh-mj-status--ok" : made.barError ? " stg-fh-mj-status--err" : made.pending ? " stg-fh-mj-status--wait" : ""}`;
       const where = [made.inBar ? "in Midjourney’s prompt box" : "", made.queued ? "in your Midjourney Queue" : ""].filter(Boolean).join(" and ");
-      status.innerHTML = where ? `<i></i><span>It is ${where}.${made.inBar ? " Check it, then press Enter there." : " Send it from the queue."}${moved}</span>`
+      status.innerHTML = where ? `<i></i><span><b>It is ${where}.</b>${made.inBar ? " Check it, then press Enter there." : " Send it from the queue."}${moved}</span>`
         : `<i></i><span>${esc(made.barError || (made.pending ? "Updating Midjourney’s prompt box…" : "Not in Midjourney’s prompt box."))}</span>`;
       const mk = (key, label, fn, cls = "", title = "") => {
         const button = el("button", `stg-fh-btn ${cls}`.trim(), `<kbd>${key}</kbd>${label}`); button.type = "button"; if (title) button.title = title;
