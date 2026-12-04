@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.50.1 (4 Dec 2026)
+
+- Rerun random works on Midjourney's newer Create feed too. Midjourney shows
+  some sessions a new layout and others the old one, so the bar handles both.
+  The new layout writes its settings value first ("25 chaos", "3:2 AR",
+  "450 strength"), and the bar now reads those as well as the old
+  "chaos 25" form.
+- The bar never lands in the toolbar under the Imagine bar any more. It only
+  takes the words and settings beside the job's own pictures, and stops
+  looking before it reaches the Imagine bar.
+- When a job shows no prompt or settings beside it (prompts only on hover),
+  the bar turns into the dice button in the corner of the job's pictures. It
+  opens into the full bar on hover.
+
 ## 0.50.0 (4 Dec 2026)
 
 - MJ Queue: build a command from pieces. Click any picture on a queued prompt
