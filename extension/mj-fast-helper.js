@@ -358,7 +358,7 @@
   function findBar() {
     return [...document.querySelectorAll("textarea")].find((area) => /imagine/i.test(area.getAttribute("placeholder") || "")) || null;
   }
-  function writeBar(text) {
+  function writeBar(text, quiet = false) {
     const area = findBar();
     if (!area) return { ok: false, error: "No Imagine bar on this page. Open Create." };
     const previous = area.value;
@@ -369,8 +369,7 @@
     if (tracker && typeof tracker.setValue === "function") tracker.setValue(previous);
     area.dispatchEvent(new Event("input", { bubbles: true }));
     area.dispatchEvent(new Event("change", { bubbles: true }));
-    area.focus();
-    area.setSelectionRange(text.length, text.length);
+    if (!quiet) { area.focus(); area.setSelectionRange(text.length, text.length); }
     return { ok: true };
   }
 
@@ -1647,6 +1646,8 @@
   ui.body.addEventListener("scroll", placeMini, { passive: true });
   ui.body.addEventListener("scroll", () => root.classList.toggle("stg-fh-scrolled", ui.body.scrollTop > 2), { passive: true });
   ui.idea.addEventListener("focus", () => paintKeys());
+  document.addEventListener("focusin", () => { if (state.open) paintKeys(); }, true);
+  root.addEventListener("focus", () => paintKeys());
   ui.idea.addEventListener("blur", () => setTimeout(paintKeys, 0));
   ui.miniKeep.addEventListener("click", () => void keep());
   ui.miniMj.addEventListener("click", () => void toMidjourney());
@@ -1658,6 +1659,13 @@
     const sends = state.mode === "agent" ? "<span><b>Enter</b> send</span><span><b>⌘Enter</b> send direct</span>" : "<span><b>Enter</b> send</span><span><b>⌘Enter</b> send to agent</span>";
     const typing = document.activeElement === ui.idea || (root.getRootNode().activeElement === ui.idea);
     const has = takes().length > 0;
+    const active = document.activeElement;
+    const away = Boolean(active && !root.contains(active) && active.matches?.("textarea, input, [contenteditable]"));
+    if (away) {
+      root.classList.add("stg-fh-typing");
+      ui.keys.innerHTML = "<span>The cursor is in Midjourney’s box</span><span><b>Enter</b> sends it there</span><span><b>Click the card</b> for its keys</span>";
+      return;
+    }
     // While he types, the letter keys on the card are letters: their caps step back.
     root.classList.toggle("stg-fh-typing", typing);
     const esc1 = `<span><b>Esc</b> ${state.mjOpen ? "close panel" : "close"}</span>`;
@@ -1789,9 +1797,9 @@
     if (panelMode) return "";
     return findBar()?.value || "";
   }
-  async function putInBar(text) {
+  async function putInBar(text, quiet = false) {
     if (panelMode) return ask("bar", { text });
-    return writeBar(text);
+    return writeBar(text, quiet);
   }
   async function toBar() {
     const entry = selected();
@@ -1845,7 +1853,7 @@
     const made = recreated.get(key);
     if (!made || made.status !== "ready") return;
     clearTimeout(made.refill);
-    const done = await putInBar(made.command);
+    const done = await putInBar(made.command, quiet);
     made.pending = false;
     made.inBar = Boolean(done?.ok);
     made.barError = done?.ok ? "" : done?.error || "No Imagine bar on this page.";

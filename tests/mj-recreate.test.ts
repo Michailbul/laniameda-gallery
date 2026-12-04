@@ -115,3 +115,14 @@ describe("the agent knows the original frame's look and this edit's references",
     expect(resolveActions([{ type: "recreate", take: "r9t1" }], [run])).toEqual([]);
   });
 });
+
+describe("the gallery tool list rides through Convex", () => {
+  test("keys Convex refuses ($schema, $ref, _meta) are left out at every depth; the shapes stay", async () => {
+    const { storable } = await import("../lib/server/image-edit-gallery");
+    const schema = { $schema: "http://json-schema.org/draft-07/schema#", type: "object", _meta: 1,
+      properties: { world: { type: "string", $comment: "x" }, list: { type: "array", items: [{ $ref: "#/a", type: "number" }] } }, required: ["world"] };
+    expect(storable(schema)).toEqual({ type: "object", properties: { world: { type: "string" }, list: { type: "array", items: [{ type: "number" }] } }, required: ["world"] });
+    expect(storable(null)).toBeNull();
+    expect(storable("text")).toBe("text");
+  });
+});
