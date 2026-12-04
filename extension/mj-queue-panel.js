@@ -1146,9 +1146,39 @@
     }
   }
 
+  // One piece of a queued prompt into the Imagine bar, next to what is there.
+  async function addToBar(part, label) {
+    await readTab();
+    if (!state.tab.onMidjourney) {
+      flash("Open Midjourney Create in this tab first.");
+      return;
+    }
+    const res = await toTab({ action: "mjQueueAddPart", part });
+    if (!res.ok) {
+      flash(res.unreachable ? "Reload the Midjourney tab once so the extension can reach it." : res.error);
+      return;
+    }
+    state.barValue = String(res.value || "");
+    if (state.activeId) state.readback = state.barValue;
+    flash(!res.changed ? `${label} is already in the bar.` : res.added ? `${label} added to the bar.` : `${label} taken out of the bar.`);
+  }
+
+  const inBar = (kind, ref) => {
+    const bar = H().parseBarCommand(state.barValue || "");
+    const id = space(ref.url || ref.code).toLowerCase();
+    const list = kind === "image" ? bar.imagePrompts : bar.styleRefs;
+    return Boolean(id) && list.some((entry) => space(entry.url || entry.code).toLowerCase() === id);
+  };
+
+  // A click puts the picture in the bar in its own role (style refs as --sref,
+  // every other picture as an image prompt); Shift-click uses the other role.
   function thumb(ref, kind) {
-    const box = el("span", "mjq-thumb");
-    box.title = [kind, ref.label, ref.url || ref.code].filter(Boolean).join("\n");
+    const usable = Boolean(space(ref.url) || (kind === "SREF" && space(ref.code)));
+    const box = el(usable ? "button" : "span", "mjq-thumb");
+    const own = kind === "SREF" ? "sref" : "image";
+    const other = own === "sref" ? "image" : "sref";
+    const roleName = (role) => (role === "sref" ? "style ref" : "image prompt");
+    box.title = [kind, ref.label, ref.url || ref.code, usable ? `Click: ${roleName(own)} into the bar (again to take it out)` : "", usable && ref.url ? `Shift-click: as ${roleName(other)}` : ""].filter(Boolean).join("\n");
     const src = ref.thumbUrl || ref.url;
     if (src) {
       const img = el("img");
@@ -1161,6 +1191,16 @@
       box.appendChild(el("span", "mjq-mono", ref.code || "?"));
     }
     box.appendChild(el("span", "mjq-kind", kind));
+    if (usable) {
+      box.type = "button";
+      box.classList.add("mjq-thumb--pick");
+      if (inBar(own, ref) || inBar(other, ref)) box.classList.add("mjq-thumb--in");
+      box.addEventListener("click", (event) => {
+        const role = event.shiftKey && ref.url ? other : own;
+        const part = { kind: role, ref: ref.url ? { url: ref.url, weight: role === own ? ref.weight : undefined } : { code: ref.code, weight: ref.weight } };
+        void addToBar(part, role === "sref" ? "Style ref" : "Image prompt");
+      });
+    }
     return box;
   }
 
@@ -1172,8 +1212,32 @@
     if (item.characterRef) row.appendChild(thumb(item.characterRef, "CREF"));
     for (const ref of item.editRefs || []) row.appendChild(thumb(ref, "FRAME"));
     if (item.describe?.sourceUrl) row.appendChild(thumb({ url: item.describe.sourceUrl, label: "Described from" }, "SOURCE"));
-    for (const code of item.profileCodes || []) row.appendChild(el("span", "mjq-pcode", `-p ${code}`));
+    const barCodes = H().parseBarCommand(state.barValue || "").profileCodes.map((code) => code.toLowerCase());
+    for (const code of item.profileCodes || []) {
+      const chip = el("button", `mjq-pcode mjq-pcode--pick${barCodes.includes(String(code).toLowerCase()) ? " mjq-pcode--in" : ""}`, `-p ${code}`);
+      chip.type = "button";
+      chip.title = "Click: this profile into the bar (again to take it out)";
+      chip.addEventListener("click", () => void addToBar({ kind: "profile", code }, `Profile ${code}`));
+      row.appendChild(chip);
+    }
     return row.childNodes.length ? row : null;
+  }
+
+  // The words and the settings as their own pieces.
+  function partsRow(item) {
+    const row = el("div", "mjq-parts");
+    row.appendChild(el("span", "mjq-parts-label", "Into the bar"));
+    if (space(item.prompt)) {
+      row.appendChild(button("Prompt", "mjq-btn--small mjq-btn--ghostline", () => void addToBar({ kind: "prompt", text: item.prompt }, "Prompt"),
+        "Only the words go in the bar. Pictures, codes and settings already there stay."));
+    }
+    if (space(item.params)) {
+      row.appendChild(button("Settings", "mjq-btn--small mjq-btn--ghostline", () => void addToBar({ kind: "params", text: item.params }, "Settings"),
+        `${space(item.params)}\nThese flags go in the bar; a flag already there takes the new value.`));
+    }
+    const refs = [...(item.imagePrompts || []), ...(item.styleRefs || [])].length + (item.profileCodes || []).length;
+    if (refs) row.appendChild(el("span", "mjq-parts-hint", "or click a picture or a code"));
+    return row.childNodes.length > 1 ? row : null;
   }
 
   function editForm(item) {
@@ -1330,6 +1394,10 @@
         cmd.title = expanded.has(item.id) ? "Click to fold" : "Click to show the whole prompt";
       });
       card.appendChild(cmd);
+    }
+    if (item.status !== "skipped") {
+      const parts = partsRow(item);
+      if (parts) card.appendChild(parts);
     }
     if (item.status === "sent") {
       const meta = [item.sentAt ? `Sent ${new Date(item.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Sent"];

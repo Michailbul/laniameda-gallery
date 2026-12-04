@@ -538,7 +538,80 @@
     return { ok: true, batch: res.batch, batchKey, items: res.items || [], count: variants.length, world };
   }
 
+  // ── One piece of a queued prompt into the Imagine bar ──
+  // He builds a command from parts: a click on a picture, a code, the prompt
+  // or the settings of any queued prompt puts that one piece in the bar, next
+  // to whatever is already there. A second click on a picture or a code takes
+  // it out again. The prompt words replace the words in the bar.
+
+  const flagSegments = (params) =>
+    space(params).split(/\s+(?=--[a-z])/i).map(space).filter((part) => /^--[a-z]/i.test(part));
+  const flagName = (segment) => (/^--([a-z]+)/i.exec(segment) || [])[1]?.toLowerCase() || "";
+  const FLAG_ALIASES = { ...PARAM_FLAGS, stylize: ["stylize", "s"], v: ["v", "version", "niji"], quality: ["quality", "q"], seed: ["seed"] };
+  const flagKey = (name) => Object.keys(FLAG_ALIASES).find((key) => FLAG_ALIASES[key].includes(name)) || name;
+
+  function mergeParams(current, added) {
+    const incoming = flagSegments(added);
+    const keys = new Set(incoming.map((segment) => flagKey(flagName(segment))));
+    const kept = flagSegments(current).filter((segment) => !keys.has(flagKey(flagName(segment))));
+    const loose = space(current).split(/\s+(?=--[a-z])/i).map(space).filter((part) => part && !/^--[a-z]/i.test(part));
+    return space([...loose, ...kept, ...incoming].join(" "));
+  }
+
+  const refId = (ref) => space(ref && (ref.url || ref.code)).toLowerCase();
+
+  function toggleRef(list, ref) {
+    const id = refId(ref);
+    if (!id) return { list, added: false, changed: false };
+    if (list.some((entry) => refId(entry) === id)) return { list: list.filter((entry) => refId(entry) !== id), added: false, changed: true };
+    const next = ref.url ? { url: space(ref.url) } : { code: space(ref.code) };
+    if (typeof ref.weight === "number" && Number.isFinite(ref.weight)) next.weight = ref.weight;
+    return { list: [...list, next], added: true, changed: true };
+  }
+
+  // part: { kind: "prompt", text } | { kind: "image" | "sref", ref } |
+  // { kind: "profile", code } | { kind: "params", text }.
+  // → { command, added, changed, what }.
+  function addPartToBar(barText, part, composeCommand) {
+    const compose = composeCommand || (globalScope.SaveToGalleryMjQueueCompose && globalScope.SaveToGalleryMjQueueCompose.composeMjCommand);
+    const bar = parseBarCommand(barText);
+    const kind = part && part.kind;
+    let added = true;
+    let changed = true;
+    let what = "";
+    if (kind === "prompt") {
+      const text = space(part.text);
+      if (!text) return { command: space(barText), added: false, changed: false, what: "prompt" };
+      changed = space(bar.prompt) !== text;
+      bar.prompt = text;
+      what = "prompt";
+    } else if (kind === "image" || kind === "sref") {
+      const key = kind === "image" ? "imagePrompts" : "styleRefs";
+      const out = toggleRef(bar[key], part.ref || {});
+      bar[key] = out.list;
+      ({ added, changed } = out);
+      what = kind === "image" ? "image prompt" : "style ref";
+    } else if (kind === "profile") {
+      const code = space(part.code);
+      if (!code) return { command: space(barText), added: false, changed: false, what: "profile" };
+      const has = bar.profileCodes.some((entry) => entry.toLowerCase() === code.toLowerCase());
+      bar.profileCodes = has ? bar.profileCodes.filter((entry) => entry.toLowerCase() !== code.toLowerCase()) : [...bar.profileCodes, code];
+      added = !has;
+      what = `profile ${code}`;
+    } else if (kind === "params") {
+      const next = mergeParams(bar.params, part.text);
+      changed = next !== space(bar.params);
+      bar.params = next;
+      what = "settings";
+    } else {
+      return { command: space(barText), added: false, changed: false, what: "" };
+    }
+    const command = compose ? compose(bar).command : space(barText);
+    return { command, added, changed, what };
+  }
+
   globalScope.SaveToGalleryMjQueue = {
+    addPartToBar, mergeParams,
     PACING, pacing, rateFromHistory,
     recount,
     nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines,
@@ -778,6 +851,22 @@
       }
     }, 300);
     return { ok: true, readback: area.value };
+  }
+
+  // One piece (a picture, a code, the words, the settings) into the bar,
+  // next to what is there. Never sends.
+  function addPart(part) {
+    const area = findTextarea();
+    if (!area) return { ok: false, error: "No Imagine bar on this page. Open Create." };
+    const out = addPartToBar(area.value, part, compose().composeMjCommand);
+    if (!out.what) return { ok: false, error: "Nothing to add." };
+    if (out.changed) {
+      globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
+      writeTextareaValue(area, out.command);
+    }
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    return { ok: true, value: area.value, added: out.added, changed: out.changed, what: out.what };
   }
 
   // The account's pace, read from Midjourney's own history at most every 20 s
@@ -1303,6 +1392,10 @@
     }
     if (message.action === "mjQueueInject") {
       sendResponse(message.item ? inject(message.item) : { ok: false, error: "No prompt." });
+      return false;
+    }
+    if (message.action === "mjQueueAddPart") {
+      sendResponse(addPart(message.part));
       return false;
     }
     if (message.action === "mjQueueSend") {

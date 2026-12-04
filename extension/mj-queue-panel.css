@@ -513,6 +513,19 @@ body.mjq-mode .badge { color: var(--text-3); }
   font: 500 10.5px/1.3 var(--mono);
 }
 
+button.mjq-thumb { padding: 0; border: 0; cursor: pointer; font: inherit; }
+.mjq-thumb--pick { outline: 1px solid transparent; outline-offset: 1px; transition: outline-color 120ms ease, transform 120ms ease; }
+.mjq-thumb--pick:hover { outline-color: var(--border-focus); }
+.mjq-thumb--pick:active { transform: scale(0.97); }
+.mjq-thumb--in { outline: 2px solid #f26157; }
+button.mjq-pcode { background: transparent; cursor: pointer; }
+.mjq-pcode--pick:hover { color: var(--ink); border-style: solid; }
+.mjq-pcode--in { color: #f26157; border: 1px solid #f26157; }
+.mjq-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mjq-parts-label { color: var(--text-2); font: 600 9.5px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.mjq-parts-hint { color: var(--text-2); font-size: 11px; }
+@media (prefers-reduced-motion: reduce) { .mjq-thumb--pick { transition: none; } }
+
 .mjq-note { color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
 .mjq-warn { color: #f5d08a; font-size: 12px; }
 .mjq-meta { margin-top: -2px; }
