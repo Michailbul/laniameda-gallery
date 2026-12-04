@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.51.2 (5 Dec 2026)
+
+- Fixed: Enter in Midjourney sent the prompt, but the MJ Queue neither marked
+  it sent nor put the next one in the bar. The page still remembered an older
+  prompt (from another thread, or one put in the bar some other way) and
+  dropped the one he sent as "another prompt". Now his Enter, or a click on
+  Midjourney's send button, finds the prompt in the bar among the queued ones:
+  the panel's open thread first, then every live thread. Among the variants
+  of one shot (1, 1.1, 1.2) the pictures decide which one it is. It is marked
+  sent and the next one of its thread goes in the bar.
+- Fixed: prompts were marked sent that never went to Midjourney (bursts of
+  3 to 10 a second apart on 4 Dec). A prompt now counts as sent only when
+  Midjourney empties the bar; a bar still holding it, edited or not, does not.
+- Fixed: one Midjourney job was recorded on several queued prompts (1, 1.1
+  and 1.2 all carried the job of 1). A job now goes to one prompt only.
+
 ## 0.51.1 (4 Dec 2026)
 
 - Fixed: on Midjourney's newer Create page the Rerun bar sat in the toolbar
