@@ -6,7 +6,8 @@ import { getServerConvexClient } from "@/lib/server/convex";
 import { clientErrorMessage } from "@/lib/server/route-error";
 import {
   mjQueueAddSchema, mjQueueArchiveSchema, mjQueueItemRef, mjQueueListSchema, mjQueueUpdateSchema,
-  mjThreadEditSchema, mjThreadMessageSchema, mjThreadReadSchema, mjThreadRerunSchema,
+  mjThreadClearProfilesSchema, mjThreadDuplicateSchema, mjThreadEditSchema, mjThreadMessageSchema, mjThreadReadSchema,
+  mjThreadRerunSchema,
 } from "@/lib/mj-queue-contract";
 import { MJ_THREAD_ID, threadIdOf } from "@/lib/mj-queue";
 import { mjQueueUrl } from "@/lib/gallery-routes";
@@ -18,10 +19,13 @@ import { mjQueueUrl } from "@/lib/gallery-routes";
 // thread: a thread's runs and chat; reply: an agent's answer in the chat;
 // rerun: chosen prompts copied into the next run with a new recipe; edit: a
 // recipe on the prompts still to send (23 Nov 2026).
-const actions = ["list", "queue", "update", "archive", "thread", "reply", "rerun", "edit"] as const;
+// duplicate: a copy of a thread as a new thread; clearProfiles: every --profile
+// code off the prompts still to send (4 Dec 2026).
+const actions = ["list", "queue", "update", "archive", "thread", "reply", "rerun", "edit", "duplicate", "clearProfiles"] as const;
 const scopes: Record<(typeof actions)[number], AgentTokenScope> = {
   list: "gallery:read", queue: "gallery:write", update: "gallery:write", archive: "gallery:write",
   thread: "gallery:read", reply: "gallery:write", rerun: "gallery:write", edit: "gallery:write",
+  duplicate: "gallery:write", clearProfiles: "gallery:write",
 };
 
 // `url` is the thread's page on the gallery website (the world's Queue tab, or
@@ -122,6 +126,20 @@ export async function POST(request: Request) {
         ...result, threadId: threadIdOf(result.batchKey), url: threadUrl(result.batchKey, result.items[0]?.worldKey),
         count: result.items.length, items: result.items.map(withRef),
       });
+    }
+    if (action === "duplicate") {
+      const input = mjThreadDuplicateSchema.parse(body);
+      const createdBy = `agent:${agent.label || agent.tokenPrefix} · duplicate`.slice(0, 80);
+      const result = await client.mutation(api.mjThreads.duplicateThread, { ownerUserId, ...input, createdBy });
+      return NextResponse.json({
+        ...result, fromThreadId: threadIdOf(result.fromBatchKey), url: threadUrl(result.batchKey, result.worldKey),
+        items: result.items.map(withRef),
+      });
+    }
+    if (action === "clearProfiles") {
+      const input = mjThreadClearProfilesSchema.parse(body);
+      const result = await client.mutation(api.mjThreads.clearProfiles, { ownerUserId, batch: input.batch, itemIds: input.items });
+      return NextResponse.json({ ...result, threadId: threadIdOf(result.batchKey) });
     }
     if (action === "edit") {
       const input = mjThreadEditSchema.parse(body);

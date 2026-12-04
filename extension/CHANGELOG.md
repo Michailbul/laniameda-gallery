@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.49.0 (4 Dec 2026)
+
+- MJ Queue: Duplicate on a thread copies every prompt into a new thread,
+  "<name> · copy", in the same world, all queued and ready to send. The
+  thread you copied stays as it was. The copy opens right away.
+- MJ Queue: Clear profiles on a thread takes every profile and moodboard off
+  the prompts not sent yet, after one confirm. Sent ones keep theirs. Undo puts
+  them back. Each prompt not sent yet has its own No profiles button too.
+- The Run again card has Clear all next to the moodboard and profile chips.
+
 ## 0.48.1 (2 Dec 2026)
 
 - The gallery moved to gallery.laniameda.com after laniameda.space lapsed.

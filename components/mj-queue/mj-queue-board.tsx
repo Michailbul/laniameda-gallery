@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, Check, Copy, Loader2, RotateCcw } from "lucide-react";
+import { ArrowLeft, Check, Copy, CopyPlus, Eraser, Loader2, RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { queueProjects, threadIdOf } from "@/lib/mj-queue";
 import { mjQueuePath } from "@/lib/gallery-routes";
@@ -267,15 +267,19 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
             {shown.length === 0 && <p className="mjq-empty">No thread here yet.</p>}
           </nav>}
           {showThread && active && <ThreadView key={active.batchKey} ownerUserId={ownerUserId} thread={active}
-            worldName={nameOf(active.worldKey)} showWorld={!worldKey} onBack={wide ? undefined : () => open(null)} />}
+            worldName={nameOf(active.worldKey)} showWorld={!worldKey} onBack={wide ? undefined : () => open(null)}
+            onOpenThread={(threadId) => setSelected(threadId)} />}
         </div>
       )}
     </div>
   );
 }
 
-function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack }: {
+type ProfileSnapshot = FunctionReturnType<typeof api.mjThreads.clearProfiles>["before"];
+
+function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack, onOpenThread }: {
   ownerUserId: string; thread: Thread; worldName: string; showWorld: boolean; onBack?: () => void;
+  onOpenThread: (threadId: string) => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
   const data = useQuery(api.mjQueue.listQueue, isAuthenticated ? { ownerUserId, batch: thread.batch } : "skip");
@@ -293,6 +297,54 @@ function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack }: {
   const left = runItems.filter(isOpen);
   const shown = runItems.filter((item) => filter === "all" || (filter === "open" ? isOpen(item) : !isOpen(item)));
   const multiRun = (state?.latestRun ?? 1) > 1;
+  const profiled = items.filter((item) => isOpen(item) && item.profileCodes.length).length;
+  const duplicateThread = useMutation(api.mjThreads.duplicateThread);
+  const clearProfiles = useMutation(api.mjThreads.clearProfiles);
+  const restoreProfiles = useMutation(api.mjThreads.restoreProfiles);
+  const [busy, setBusy] = useState<"" | "duplicate" | "clear" | "undo">("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [undo, setUndo] = useState<{ text: string; before: ProfileSnapshot } | null>(null);
+  const failed = (caught: unknown, fallback: string) => {
+    const data = (caught as { data?: unknown })?.data;
+    return typeof data === "string" ? data : fallback;
+  };
+  const duplicate = async () => {
+    setBusy("duplicate");
+    try {
+      const result = await duplicateThread({ ownerUserId, batch: thread.batch, createdBy: "gallery · duplicate" });
+      onOpenThread(result.threadId);
+    } catch (caught) {
+      setNotice(failed(caught, "Not copied. Try again."));
+    } finally {
+      setBusy("");
+    }
+  };
+  const clear = async (itemIds?: string[]) => {
+    setBusy("clear");
+    setConfirmClear(false);
+    try {
+      const result = await clearProfiles({ ownerUserId, batch: thread.batch, itemIds });
+      if (!result.changed) setNotice("No prompt left to send has a profile.");
+      else setUndo({ text: `Profiles off ${result.changed} prompt${result.changed === 1 ? "" : "s"}.${result.leftAlone ? " Sent ones keep theirs." : ""}`, before: result.before });
+    } catch (caught) {
+      setNotice(failed(caught, "Profiles not cleared. Try again."));
+    } finally {
+      setBusy("");
+    }
+  };
+  const putBack = async () => {
+    if (!undo) return;
+    setBusy("undo");
+    try {
+      const result = await restoreProfiles({ ownerUserId, items: undo.before });
+      setUndo(null);
+      setNotice(`Profiles back on ${result.restored} prompt${result.restored === 1 ? "" : "s"}.`);
+    } catch (caught) {
+      setNotice(failed(caught, "Not put back. Try again."));
+    } finally {
+      setBusy("");
+    }
+  };
 
   return <section className="mjq-thread-view" aria-label={thread.batch}>
     <div className="mjq-thread-head">
@@ -304,7 +356,26 @@ function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack }: {
           {copied === "all" ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
           {copied === "all" ? "Copied" : `Copy all ${left.length}`}
         </button>
+        <button type="button" className="mjq-btn" disabled={Boolean(busy) || !items.length} onClick={() => void duplicate()}
+          title="Copy every prompt of this thread into a new thread, ready to send. This one stays as it is.">
+          {busy === "duplicate" ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <CopyPlus size={12} aria-hidden />}Duplicate
+        </button>
+        <button type="button" className="mjq-btn" disabled={Boolean(busy) || !profiled} onClick={() => setConfirmClear((value) => !value)}
+          title={profiled ? `Take every profile and moodboard off the ${profiled} prompts not sent yet` : "No prompt left to send has a profile"}>
+          {busy === "clear" ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Eraser size={12} aria-hidden />}Clear profiles
+        </button>
       </div>
+      {confirmClear && <div className="mjq-confirm" role="alert">
+        <span>Take every profile and moodboard off the {profiled} prompt{profiled === 1 ? "" : "s"} not sent yet? Sent ones keep theirs. Undo puts them back.</span>
+        <button type="button" className="mjq-btn primary" disabled={Boolean(busy)} onClick={() => void clear()}>Clear profiles</button>
+        <button type="button" className="mjq-ghost" onClick={() => setConfirmClear(false)}>Cancel</button>
+      </div>}
+      {undo && <div className="mjq-confirm">
+        <span>{undo.text}</span>
+        <button type="button" className="mjq-btn" disabled={Boolean(busy)} onClick={() => void putBack()}>
+          {busy === "undo" ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <RotateCcw size={12} aria-hidden />}Undo
+        </button>
+      </div>}
       <p className="mjq-counts">
         {showWorld && <span>{worldName}</span>}
         {thread.left ? <span className="hot">{thread.left} to send</span> : <span>All done</span>}
@@ -331,7 +402,8 @@ function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack }: {
     ) : (
       <ol className="mjq-items">
         {shown.map((item) => <PromptRow key={item.id} ownerUserId={ownerUserId} item={item} index={items.indexOf(item) + 1} run={multiRun ? runOf(item) : undefined}
-          copied={copied === item.id} onCopy={() => void copy(item.id, item.command)} />)}
+          copied={copied === item.id} onCopy={() => void copy(item.id, item.command)}
+          onClearProfiles={busy ? undefined : () => void clear([item.id])} />)}
       </ol>
     )}
   </section>;
@@ -348,8 +420,9 @@ function refTiles(item: Item) {
   return tiles;
 }
 
-function PromptRow({ ownerUserId, item, index, run, copied, onCopy }: {
+function PromptRow({ ownerUserId, item, index, run, copied, onCopy, onClearProfiles }: {
   ownerUserId: string; item: Item; index: number; run?: number; copied: boolean; onCopy: () => void;
+  onClearProfiles?: () => void;
 }) {
   const update = useMutation(api.mjQueue.updateItem);
   const [expanded, setExpanded] = useState(false);
@@ -427,6 +500,10 @@ function PromptRow({ ownerUserId, item, index, run, copied, onCopy }: {
           </button>
         )}
         {item.sentAt && item.status === "sent" && <span className="mjq-when">Sent {ago(item.sentAt)}</span>}
+        {!done && item.profileCodes.length > 0 && <button type="button" className="mjq-btn" disabled={!onClearProfiles} onClick={onClearProfiles}
+          title={`Take ${item.profileCodes.join(" ")} off this prompt (Undo puts them back)`}>
+          <Eraser size={12} aria-hidden />No profiles
+        </button>}
         <span className="mjq-spacer" />
         <IdChip value={`mjq:${item.id}`} label={`mjq:${item.id.slice(-6)}`} title="Copy this prompt's id to give an agent" />
       </div>
@@ -495,7 +572,9 @@ const CSS = `
 .mjq-thread-view{min-width:0}
 .mjq-thread-head{position:sticky;top:var(--mjq-top);z-index:5;padding:10px 0 8px;margin-bottom:4px;
   background:linear-gradient(180deg,var(--lm-paper) 70%,color-mix(in srgb,var(--lm-paper) 0%,transparent))}
-.mjq-thread-title-row{display:flex;align-items:flex-start;gap:12px}
+.mjq-thread-title-row{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.mjq-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border:1px solid var(--lm-border);border-radius:12px;background:var(--lm-surface-1);font:600 12.5px/1.4 var(--lm-font-display);color:var(--lm-text-primary)}
+.mjq-confirm>span{flex:1 1 220px;min-width:0}
 .mjq-thread-title{flex:1 1 auto;min-width:0;margin:0;font:900 clamp(18px,2.4vw,26px)/1.02 var(--lm-font-display);letter-spacing:-.02em;text-transform:uppercase;overflow-wrap:anywhere;text-wrap:balance}
 .mjq-items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .mjq-item{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;padding:16px 0;border-top:1px solid var(--lm-border);transition:opacity 200ms}

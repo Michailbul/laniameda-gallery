@@ -6,8 +6,13 @@ import { clientErrorMessage } from "@/lib/server/route-error";
 import { etagJson } from "@/lib/server/etag-json";
 import {
   mjQueueAddSchema, mjQueueDeleteThreadSchema, mjQueueForkSchema, mjQueueListSchema, mjQueueParamsSchema,
-  mjQueueRequeueSchema, mjQueueUpdateSchema, mjThreadChatAskSchema, mjThreadEditSchema, mjThreadRerunSchema,
+  mjQueueRequeueSchema, mjQueueUpdateSchema, mjThreadChatAskSchema, mjThreadClearProfilesSchema, mjThreadDuplicateSchema,
+  mjThreadEditSchema, mjThreadRerunSchema, mjThreadRestoreProfilesSchema,
 } from "@/lib/mj-queue-contract";
+import type { FunctionArgs } from "convex/server";
+
+// Ids come back as the clear gave them; Convex checks them again.
+type ProfileSnapshot = FunctionArgs<typeof api.mjThreads.restoreProfiles>["items"][number];
 
 // The extension's MJ Queue tab (side panel): GET reads the batches and
 // their prompts with the composed commands; POST saves an edit, a skip, a
@@ -101,6 +106,28 @@ export async function POST(request: Request) {
       const result = await getServerConvexClient(ownerUserId).mutation(api.mjThreads.rerunThread, {
         ownerUserId, batch: input.batch, fromRun: input.fromRun, itemIds: input.items, recipe: input.recipe,
         prompts: input.prompts, note: input.note, createdBy: "extension · rerun",
+      });
+      return corsJson({ ok: true, ...result });
+    }
+    // A copy of the whole thread as a new thread; profiles off the prompts still to send, and its Undo.
+    if (action === "duplicateThread") {
+      const input = mjThreadDuplicateSchema.parse(body);
+      const result = await getServerConvexClient(ownerUserId).mutation(api.mjThreads.duplicateThread, {
+        ownerUserId, ...input, createdBy: "extension · duplicate",
+      });
+      return corsJson({ ok: true, ...result });
+    }
+    if (action === "clearProfiles") {
+      const input = mjThreadClearProfilesSchema.parse(body);
+      const result = await getServerConvexClient(ownerUserId).mutation(api.mjThreads.clearProfiles, {
+        ownerUserId, batch: input.batch, itemIds: input.items,
+      });
+      return corsJson({ ok: true, ...result });
+    }
+    if (action === "restoreProfiles") {
+      const { items } = mjThreadRestoreProfilesSchema.parse(body);
+      const result = await getServerConvexClient(ownerUserId).mutation(api.mjThreads.restoreProfiles, {
+        ownerUserId, items: items as ProfileSnapshot[],
       });
       return corsJson({ ok: true, ...result });
     }

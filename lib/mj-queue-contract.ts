@@ -158,6 +158,33 @@ export const mjThreadEditSchema = z.object({
   items: itemRefs.optional().describe("Only these prompts (mjq:<id> or bare ids); default every prompt still to send. Sent ones keep theirs: rerun them instead."),
 });
 
+// ── Duplicate a thread, clear its profiles (4 Dec 2026) ──
+
+export const mjThreadDuplicateSchema = z.object({
+  batch: threadRef,
+  name: z.string().trim().min(1).max(MJ_QUEUE_LIMITS.batch).optional()
+    .describe("The new thread's label. Default: \"<the thread's label> · copy\" (\" · 2\", \" · 3\" … when taken)."),
+  onlyLatestRun: z.boolean().optional().describe("true copies only the prompts of the latest run; default every prompt of the thread."),
+  clearProfiles: z.boolean().optional().describe("true leaves every --profile code (profiles and moodboards) off the copies."),
+});
+
+export const mjThreadClearProfilesSchema = z.object({
+  batch: threadRef,
+  items: itemRefs.optional().describe("Only these prompts (mjq:<id> or bare ids); default every prompt still to send. Sent and skipped ones keep theirs."),
+});
+
+export const mjThreadRestoreProfilesSchema = z.object({
+  items: z.array(z.object({
+    itemId: z.string().trim().min(1),
+    profileCodes: codeList,
+    styleId: z.string().optional(),
+    styleLabel: z.string().optional(),
+    presetId: z.string().optional(),
+    presetLabel: z.string().optional(),
+    runId: z.string().optional(),
+  })).min(1).max(MJ_QUEUE_LIMITS.itemsPerBatch),
+});
+
 export const mjThreadChatAskSchema = z.object({
   batch: threadRef,
   text: z.string().trim().min(1).max(MJ_THREAD_LIMITS.message),

@@ -136,6 +136,28 @@ file_restyle_results read each item's own settings).
   (`leftAlone`): rerun them instead.
 - Nothing is sent: a rerun only queues. Michael sends every job.
 
+**Duplicate and clear profiles (4 Dec 2026).**
+- `duplicate_mj_thread {batch, name?, onlyLatestRun?, clearProfiles?}`: a NEW
+  thread, "<label> · copy" by default (a taken label gets " · 2", " · 3" …;
+  `name` sets another), in the same world, with a copy of every prompt (or only
+  the latest run's) and all its fields: words, image prompts, style refs,
+  profile codes, params, title, note, order. Every copy is queued in run 1,
+  with no sent command, job id or ingestKey. The original is untouched.
+  `clearProfiles: true` leaves the --profile codes off the copies. Returns the
+  new `threadId`, `url`, `count` and items. Use it to try a thread again from
+  scratch without mixing runs; use rerun_mj_thread to keep it in one thread.
+- `clear_mj_profiles {batch, items?}`: every --profile code (profiles and
+  moodboards) off the prompts still to send; sent and skipped ones keep theirs
+  (`leftAlone`). Returns `changed` and `before` (each changed prompt's old codes
+  and style). Same as `edit_mj_thread` with `recipe: {profileCodes: []}`, and
+  `update_mj_queue_item {itemId, profileCodes: []}` clears one prompt. A prompt
+  whose profiles are cleared leaves its world style or preset cell, like any
+  look change.
+- In the extension: Duplicate and Clear profiles on the thread's tools row
+  (Clear asks once and offers Undo), No profiles on each prompt not sent yet,
+  Clear all next to the chips of the Run again card. The website's thread page
+  has the same Duplicate, Clear profiles (with Undo) and No profiles.
+
 **Chat.** Michael writes to the agent in the thread ("make the next ten
 darker", "add a reverse shot of the patio", "swap the profile to CAS Main 1",
 "rerun all at stylize 750"). His message is stored first (`status: waiting`);
