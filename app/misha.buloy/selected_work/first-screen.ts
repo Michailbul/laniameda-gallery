@@ -41,7 +41,7 @@ export async function loadFirstScreen(
         thumbs: hintedThumbs(mode, browseAssets),
       };
     }
-    const home = await fetchQuery(api.showcase.getShowcaseHome, {});
+    const home = await fetchQuery(api.showcase.getPublicHome, {});
     if (mode === "worlds") {
       return {
         data: { worlds: home.worlds },
