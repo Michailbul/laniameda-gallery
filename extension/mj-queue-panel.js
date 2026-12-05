@@ -26,7 +26,7 @@
   const H = () => globalScope.SaveToGalleryMjQueue;
   const C = () => globalScope.SaveToGalleryMjQueueCompose;
   const KEYS = {
-    view: "stgMjqView", batch: "stgMjqBatch", scope: "stgMjqScope",
+    view: "stgMjqView", batch: "stgMjqBatch", scope: "stgMjqScope2", // was stgMjqScope (default open); new key so everyone starts on All
     collapsed: "stgMjqCollapsed", lastSend: "stgMjqLastSend", variantCount: "stgMjqVariantCount",
     autoNext: "stgMjqAutoNext", // read by mj-queue.js on the page too
     pins: "stgMjqPins", // sync
@@ -55,7 +55,7 @@
     items: [],
     view: "threads",
     batchKey: "",
-    scope: "open",
+    scope: "all",
     filter: "open",
     activeId: null,
     signature: "",
@@ -1119,11 +1119,11 @@
     const head = el("div", "mjq-row mjq-head");
     head.append(
       el("span", "mjq-label", "Threads"),
-      button(state.scope === "open" ? "Open" : "All", "mjq-btn--ghost", () => {
+      button(state.scope === "open" ? "Open only" : "All threads", "mjq-btn--ghost", () => {
         state.scope = state.scope === "open" ? "all" : "open";
         remember({ [KEYS.scope]: state.scope });
         render();
-      }, state.scope === "open" ? "Showing threads with prompts to send. Click to show finished ones." : "Showing every thread. Click for open ones only."),
+      }, state.scope === "open" ? "Showing only threads with prompts to send; finished ones are hidden. Click to show every thread." : "Showing every thread, finished ones below. Click to hide finished ones."),
       button("Archive", "mjq-btn--ghost", toggleArchive, "Deleted threads, kept with their history. Restore one from there."),
     );
     box.appendChild(head);
@@ -2527,7 +2527,7 @@
     state.variantCount = H().clampCount(stored?.[KEYS.variantCount] || 4);
     state.view = stored?.[KEYS.view] === "thread" ? "thread" : "threads";
     state.batchKey = String(stored?.[KEYS.batch] || "");
-    state.scope = stored?.[KEYS.scope] === "all" ? "all" : "open";
+    state.scope = stored?.[KEYS.scope] === "open" ? "open" : "all";
     state.collapsed = stored?.[KEYS.collapsed] && typeof stored[KEYS.collapsed] === "object" ? stored[KEYS.collapsed] : {};
     state.lastSendAt = Number(stored?.[KEYS.lastSend]) || 0;
     if (state.visible) render();

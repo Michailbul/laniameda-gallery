@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.51.5 (5 Dec 2026)
+
+- MJ Queue shows every thread by default, finished ones below the open ones.
+  Before, it showed only threads with prompts left to send, so a thread
+  vanished from the list the moment its last prompt was sent and looked
+  deleted. The toggle now reads "All threads" / "Open only"; everyone starts
+  on All once (new setting key).
+
 ## 0.51.4 (5 Dec 2026)
 
 - Fixed: a Rerun random dice on every tile of Midjourney's Organize grid.
