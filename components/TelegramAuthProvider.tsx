@@ -16,6 +16,11 @@ interface TelegramAuthContextValue {
   isLoading: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  /** Telegram sign-in handoff: open the bot and wait for its Approve tap. */
+  startTelegramLogin: () => void;
+  /** The bot link of the sign-in this tab is waiting on, or null. */
+  pendingLoginLink: string | null;
+  loginError: string | null;
 }
 
 const TelegramAuthContext = createContext<TelegramAuthContextValue>({
@@ -23,7 +28,15 @@ const TelegramAuthContext = createContext<TelegramAuthContextValue>({
   isLoading: true,
   refresh: async () => {},
   logout: async () => {},
+  startTelegramLogin: () => {},
+  pendingLoginLink: null,
+  loginError: null,
 });
+
+const LOGIN_POLL_MS = 2000;
+const LOGIN_WAIT_MS = 10 * 60 * 1000;
+
+type LoginPollResponse = { status: "signed_in" | "pending" | "none" | "error" };
 
 export function useTelegramAuth() {
   return useContext(TelegramAuthContext);
@@ -88,6 +101,69 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchMe, isLoading, user]);
 
+  // Telegram opens the bot's links in the computer's default browser, which is
+  // often not the browser this tab is in. So this tab holds a one-time code
+  // (httpOnly cookie set by /api/auth/telegram/start), the bot asks for an
+  // Approve tap, and this tab polls until the approval turns into its session.
+  const [pendingLogin, setPendingLogin] = useState<{ link: string; since: number } | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const startTelegramLogin = useCallback(() => {
+    // Open the tab inside the click so popup blockers allow it; point it at the
+    // bot once the link is ready.
+    const tab = window.open("about:blank", "_blank");
+    setLoginError(null);
+    void (async () => {
+      try {
+        const { link } = await requestJson<{ link: string }>("/api/auth/telegram/start", {
+          method: "POST",
+        });
+        if (tab) tab.location.href = link;
+        setPendingLogin({ link, since: Date.now() });
+      } catch (error) {
+        tab?.close();
+        setLoginError(error instanceof Error ? error.message : "Could not start sign-in.");
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!pendingLogin || user) return;
+    let stopped = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      if (Date.now() - pendingLogin.since > LOGIN_WAIT_MS) {
+        setPendingLogin(null);
+        setLoginError("Sign-in timed out. Click Log in again.");
+        return;
+      }
+      inFlight = true;
+      try {
+        const response = await fetch("/api/auth/telegram/poll", { method: "POST", cache: "no-store" });
+        const data = (await response.json().catch(() => null)) as LoginPollResponse | null;
+        if (stopped) return;
+        if (data?.status === "signed_in") {
+          await fetchMe();
+          setPendingLogin(null);
+        } else if (data?.status === "none") {
+          setPendingLogin(null);
+        }
+      } catch {
+        // Offline for a moment: the next tick tries again.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), LOGIN_POLL_MS);
+    window.addEventListener("focus", poll);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", poll);
+    };
+  }, [fetchMe, pendingLogin, user]);
+
   const refresh = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -103,7 +179,17 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <TelegramAuthContext.Provider value={{ user, isLoading, refresh, logout }}>
+    <TelegramAuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        refresh,
+        logout,
+        startTelegramLogin,
+        pendingLoginLink: user ? null : pendingLogin?.link ?? null,
+        loginError,
+      }}
+    >
       {children}
     </TelegramAuthContext.Provider>
   );

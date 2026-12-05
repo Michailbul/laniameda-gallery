@@ -4,14 +4,18 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { requestJson } from "@/lib/app-api";
 import type { AuthMeResponse } from "@/lib/auth-types";
+import { useTelegramAuth } from "@/components/TelegramAuthProvider";
 
 const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim().replace(/^@+/, "");
 const POLL_MS = 2500;
 
-// Signing in happens in Telegram, which drops the session cookie from another
-// tab. Watch for it and re-render the server page, which then shows consent.
+// Signing in happens in Telegram: the bot's Approve tap signs this browser in
+// (the handoff in TelegramAuthProvider), or its link sets the cookie from
+// another tab. Watch for it and re-render the server page, which then shows
+// consent.
 export function OAuthSignIn() {
   const router = useRouter();
+  const { startTelegramLogin, pendingLoginLink, loginError } = useTelegramAuth();
 
   useEffect(() => {
     let stopped = false;
@@ -44,14 +48,9 @@ export function OAuthSignIn() {
         this tab. It moves on by itself.
       </p>
       {BOT_USERNAME ? (
-        <a
-          href={`https://t.me/${BOT_USERNAME}?start=login`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-brutal w-full py-3"
-        >
-          Log in with Telegram
-        </a>
+        <button type="button" onClick={startTelegramLogin} className="btn-brutal w-full py-3">
+          {pendingLoginLink ? "Open Telegram again" : "Log in with Telegram"}
+        </button>
       ) : (
         <p className="font-mono text-[11px] text-[var(--status-error)]">
           NEXT_PUBLIC_TELEGRAM_BOT_USERNAME is not set.
@@ -59,8 +58,13 @@ export function OAuthSignIn() {
       )}
       <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-ghost)]">
         <span className="block h-[6px] w-[6px] animate-pulse rounded-full bg-[var(--coral)]" />
-        Waiting for sign-in
+        {pendingLoginLink ? "Tap Approve in Telegram" : "Waiting for sign-in"}
       </p>
+      {loginError && (
+        <p className="font-mono text-[11px] text-[var(--status-error)]" role="alert">
+          {loginError}
+        </p>
+      )}
     </div>
   );
 }

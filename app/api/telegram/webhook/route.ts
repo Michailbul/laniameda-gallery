@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac, createHash } from "crypto";
+import {
+  APPROVE_CALLBACK_PREFIX,
+  LOGIN_START_PREFIX,
+  approveLoginNonce,
+  isLoginNonce,
+} from "@/lib/server/telegram-login-handoff";
 
 const TELEGRAM_API = "https://api.telegram.org/bot";
 
@@ -89,15 +95,71 @@ async function sendLoginButton(
     },
   };
 
-  const res = await fetch(`${TELEGRAM_API}${botToken}/sendMessage`, {
+  await callTelegram(botToken, "sendMessage", body);
+}
+
+async function callTelegram(botToken: string, method: string, body: unknown) {
+  const res = await fetch(`${TELEGRAM_API}${botToken}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-
   if (!res.ok) {
     const err = await res.text().catch(() => "unknown");
-    console.error("[telegram-webhook] sendMessage failed:", err);
+    console.error(`[telegram-webhook] ${method} failed:`, err);
+  }
+}
+
+// The browser tab that clicked "Log in with Telegram" is waiting on this code.
+// Approval is an explicit tap, so a link forwarded by someone else cannot sign
+// their browser in as you without you pressing the button.
+async function sendApproveButton(nonce: string, chatId: number, botToken: string) {
+  await callTelegram(botToken, "sendMessage", {
+    chat_id: chatId,
+    text:
+      "Sign in to laniameda.gallery in the browser tab that is waiting?\n" +
+      "Tap Approve only if you just clicked Log in. The tab signs in by itself.",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "Approve sign-in", callback_data: `${APPROVE_CALLBACK_PREFIX}${nonce}` }],
+      ],
+    },
+  });
+}
+
+type CallbackQuery = {
+  id?: string;
+  data?: string;
+  from?: { id?: number; first_name?: string; last_name?: string; username?: string };
+  message?: { chat?: { id?: number }; message_id?: number };
+};
+
+async function handleApproveCallback(query: CallbackQuery, botToken: string) {
+  const nonce = query.data?.startsWith(APPROVE_CALLBACK_PREFIX)
+    ? query.data.slice(APPROVE_CALLBACK_PREFIX.length)
+    : null;
+  if (!query.id || !query.from?.id || !isLoginNonce(nonce)) return;
+
+  let text = "Signed in. Go back to your browser.";
+  try {
+    await approveLoginNonce(nonce, {
+      telegramId: String(query.from.id),
+      firstName: query.from.first_name || "User",
+      ...(query.from.last_name ? { lastName: query.from.last_name } : {}),
+      ...(query.from.username ? { username: query.from.username } : {}),
+    });
+  } catch (error) {
+    console.error("[telegram-webhook] approve failed:", error);
+    text = "Could not approve this sign-in. Click Log in again in the browser.";
+  }
+
+  await callTelegram(botToken, "answerCallbackQuery", { callback_query_id: query.id, text });
+  if (query.message?.chat?.id && query.message.message_id) {
+    await callTelegram(botToken, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text,
+    });
   }
 }
 
@@ -143,7 +205,22 @@ export async function POST(request: NextRequest) {
       }
     | undefined;
 
+  const callbackQuery = update.callback_query as CallbackQuery | undefined;
+  if (callbackQuery) {
+    await handleApproveCallback(callbackQuery, botToken);
+    return NextResponse.json({ ok: true });
+  }
+
   if (message?.chat?.id && message?.from?.id && typeof message.text === "string") {
+    const startParam = /^\/start\s+(\S+)$/.exec(message.text.trim())?.[1] ?? "";
+    const nonce = startParam.startsWith(LOGIN_START_PREFIX)
+      ? startParam.slice(LOGIN_START_PREFIX.length)
+      : null;
+    if (isLoginNonce(nonce)) {
+      await sendApproveButton(nonce, message.chat.id, botToken);
+      return NextResponse.json({ ok: true });
+    }
+
     const text = message.text.trim().toLowerCase();
     if (
       text === "/start" ||

@@ -132,6 +132,7 @@ import type * as tags from "../tags.js";
 import type * as taskValidators from "../taskValidators.js";
 import type * as tasks from "../tasks.js";
 import type * as telegram from "../telegram.js";
+import type * as telegramLogin from "../telegramLogin.js";
 import type * as thumbnailBackfill from "../thumbnailBackfill.js";
 import type * as thumbnails from "../thumbnails.js";
 import type * as userTags from "../userTags.js";
@@ -277,6 +278,7 @@ declare const fullApi: ApiFromModules<{
   taskValidators: typeof taskValidators;
   tasks: typeof tasks;
   telegram: typeof telegram;
+  telegramLogin: typeof telegramLogin;
   thumbnailBackfill: typeof thumbnailBackfill;
   thumbnails: typeof thumbnails;
   userTags: typeof userTags;

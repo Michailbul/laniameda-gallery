@@ -727,6 +727,20 @@ export default defineSchema({
     .index("by_telegramId", ["telegramId"])
     .index("by_workosUserId", ["workosUserId"])
     .index("by_ownerUserId", ["ownerUserId"]),
+  // Sign-in handoff: the browser tab that clicks "Log in with Telegram" holds a
+  // one-time code; the bot's Approve button records who approved it here, and
+  // that tab redeems it for its own session cookie (convex/telegramLogin.ts).
+  telegramLoginRequests: defineTable({
+    nonceHash: v.string(),
+    telegramId: v.string(),
+    firstName: v.string(),
+    lastName: v.optional(v.string()),
+    username: v.optional(v.string()),
+    approvedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_nonceHash", ["nonceHash"])
+    .index("by_expiresAt", ["expiresAt"]),
   agentTokens: defineTable({
     ownerUserId: v.string(),
     tokenHash: v.string(),
