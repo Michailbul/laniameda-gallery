@@ -39,7 +39,9 @@ export function TelegramLoginButton({
   const [widgetError, setWidgetError] = useState<string | null>(null);
   const [devLoginLoading, setDevLoginLoading] = useState(false);
   const [devLoginError, setDevLoginError] = useState<string | null>(null);
-  const { refresh } = useTelegramAuth();
+  const { refresh, startTelegramLogin, pendingLoginLink, loginError } = useTelegramAuth();
+  const waiting = Boolean(pendingLoginLink);
+  const shownError = widgetError ?? loginError;
   const sizeConfig =
     size === "small"
       ? {
@@ -111,10 +113,9 @@ export function TelegramLoginButton({
 
   /* ── Login link button (replaces old widget) ── */
   const loginLinkButton = TELEGRAM_LOGIN_LINK ? (
-    <a
-      href={TELEGRAM_LOGIN_LINK}
-      target="_blank"
-      rel="noopener noreferrer"
+    <button
+      type="button"
+      onClick={startTelegramLogin}
       className="inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition-colors"
       style={{
         borderColor: "rgba(var(--brand-telegram-rgb), 0.5)",
@@ -123,8 +124,8 @@ export function TelegramLoginButton({
       }}
     >
       <MessageCircle className="h-4 w-4" />
-      Log in with Telegram
-    </a>
+      {waiting ? "Open Telegram again" : "Log in with Telegram"}
+    </button>
   ) : null;
 
   /* ── Compact sidebar variant — neobrutalist ── */
@@ -204,17 +205,25 @@ export function TelegramLoginButton({
               </>
             ) : TELEGRAM_LOGIN_LINK ? (
               <>
-                <a
-                  href={TELEGRAM_LOGIN_LINK}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={startTelegramLogin}
                   className="btn-brutal inline-flex w-full items-center justify-center gap-1.5 text-[11px]"
                   style={{ borderRadius: "3px" }}
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
-                  Log in with Telegram
-                </a>
-                {widgetError && (
+                  {waiting ? "Open Telegram again" : "Log in with Telegram"}
+                </button>
+                {waiting && !shownError && (
+                  <p
+                    className="mt-1.5 font-mono text-[9px]"
+                    style={{ color: "var(--text-ghost)", lineHeight: 1.35 }}
+                    role="status"
+                  >
+                    Tap Approve in Telegram. This tab signs in by itself.
+                  </p>
+                )}
+                {shownError && (
                   <p
                     className="mt-1.5 font-mono text-[9px]"
                     style={{
@@ -223,7 +232,7 @@ export function TelegramLoginButton({
                     }}
                     role="alert"
                   >
-                    {widgetError}
+                    {shownError}
                   </p>
                 )}
               </>
@@ -405,18 +414,24 @@ export function TelegramLoginButton({
               </span>
             </div>
             {loginLinkButton}
-            {!widgetError && (
-              <p className="mt-2 text-[11px]" style={{ color: "var(--text-ghost)", lineHeight: 1.35 }}>
-                Opens Telegram. Tap Accept to sign in instantly.
+            {!shownError && (
+              <p
+                className="mt-2 text-[11px]"
+                style={{ color: "var(--text-ghost)", lineHeight: 1.35 }}
+                role="status"
+              >
+                {waiting
+                  ? "Tap Approve in Telegram. This tab signs in by itself."
+                  : "Opens Telegram. Tap Approve and this tab signs in."}
               </p>
             )}
-            {widgetError && (
+            {shownError && (
               <p
                 className="mt-2 text-[11px]"
                 style={{ color: "var(--status-error)", lineHeight: 1.35 }}
                 role="alert"
               >
-                {widgetError}
+                {shownError}
               </p>
             )}
           </div>

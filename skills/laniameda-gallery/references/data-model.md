@@ -566,6 +566,11 @@ only plain collections may be children. One level deep.
 - `semantic_index_failures`
   - Backend-managed retry/failure rows for semantic indexing failures.
 
+- `telegramLoginRequests`
+  - Server-only sign-in handoff rows (`convex/telegramLogin.ts`): a hashed
+    one-time code approved from the Telegram bot, redeemed once by the browser
+    tab that asked, deleted on use or after 10 minutes. Not agent-facing.
+
 - `agentTokens`
   - Per-user bearer tokens for MCP/agent access.
   - Stores `ownerUserId`, `tokenHash`, `tokenPrefix`, `label`, `scopes`, expiry/revocation/use timestamps.

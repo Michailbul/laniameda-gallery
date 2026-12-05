@@ -17,8 +17,18 @@ Last updated: 2026-10-08
 
 ## Runtime flow
 
-1. The gallery's login link opens the Telegram bot. Its signed **Open Gallery**
-   link returns to `/api/auth/telegram?returnTo=/` with the Telegram payload.
+1. **Log in with Telegram** calls `POST /api/auth/telegram/start`, which keeps a
+   one-time code in the httpOnly `tg_login_nonce` cookie (10 min, path
+   `/api/auth/telegram`) and opens `t.me/<bot>?start=login_<code>`. The bot
+   answers with an **Approve sign-in** button; its tap (`callback_query`)
+   stores the approval in Convex `telegramLoginRequests` (hashed code, 10 min,
+   one use), and the waiting tab's `POST /api/auth/telegram/poll` redeems it
+   and gets its own `tg_session`. Telegram opens links in the computer's
+   default browser, so before this (5 Dec 2026) a sign-in landed there and the
+   tab that asked, in Comet or another Chrome profile, kept asking for login.
+   The webhook must list `callback_query` in `allowed_updates`.
+   A plain `/start` or `/login` still gets the signed **Open Gallery** link,
+   which returns to `/api/auth/telegram?returnTo=/` with the Telegram payload.
 2. The server verifies the Telegram payload hash with `TELEGRAM_LOGIN_BOT_TOKEN`.
 3. On success, the server writes the signed session cookie and redirects back to the requested page.
 4. The client calls `GET /api/auth/me`.
