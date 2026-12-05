@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.51.3 (5 Dec 2026)
+
+- Rerun random on Midjourney's newer feed joins Midjourney's own hover row
+  (Rerun · Use · Trash · More) as one more button, so it takes no room: a
+  dense prompt keeps all its lines, and Midjourney's row is never covered.
+  One click reruns at the saved level. The level, lock and sref open in a
+  small panel floating above the button while the pointer is on it, and it
+  stays open while its note shows. When the row is full, the button shows
+  the dice alone. The older feed (no such row) keeps the bar under the chips.
+
 ## 0.51.2 (5 Dec 2026)
 
 - Fixed: Enter in Midjourney sent the prompt, but the MJ Queue neither marked

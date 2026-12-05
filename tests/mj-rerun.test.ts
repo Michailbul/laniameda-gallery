@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import "../extension/mj-randomize.js";
 import "../extension/mj-rerun.js";
 
@@ -127,5 +129,26 @@ describe("linesThatFit", () => {
   test("unknown line height or empty prompt: 0", () => {
     expect(fit(184, 20, 0)).toBe(0);
     expect(fit(0, 20, 23)).toBe(0);
+  });
+});
+
+// 5 Dec 2026: with a dense prompt the bar under the chips hid the words and
+// Midjourney's own Rerun · Use · Trash row. Where that row exists, the rerun
+// joins it as one button and its settings float above it.
+describe("rerun joins Midjourney's own hover row", () => {
+  const source = readFileSync(join(import.meta.dir, "..", "extension", "mj-rerun.js"), "utf8");
+  test("place() tries Midjourney's row before the in-flow bar", () => {
+    expect(source).toMatch(/const actions = actionRowOf\(row\);\s*if \(actions\) return float\(host, row, actions\);/);
+  });
+  test("the row is found by its Rerun button among three or more", () => {
+    expect(source).toMatch(/space\(button\.textContent\)\.toLowerCase\(\) !== "rerun"/);
+    expect(source).toMatch(/length >= 3\) return parent/);
+  });
+  test("the panel floats fixed on the body, so no clipping box cuts it", () => {
+    expect(source).toMatch(/document\.body\.appendChild\(host\)/);
+    expect(source).toMatch(/position:fixed/);
+  });
+  test("a full row gets the dice alone", () => {
+    expect(source).toMatch(/actions\.scrollWidth > actions\.clientWidth \+ 1\) host\.__trigger\.dataset\.compact = "1"/);
   });
 });

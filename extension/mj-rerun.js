@@ -17,6 +17,13 @@
 // 3. only when even one line leaves no room does the bar shrink to a dice
 //    button in the row's bottom-right corner (mode "dock"), which opens into
 //    the full bar while the pointer is on it.
+//
+// Midjourney's newer feed has its own hover row under the prompt (Rerun · Use
+// · Trash · More), pinned to the bottom of the job's text column. There the
+// bar takes no room at all (Michael, 5 Dec 2026: with a dense prompt the bar
+// hid the words and that row): a "Random" button joins Midjourney's row, one
+// click reruns at the saved level, and the level, lock and sref open in a
+// small floating panel above it while the pointer is on the button or panel.
 (function registerMjRerun(globalScope) {
   "use strict";
 
@@ -358,6 +365,20 @@
     .note b{color:#FFF4EA;font-weight:700}
     .note.warn{color:#E8A838}
     .note:empty{display:none}
+    :host([data-mode="float"]) .bar{margin:0;box-shadow:0 10px 28px rgba(10,8,5,.75)}
+    :host([data-mode="float"]) .go span{display:none}
+    :host([data-mode="float"]) .go{padding:0 9px;gap:0}
+  `;
+
+  // The button that joins Midjourney's own hover row. Sized like its Rerun.
+  const TRIGGER_CSS = `
+    :host{all:initial;display:inline-flex;flex:none;align-items:center}
+    button{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border:0;border-radius:6px;background:transparent;color:#F26157;font:500 12px/1 Inter,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;cursor:pointer}
+    button:hover,button:focus-visible{background:rgba(242,97,87,.14);outline:none}
+    button:disabled{opacity:.55;cursor:wait}
+    svg{width:14px;height:14px;flex:none}
+    :host([data-compact]) button{padding:0 5px}
+    :host([data-compact]) span{display:none}
   `;
 
   const DICE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/></svg>';
@@ -418,6 +439,7 @@
       note.innerHTML = html;
       note.classList.toggle("warn", warn);
       noteTimer = setTimeout(() => { note.textContent = ""; }, warn ? 6000 : 9000);
+      host.__onSay?.(warn ? 6000 : 9000);
     };
     // Clicks in the bar stay in the bar (Midjourney opens the job on a row click).
     for (const type of ["click", "mousedown", "pointerdown"]) {
@@ -473,8 +495,12 @@
       paintAll();
     });
     go.title = "Put this job's prompt in the Imagine bar with random profiles of the world (and a moodboard, and the sref you picked). Nothing is sent: press Enter to run it.";
-    go.addEventListener("click", async (event) => {
-      if (!event.isTrusted || go.disabled) return;
+    go.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      void host.__run();
+    });
+    host.__run = async () => {
+      if (go.disabled) return;
       if (!settings.world) return say("Pick a world in the moodboard dock first: its profiles and moodboards are what get mixed in.", true);
       const area = findTextarea();
       if (!area) return say("No Imagine bar on this page. Open Create.", true);
@@ -506,7 +532,7 @@
         go.disabled = false;
         go.querySelector("span").textContent = "Rerun random";
       }
-    });
+    };
     hosts.add(host);
     host.__paint();
     return host;
@@ -600,6 +626,10 @@
   function place(host, row) {
     unclamp(row.clampEl);
     row.clampEl = null;
+    // Midjourney's own hover row is there: join it, take no room.
+    const actions = actionRowOf(row);
+    if (actions) return float(host, row, actions);
+    dropTrigger(host);
     host.dataset.mode = "";
     host.style.cssText = "";
     // No words or chips beside the pictures (a layout we do not know yet):
@@ -640,6 +670,104 @@
     row.clampEl = box;
   }
 
+  // Midjourney's hover row of this job (Rerun · Use · Trash · More): the
+  // parent of its Rerun button, holding at least three buttons.
+  function actionRowOf(row) {
+    for (const button of row.root.querySelectorAll("button, [role='button']")) {
+      if (isOurs(button) || space(button.textContent).toLowerCase() !== "rerun") continue;
+      const parent = button.parentElement;
+      if (parent && parent.querySelectorAll(":scope > button, :scope > [role='button']").length >= 3) return parent;
+    }
+    return null;
+  }
+
+  const TRIGGER_CLASS = "stg-rerun-trigger";
+  function dropTrigger(host) {
+    host.__trigger?.remove();
+    host.__trigger = null;
+  }
+
+  // The full bar floats (fixed, on the page's body, so no clipping box of
+  // Midjourney's cuts it) above the Random button while the pointer is on
+  // either, or while a note it just gave is showing.
+  function float(host, row, actions) {
+    host.dataset.mode = "float";
+    if (host.parentElement !== document.body) document.body.appendChild(host);
+    if (!host.__trigger || !host.__trigger.isConnected || host.__trigger.parentElement !== actions) {
+      dropTrigger(host);
+      host.__trigger = makeTrigger(host);
+      actions.appendChild(host.__trigger);
+    }
+    // Midjourney's row scrolls sideways when full: then the dice alone.
+    delete host.__trigger.dataset.compact;
+    if (actions.scrollWidth > actions.clientWidth + 1) host.__trigger.dataset.compact = "1";
+    if (!host.__floating) hidePanel(host);
+  }
+
+  function hidePanel(host) {
+    host.__floating = false;
+    host.style.cssText = "position:fixed;left:0;top:0;z-index:2147483000;visibility:hidden;pointer-events:none";
+  }
+
+  function showPanel(host) {
+    const trigger = host.__trigger;
+    if (!trigger || !trigger.isConnected) return;
+    host.__floating = true;
+    const at = trigger.getBoundingClientRect();
+    const width = Math.min(560, globalScope.innerWidth - 16);
+    host.style.cssText = `position:fixed;z-index:2147483000;max-width:${width}px;visibility:hidden`;
+    const box = host.getBoundingClientRect();
+    const left = Math.max(8, Math.min(at.left, globalScope.innerWidth - box.width - 8));
+    // Above the button; under it when there is no room above.
+    const top = at.top - box.height - 6 >= 8 ? at.top - box.height - 6 : at.bottom + 6;
+    host.style.left = `${Math.round(left)}px`;
+    host.style.top = `${Math.round(top)}px`;
+    host.style.visibility = "visible";
+  }
+
+  function makeTrigger(host) {
+    const wrap = document.createElement("span");
+    wrap.className = TRIGGER_CLASS;
+    const shadow = wrap.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<style>${TRIGGER_CSS}</style><button type="button" aria-label="Rerun with a random profile">${DICE}<span>Random</span></button>`;
+    const button = shadow.querySelector("button");
+    button.title = "Rerun random: this job's prompt in the Imagine bar with a random mix of the world's profiles and moodboards. Nothing is sent: press Enter. Hover for the level, lock and sref.";
+    let hideTimer = null;
+    let pinnedUntil = 0;
+    const open = () => { clearTimeout(hideTimer); showPanel(host); };
+    const closeSoon = (ms = 260) => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        if (host.matches(":hover") || host.matches(":focus-within") || Date.now() < pinnedUntil) return closeSoon(400);
+        hidePanel(host);
+      }, ms);
+    };
+    host.__onSay = (ms) => { pinnedUntil = Date.now() + ms; open(); closeSoon(ms + 50); };
+    if (!host.__floatBound) {
+      host.__floatBound = true;
+      host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+      host.addEventListener("mouseleave", () => host.__closeSoon?.());
+    }
+    host.__closeSoon = closeSoon;
+    wrap.addEventListener("mouseenter", open);
+    wrap.addEventListener("mouseleave", () => closeSoon());
+    button.addEventListener("focus", open);
+    button.addEventListener("blur", () => closeSoon());
+    // Midjourney opens the job on a click in its row: this click stays ours.
+    for (const type of ["click", "mousedown", "pointerdown"]) wrap.addEventListener(type, (event) => event.stopPropagation());
+    button.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      open();
+      void host.__run?.();
+    });
+    return wrap;
+  }
+
+  // The panel follows nothing on scroll: it closes, the button stays.
+  const closePanels = () => {
+    for (const host of hosts) if (host.__floating && !host.matches(":hover")) hidePanel(host);
+  };
+
   // Last resort: a dice button in the row's bottom-right corner; the full bar
   // opens leftward from it while the pointer or focus is on it.
   function dock(host, row) {
@@ -673,7 +801,7 @@
       if (!isJobPicture(drawn) || inComposer(img)) continue;
       seen.add(jobId);
       const known = rows.get(jobId);
-      if (known && known.root.isConnected && (!known.chips || known.chips.isConnected) && known.host.isConnected) {
+      if (known && known.root.isConnected && (!known.chips || known.chips.isConnected) && known.host.isConnected && (known.host.dataset.mode !== "float" || known.host.__trigger?.isConnected)) {
         if (layout) place(known.host, known);
         continue;
       }
@@ -692,6 +820,7 @@
       if (!row.root.isConnected) {
         unclamp(row.clampEl);
         sizes?.unobserve(row.img);
+        dropTrigger(row.host);
         row.host.remove();
         hosts.delete(row.host);
         rows.delete(jobId);
@@ -708,7 +837,7 @@
     }, 500);
   };
   const observer = new MutationObserver((records) => {
-    if (records.every((record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && node.classList?.contains("stg-rerun-host")))) return;
+    if (records.every((record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && (node.classList?.contains("stg-rerun-host") || node.classList?.contains(TRIGGER_CLASS))))) return;
     scanSoon();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
@@ -721,7 +850,7 @@
   cleanups.push(() => sizes?.disconnect());
   globalScope.addEventListener("resize", onResize);
   cleanups.push(() => globalScope.removeEventListener("resize", onResize));
-  const onScroll = () => scanSoon();
+  const onScroll = () => { closePanels(); scanSoon(); };
   globalScope.addEventListener("scroll", onScroll, { passive: true, capture: true });
   cleanups.push(() => globalScope.removeEventListener("scroll", onScroll, { capture: true }));
 
@@ -751,7 +880,8 @@
     }
     clearTimeout(scanTimer);
     for (const el of [...clamped.keys()]) unclamp(el);
-    for (const host of hosts) host.remove();
+    for (const host of hosts) { dropTrigger(host); host.remove(); }
+    for (const node of document.querySelectorAll(`.${TRIGGER_CLASS}`)) node.remove();
     hosts.clear();
     rows.clear();
   }
