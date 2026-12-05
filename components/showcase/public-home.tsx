@@ -35,7 +35,7 @@ export function PublicHome({
   /** Fetched on the server with the HTML; shown until the live query answers. */
   firstScreen?: FirstScreenData;
 }) {
-  const data = useQuery(api.showcase.getShowcaseHome, {});
+  const data = useQuery(api.showcase.getPublicHome, {});
   // The server's copy is at most five minutes old, and the live subscription
   // replaces it within a second or so of the page booting.
   const worldsData = data?.worlds ?? firstScreen?.worlds;

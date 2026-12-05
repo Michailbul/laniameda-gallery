@@ -5,7 +5,7 @@ import {
   sectionKeyForTagName,
   type CollectionSectionKey,
 } from "../lib/collection-sections";
-import { collectAssetsForFolder } from "./assets";
+import { collectAssetsForFolder, collectAssetsForFolderTree } from "./assets";
 import {
   galleryAssetResultValidator,
   hydrateGalleryAssetResults,
@@ -465,6 +465,140 @@ const summarizeWorld = async (
     },
   };
 };
+
+// How many of a world's newest memberships a public world card scans for its
+// cover and preview stack. The card needs a handful of public frames, not the
+// whole world: Dear Annete alone has dozens of shelves and thousands of links.
+const WORLD_CARD_SCAN = 240;
+
+// A world card for the public views: cover, preview stack, name and logline,
+// in a bounded number of reads. Section counts need the whole membership, so
+// the light card leaves them out (the world's own page shows the sections).
+const summarizeWorldCard = async (
+  ctx: Parameters<typeof hydrateGalleryAssetResults>[0],
+  world: Doc<"folders">,
+) => {
+  const ownerUserIds = resolveUserIdCandidates(world.ownerUserId ?? "");
+  const members = (
+    await collectAssetsForFolderTree(ctx, ownerUserIds, world._id, WORLD_CARD_SCAN)
+  ).filter((asset) => asset.isPublic === true);
+  const ordered = await orderedWithCoverFirst(ctx, world, members);
+  const previewAssets = await buildPreviewAssets(ctx, ordered);
+  return {
+    folderId: world._id,
+    slug: world.slug,
+    name: world.name,
+    logline: world.description,
+    count: members.length,
+    featured: world.showcaseFeatured === true,
+    cover: previewAssets[0],
+    previewAssets,
+    sections: [],
+  };
+};
+
+/**
+ * What the public Featured and Worlds views read: the featured reel and the
+ * world cards, nothing else. getShowcaseHome walks every member of every
+ * showcased world and set and went past Convex's 4,096-read limit once
+ * thousands of frames were published (5 Dec 2026), which blanked the public
+ * Featured page. Here every part is bounded: the reel is capped, each world
+ * card scans WORLD_CARD_SCAN memberships, and a reel piece finds its world
+ * through its own few collection links.
+ */
+export const getPublicHome = query({
+  args: {},
+  returns: v.object({
+    featuredReel: v.array(
+      v.object({
+        asset: galleryAssetResultValidator,
+        world: v.optional(worldRefValidator),
+      }),
+    ),
+    worlds: v.array(worldSummaryValidator),
+  }),
+  handler: async (ctx) => {
+    const tasteFolderId =
+      (
+        await ctx.db
+          .query("folders")
+          .withIndex("by_tasteCollection", (q) => q.eq("tasteCollection", true))
+          .collect()
+      ).find((f) => f.kind === undefined && isShowcaseOwner(f.ownerUserId))?._id ?? null;
+
+    const showcasedRoots = (
+      await ctx.db
+        .query("folders")
+        .withIndex("by_showcased", (q) => q.eq("showcased", true))
+        .collect()
+    ).filter(
+      (f) =>
+        isShowcaseOwner(f.ownerUserId) &&
+        f.parentFolderId === undefined &&
+        f._id !== tasteFolderId,
+    );
+    const worldFolders: Doc<"folders">[] = [];
+    for (const folder of showcasedRoots) {
+      if (await isWorldFolder(ctx, folder)) worldFolders.push(folder);
+    }
+    worldFolders.sort(orderShowcased);
+    const worlds = await Promise.all(
+      worldFolders.map((world) => summarizeWorldCard(ctx, world)),
+    );
+    const worldById = new Map(worlds.map((world) => [world.folderId as string, world]));
+
+    const reelAssets = (
+      await ctx.db
+        .query("assets")
+        .withIndex("by_isPublic_isFeatured_createdAt", (q) =>
+          q.eq("isPublic", true).eq("isFeatured", true).gte("createdAt", 0),
+        )
+        .order("desc")
+        .take(FEATURED_REEL_LIMIT)
+    )
+      .filter((a) => isShowcaseOwner(a.ownerUserId))
+      .sort((a, b) => {
+        // Same order as getShowcaseHome: owner priority (higher first), then
+        // videos, then newest.
+        const ao = a.orderPriority ?? Number.NEGATIVE_INFINITY;
+        const bo = b.orderPriority ?? Number.NEGATIVE_INFINITY;
+        if (ao !== bo) return bo - ao;
+        const av = a.kind === "video" ? 0 : 1;
+        const bv = b.kind === "video" ? 0 : 1;
+        if (av !== bv) return av - bv;
+        return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+      });
+
+    // A reel piece's world: the first of its collections whose root is a
+    // showcased world.
+    const rootOf = new Map<string, string>();
+    const worldOfAsset = async (assetId: Id<"assets">) => {
+      if (worldById.size === 0) return undefined;
+      const links = await ctx.db
+        .query("assetFolders")
+        .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+        .take(24);
+      for (const link of links) {
+        let root = rootOf.get(link.folderId);
+        if (root === undefined) {
+          const folder = await ctx.db.get(link.folderId);
+          root = folder ? (folder.parentFolderId ?? folder._id) : "";
+          rootOf.set(link.folderId, root);
+        }
+        const world = worldById.get(root);
+        if (world) return { folderId: world.folderId, slug: world.slug, name: world.name };
+      }
+      return undefined;
+    };
+
+    const hydrated = await hydrateGalleryAssetResults(ctx, reelAssets);
+    const featuredReel = [];
+    for (const asset of hydrated) {
+      featuredReel.push({ asset, world: await worldOfAsset(asset._id) });
+    }
+    return { featuredReel, worlds };
+  },
+});
 
 /**
  * The whole public home in one shot:
