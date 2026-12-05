@@ -93,7 +93,7 @@ export const reviewProjectSchema = z.object({
   ownerEmails: z.array(z.string().trim().min(3).max(200)).max(10).optional().describe(
     "Google accounts that act as Michael on the public address. Replaces the list.",
   ),
-  styles: z.array(reviewStyleEntrySchema).max(40).optional().describe(
+  styles: z.array(reviewStyleEntrySchema).max(120).optional().describe(
     "The style carousel in order. Replaces the list; a style left out is no longer offered (its frames keep their style).",
   ),
 });
