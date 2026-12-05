@@ -784,9 +784,24 @@
   const rows = new Map();
   const pending = new WeakSet();
   let relayout = true;
+  function clearRows() {
+    for (const [jobId, row] of rows) {
+      unclamp(row.clampEl);
+      sizes?.unobserve(row.img);
+      dropTrigger(row.host);
+      row.host.remove();
+      hosts.delete(row.host);
+      rows.delete(jobId);
+    }
+    for (const node of document.querySelectorAll(`.stg-rerun-host, .${TRIGGER_CLASS}`)) node.remove();
+  }
+
   function scan() {
     if (!alive()) return teardown();
-    if (!/\/(imagine|create|organize|archive)/.test(location.pathname)) return;
+    // Create only. Organize and the archive are grids of pictures with no
+    // prompt beside them, and a dice on every tile there is noise (Michael,
+    // 5 Dec 2026). Going there from Create takes the bars away.
+    if (!/\/(imagine|create)/.test(location.pathname)) return clearRows();
     const seen = new Set();
     const reach = globalScope.innerHeight * 2;
     const layout = relayout;
@@ -810,7 +825,8 @@
       const box = img.getBoundingClientRect();
       if (box.bottom < -reach || box.top > globalScope.innerHeight + reach) continue;
       const row = rowFor(img, jobId);
-      if (!row) continue;
+      // Pictures with no prompt or settings beside them (a grid view): no bar.
+      if (!row || !row.chips) continue;
       const host = known?.host || document.querySelector(`.stg-rerun-host[${HOST_ATTR}="${jobId}"]`) || makeHost(row);
       rows.set(jobId, { ...row, host });
       place(host, rows.get(jobId));
