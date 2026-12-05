@@ -100,6 +100,35 @@ describe("the public Featured page stays under Convex's read limit", () => {
     expect(home.featuredReel.every((entry) => entry.world?.slug === "dear-annete")).toBe(true);
   });
 
+  test("a world whose newest pieces are private still gets a cover", async () => {
+    const h = createMockConvexMutationCtx();
+    const root = await h.db.insert("folders", {
+      ownerUserId: OWNER, name: "CASSANDRA", normalizedName: "cassandra",
+      showcased: true, slug: "cassandra", createdAt: 0,
+    });
+    const shelf = await h.db.insert("folders", {
+      ownerUserId: OWNER, name: "Locations", normalizedName: "locations", parentFolderId: root, createdAt: 0,
+    });
+    const publicIds: string[] = [];
+    for (let i = 0; i < 1600; i++) {
+      const isPublic = i < 90; // the oldest pieces are the public ones
+      const assetId = await h.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", tagIds: [], folderId: shelf, createdAt: 1_000 + i, isPublic,
+        r2Key: `assets/c${i}.webp`, thumbR2Key: `thumbs/c${i}.webp`,
+      });
+      await h.db.insert("assetFolders", { ownerUserId: OWNER, assetId, folderId: shelf, createdAt: 1_000 + i });
+      if (isPublic) publicIds.push(assetId);
+    }
+    const reads = meterReads(h);
+
+    const home = await callAsOwner(getPublicHome)(h.ctx as never, {});
+
+    expect(reads()).toBeLessThan(CONVEX_READ_LIMIT);
+    const card = home.worlds.find((w) => w.slug === "cassandra")!;
+    expect(card.cover).toBeDefined();
+    expect(card.previewAssets.every((p) => publicIds.includes(p.assetId))).toBe(true);
+  });
+
   test("a featured piece outside any published world carries no world", async () => {
     const h = createMockConvexMutationCtx();
     await buildPublishedWorld(h, 20, 4, 0);

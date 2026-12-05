@@ -5,7 +5,7 @@ import {
   sectionKeyForTagName,
   type CollectionSectionKey,
 } from "../lib/collection-sections";
-import { collectAssetsForFolder, collectAssetsForFolderTree } from "./assets";
+import { collectAssetsForFolder, collectAssetsForFolderTree, folderTreeIds } from "./assets";
 import {
   galleryAssetResultValidator,
   hydrateGalleryAssetResults,
@@ -470,6 +470,31 @@ const summarizeWorld = async (
 // cover and preview stack. The card needs a handful of public frames, not the
 // whole world: Dear Annete alone has dozens of shelves and thousands of links.
 const WORLD_CARD_SCAN = 240;
+const WORLD_CARD_FALLBACK_SCAN = 3000;
+
+// A world whose newest members are all private (CASSANDRA keeps its public
+// pieces among its oldest) finds public ones through their main collection:
+// one streamed index range per collection, stopping at the first few.
+const publicByMainCollection = async (
+  ctx: Parameters<typeof folderTreeIds>[0],
+  world: Doc<"folders">,
+  want: number,
+) => {
+  const found: Doc<"assets">[] = [];
+  let scanned = 0;
+  for (const folderId of await folderTreeIds(ctx, world._id)) {
+    const rows = ctx.db
+      .query("assets")
+      .withIndex("by_folder_createdAt", (q) => q.eq("folderId", folderId))
+      .order("desc");
+    for await (const asset of rows) {
+      scanned += 1;
+      if (asset.isPublic === true) found.push(asset);
+      if (found.length >= want || scanned >= WORLD_CARD_FALLBACK_SCAN) return found;
+    }
+  }
+  return found;
+};
 
 // A world card for the public views: cover, preview stack, name and logline,
 // in a bounded number of reads. Section counts need the whole membership, so
@@ -479,9 +504,12 @@ const summarizeWorldCard = async (
   world: Doc<"folders">,
 ) => {
   const ownerUserIds = resolveUserIdCandidates(world.ownerUserId ?? "");
-  const members = (
+  const sampled = (
     await collectAssetsForFolderTree(ctx, ownerUserIds, world._id, WORLD_CARD_SCAN)
   ).filter((asset) => asset.isPublic === true);
+  const members = sampled.length > 0
+    ? sampled
+    : await publicByMainCollection(ctx, world, CARD_PREVIEW_LIMIT);
   const ordered = await orderedWithCoverFirst(ctx, world, members);
   const previewAssets = await buildPreviewAssets(ctx, ordered);
   return {

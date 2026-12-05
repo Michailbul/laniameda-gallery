@@ -501,7 +501,7 @@ const collectNewestFolderMembers = async (
 
 // A folder and, for a world, its sub-collections (one level, see
 // folders.assertValidParent).
-const folderTreeIds = async (ctx: QueryCtx, folderId: Id<"folders">) => {
+export const folderTreeIds = async (ctx: QueryCtx, folderId: Id<"folders">) => {
   const children = await ctx.db
     .query("folders")
     .withIndex("by_parent", (q) => q.eq("parentFolderId", folderId))
