@@ -93,7 +93,11 @@ const baseRatio = (items: ReviewItem[]) => {
   if (items.length === 0) return 1.7778;
   const ratios = items.map((item) => item.width / Math.max(1, item.height)).sort((a, b) => a - b);
   const median = ratios[Math.floor(ratios.length / 2)]!;
-  return Math.min(2.4, Math.max(1.2, median));
+  // A section that holds any portrait frame gets portrait-height rows. Sized
+  // for its 16:9 majority, a character folder showed its 3:4 frames as
+  // slivers ~140px wide (Michael, 5 Dec 2026: "we cannot see the images properly").
+  const hasPortrait = ratios[0]! < 0.95;
+  return Math.min(hasPortrait ? 1.2 : 2.4, Math.max(1.2, median));
 };
 
 // How wide a tile is on screen, for the browser to pick a thumb.
