@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import { SwipeApp } from "@/components/swipe/swipe-app";
 
-// Swipe decks became the world Inbox ("Decisions").
+// The swipe sorter: Michael sorts the gallery on his phone, one frame at a time.
 export default function SwipePage() {
-  redirect("/inbox");
+  return <SwipeApp />;
 }

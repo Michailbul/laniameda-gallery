@@ -134,6 +134,58 @@ export default defineSchema({
     deleteAt: v.optional(v.number()),
   }).index("by_asset", ["assetId"])
     .index("by_owner", ["ownerUserId"]),
+  // The swipe sorter (/swipe, convex/swipe.ts): Michael sorts on his phone,
+  // one frame or one look at a time. A seed is the agents' sort of one frame,
+  // imported from the portfolio sorter (scripts/swipe-import-seeds.ts): the
+  // site world and look group it sits in, and for a stray the proposed home.
+  // `open` until Michael decides it; `rand` draws random decks by index.
+  swipeSeeds: defineTable({
+    ownerUserId: v.string(), assetId: v.id("assets"),
+    world: v.string(), group: v.string(), stray: v.boolean(),
+    proposal: v.optional(v.string()), why: v.optional(v.string()),
+    open: v.boolean(), rand: v.number(), importedAt: v.number(),
+  }).index("by_asset", ["assetId"])
+    .index("by_owner_open_rand", ["ownerUserId", "open", "rand"])
+    .index("by_owner_open_stray_rand", ["ownerUserId", "open", "stray", "rand"])
+    .index("by_owner_open_world_rand", ["ownerUserId", "open", "world", "rand"])
+    .index("by_owner_world_group_open", ["ownerUserId", "world", "group", "open"])
+    .index("by_owner_proposal", ["ownerUserId", "proposal"]),
+  // Where a swiped frame can go: the site's worlds (with their looks and
+  // codes, for "nearest by look"), world seeds and the free shelves. A world
+  // that is also a gallery world carries its key; a seed or shelf its folder.
+  swipeDestinations: defineTable({
+    ownerUserId: v.string(), key: v.string(), name: v.string(),
+    kind: v.union(v.literal("world"), v.literal("seed"), v.literal("shelf")),
+    galleryWorldKey: v.optional(v.string()),
+    folderId: v.optional(v.id("folders")),
+    coverAssetId: v.optional(v.id("assets")),
+    count: v.number(),
+    groups: v.array(v.object({
+      key: v.string(), name: v.string(), recipe: v.optional(v.string()), count: v.number(),
+      codes: v.array(v.object({ code: v.string(), kind: v.string() })),
+    })),
+    sortOrder: v.number(),
+    importedAt: v.number(),
+  }).index("by_owner_key", ["ownerUserId", "key"]),
+  // Every swipe, with the gallery state before it (JSON) so undo puts back
+  // exactly what it changed. clientId makes a replayed offline queue
+  // harmless. The portfolio export reads this ledger (GET /api/agent/swipe).
+  swipeDecisions: defineTable({
+    ownerUserId: v.string(), clientId: v.string(),
+    assetId: v.optional(v.id("assets")),
+    verb: v.union(
+      v.literal("file"), v.literal("grow"), v.literal("drop"), v.literal("public"),
+      v.literal("best"), v.literal("later"), v.literal("character"), v.literal("promote"),
+    ),
+    target: v.optional(v.string()), targetName: v.optional(v.string()),
+    from: v.optional(v.string()),
+    before: v.optional(v.string()),
+    changes: v.array(v.string()),
+    session: v.optional(v.string()),
+    at: v.number(), undoneAt: v.optional(v.number()),
+  }).index("by_owner_client", ["ownerUserId", "clientId"])
+    .index("by_owner_at", ["ownerUserId", "at"])
+    .index("by_asset_at", ["assetId", "at"]),
   // One row per hard-deleted asset, written in the same transaction as the
   // delete (assets.recordAssetDeletion): what it was, where it was filed, who
   // deleted it and through which path. World assets also get an

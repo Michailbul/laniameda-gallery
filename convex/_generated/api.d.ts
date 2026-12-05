@@ -126,6 +126,7 @@ import type * as storyValidators from "../storyValidators.js";
 import type * as storybooks from "../storybooks.js";
 import type * as styleFrames from "../styleFrames.js";
 import type * as styleRecipes from "../styleRecipes.js";
+import type * as swipe from "../swipe.js";
 import type * as tagClassify from "../tagClassify.js";
 import type * as tagFilters from "../tagFilters.js";
 import type * as tags from "../tags.js";
@@ -272,6 +273,7 @@ declare const fullApi: ApiFromModules<{
   storybooks: typeof storybooks;
   styleFrames: typeof styleFrames;
   styleRecipes: typeof styleRecipes;
+  swipe: typeof swipe;
   tagClassify: typeof tagClassify;
   tagFilters: typeof tagFilters;
   tags: typeof tags;

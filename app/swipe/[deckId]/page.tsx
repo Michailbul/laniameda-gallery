@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Swipe decks became stacks in the world Inbox ("Decisions").
+// Old deck links land on the sorter's decks.
 export default function SwipeDeckPage() {
-  redirect("/inbox");
+  redirect("/swipe");
 }
