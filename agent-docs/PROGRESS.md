@@ -2,11 +2,27 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-11-13
+Last updated: 2026-12-05
 
 ---
 
 ## ✔ Shipped
+
+### 2026-12-05 — Swipe sorter on the phone (branch `feat/swipe-sorter`)
+- `/swipe`: a Tinder-style deck over the vault in a liquid-glass look. Right =
+  yes (the agents' pick, or keep it where it is), left = drop (archive), up =
+  public (curator only), down = later, the two top corners = the nearest
+  other worlds by look, bottom-left = grow a new world. Tap = big, hold =
+  character, best work, note, copy ID.
+- Decks: Shuffle, Strays (the agents' pick), Looks (3–6 frames of one look as
+  one card), New (last two weeks) and One world.
+- Every swipe goes through an offline queue in the phone's storage first
+  (`components/swipe/use-swipe-queue.ts`), sent in order with its own id;
+  undo of a swipe still on the phone just leaves the queue.
+- Backend `convex/swipe.ts` with `swipeSeeds`, `swipeDestinations`,
+  `swipeDecisions`; seeds imported by `scripts/swipe-import-seeds.ts`; the
+  ledger is readable at `GET /api/agent/swipe`.
+- Spec: `agent-docs/features/swipe-sorter/README.md`.
 
 ### 2026-11-13 — Search works without embedding credit (branch `fix/search-without-embeddings`)
 - Gemini's prepayment credit ran out (402 on every new query), so the grid's

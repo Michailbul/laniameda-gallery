@@ -592,6 +592,31 @@ only plain collections may be children. One level deep.
   - Points at canonical `tags` rows while storing user-specific label, description, color, sort order, pillar/category defaults, and archive state.
   - Managed externally through `/api/agent/customize`; content rows still attach canonical `tagIds`.
 
+### Swipe sorter (5 Dec 2026; `/swipe`, `convex/swipe.ts`)
+
+Michael sorts the vault on his phone, one frame (or one look of 3–6 frames)
+at a time. Every swipe writes to the gallery; nothing is published by an agent.
+
+- `swipeSeeds`: the agents' sort of one frame, imported from the portfolio
+  sorter by `scripts/swipe-import-seeds.ts` (site world, look group, `stray`,
+  proposed home, `why`). `open` closes on a decision; `rand` drives Shuffle.
+- `swipeDestinations`: where a frame can go: `world` (a site world, with
+  `galleryWorldKey` when it is also a gallery world), `seed` (a world seed under
+  LOOK STUDIES) or `shelf` (Cinematic, Locations, Look Studies), plus look
+  groups with their Midjourney codes for "nearest by look".
+- `swipeDecisions`: the ledger. One row per swipe with `verb` (file, grow, drop,
+  public, best, later, character, promote), `target`, `before` (the gallery
+  state as JSON), `changes` and `clientId` (a replayed offline queue is applied
+  once). Undo (`swipe:undo`) restores exactly what `changes` lists and sets
+  `undoneAt`.
+- `swipe:decide` and `swipe:undo` accept only the browser session (`via:
+  session`). Agents read the ledger with `GET /api/agent/swipe?since=<ms>&limit=
+  <n>&undone=1` (scope `gallery:read`); the portfolio export should read it
+  before regenerating the public worlds.
+- Public and Best work need the curator (`swipe:access`). A drop archives
+  (Archive tray) and unpublishes; undo brings both back. Site-only worlds (no
+  gallery world) are recorded in the ledger only.
+
 ### Inspiration review (6 Nov 2026; references/inspiration.md)
 
 - `inspirationSources`: one saved reference per owner and `ingestKey`. `kind`
