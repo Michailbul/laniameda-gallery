@@ -152,3 +152,14 @@ describe("rerun joins Midjourney's own hover row", () => {
     expect(source).toMatch(/actions\.scrollWidth > actions\.clientWidth \+ 1\) host\.__trigger\.dataset\.compact = "1"/);
   });
 });
+
+// 5 Dec 2026: a dice on every tile of Organize's grid.
+describe("rerun stays off picture grids", () => {
+  const source = readFileSync(join(import.meta.dir, "..", "extension", "mj-rerun.js"), "utf8");
+  test("Create only: Organize and the archive clear the bars", () => {
+    expect(source).toMatch(/if \(!\/\\\/\(imagine\|create\)\/\.test\(location\.pathname\)\) return clearRows\(\);/);
+  });
+  test("pictures with no prompt or settings beside them get no bar", () => {
+    expect(source).toMatch(/if \(!row \|\| !row\.chips\) continue;/);
+  });
+});

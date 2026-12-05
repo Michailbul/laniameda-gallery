@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.51.4 (5 Dec 2026)
+
+- Fixed: a Rerun random dice on every tile of Midjourney's Organize grid.
+  Rerun random now shows on Create only, and only beside a job's prompt or
+  settings; going from Create to Organize takes the buttons away.
+
 ## 0.51.3 (5 Dec 2026)
 
 - Rerun random on Midjourney's newer feed joins Midjourney's own hover row
