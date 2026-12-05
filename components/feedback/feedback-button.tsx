@@ -49,7 +49,9 @@ const readContext = (pathname: string, search: URLSearchParams): Context => {
 export function FeedbackButton() {
   const { user } = useCurrentUser();
   const { isAuthenticated } = useConvexAuth();
-  if (!user || !isAuthenticated) return null;
+  // The swipe deck is full-screen and has its own note on hold.
+  const onDeck = (usePathname() ?? "").startsWith("/swipe");
+  if (!user || !isAuthenticated || onDeck) return null;
   return <Feedback ownerUserId={user.ownerUserId} />;
 }
 

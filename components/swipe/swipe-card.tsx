@@ -1,68 +1,120 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { Check } from "lucide-react";
 import type { api } from "@/convex/_generated/api";
-import { CopyChip, RADIUS, display, mono } from "@/components/inbox/inbox-ui";
+import { CopyChip, display, mono } from "@/components/inbox/inbox-ui";
 import { shortAssetId } from "@/lib/inbox";
 
 export type SwipeCardData = FunctionReturnType<typeof api.swipe.deck>[number];
 export type SwipeFrame = SwipeCardData["frames"][number];
-export type Gesture = "right" | "left" | "up" | "down";
+/** Where a throw lands: four edges, two top corners (the nearest worlds) and Grow bottom left. */
+export type Sector = "right" | "left" | "up" | "down" | "upRight" | "upLeft" | "downLeft";
+export type ThrowTarget = { label: string; sub?: string; icon?: ReactNode; cover?: string; color: string };
 
 export const SWIPE_COLORS = {
-  yes: "#79b791",
-  drop: "#e5484d",
-  public: "var(--lm-coral)",
-  later: "var(--lm-text-tertiary)",
-  grow: "#ff8c42",
+  yes: "#8fe0ae",
+  drop: "#ff6b6f",
+  public: "#ff8f7a",
+  later: "rgba(255,255,255,.78)",
+  grow: "#ffb27a",
 } as const;
+
+/** Liquid glass: frosted, bright rim, a highlight along the top edge. */
+export const GLASS: CSSProperties = {
+  background: "linear-gradient(150deg, rgba(255,255,255,.24), rgba(255,255,255,.07) 55%, rgba(255,255,255,.11))",
+  backdropFilter: "blur(16px) saturate(190%)",
+  WebkitBackdropFilter: "blur(16px) saturate(190%)",
+  border: "1px solid rgba(255,255,255,.28)",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,.5), inset 0 -1px 1px rgba(255,255,255,.08), 0 6px 18px rgba(0,0,0,.32)",
+  color: "#fff",
+};
 
 const DRAG_THRESHOLD = 7;
 const HOLD_MS = 460;
-const FLY_MS = 210;
+export const FLY_MS = 220;
 
 type Drag = { dx: number; dy: number };
 type Start = { x: number; y: number; t: number; frame: number; moved: boolean; held: boolean; timer?: ReturnType<typeof setTimeout> };
 
-const gestureOf = (dx: number, dy: number, ms: number): Gesture | null => {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  const speed = Math.hypot(dx, dy) / Math.max(ms, 1);
-  if (ax >= ay) {
-    if (ax > 90 || (ax > 40 && speed > 0.65)) return dx > 0 ? "right" : "left";
-    return null;
-  }
-  // Up publishes, so it asks for a longer pull than the others.
-  if (dy < 0 && (ay > 120 || (ay > 60 && speed > 0.8))) return "up";
-  if (dy > 0 && (ay > 90 || (ay > 40 && speed > 0.65))) return "down";
-  return null;
+/** The sector a drag points at, or null when it is too short to mean anything. */
+export const sectorOf = (dx: number, dy: number, ms: number, has: (sector: Sector) => boolean): Sector | null => {
+  const distance = Math.hypot(dx, dy);
+  const speed = distance / Math.max(ms, 1);
+  const angle = (Math.atan2(-dy, dx) * 180) / Math.PI; // 0 right, 90 up
+  const near = (deg: number) => Math.abs(((angle - deg + 540) % 360) - 180) <= 22.5;
+  if (near(0)) return distance > 80 || (distance > 36 && speed > 0.6) ? "right" : null;
+  if (near(180)) return distance > 80 || (distance > 36 && speed > 0.6) ? "left" : null;
+  // Corners, up and Grow ask for a real pull: they file, publish or open a choice.
+  if (distance < 95) return null;
+  if (near(45)) return has("upRight") ? "upRight" : null;
+  if (near(135)) return has("upLeft") ? "upLeft" : null;
+  if (near(90)) return distance > 120 && has("up") ? "up" : null;
+  if (near(-135)) return has("downLeft") ? "downLeft" : null;
+  return "down";
+};
+
+export const FLY: Record<Sector, Drag> = {
+  right: { dx: 560, dy: 30 }, left: { dx: -560, dy: 30 }, up: { dx: 0, dy: -1000 }, down: { dx: 0, dy: 900 },
+  upRight: { dx: 460, dy: -760 }, upLeft: { dx: -460, dy: -760 }, downLeft: { dx: -460, dy: 760 },
+};
+
+const useBox = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, box] as const;
+};
+
+const fit = (w: number, h: number, boxW: number, boxH: number) => {
+  if (!w || !h || !boxW || !boxH) return { w: 0, h: 0 };
+  const scale = Math.min(boxW / w, boxH / h);
+  return { w: Math.round(w * scale), h: Math.round(h * scale) };
+};
+
+const LOOK_TILE = 10 / 16;
+const lookSize = (count: number, boxW: number, boxH: number) => {
+  const rows = Math.ceil(count / 2);
+  const gap = 3;
+  let width = boxW;
+  let height = rows * ((width - gap) / 2) * LOOK_TILE + (rows - 1) * gap;
+  if (height > boxH) { width = width * (boxH / height); height = boxH; }
+  return { w: Math.round(width), h: Math.round(height) };
 };
 
 /**
- * The picture (or the six of a look) under the thumb. Drag it: right yes,
- * left drop, up public, down later. Tap opens it big (a look: leaves a frame
- * out); hold opens the menu.
+ * The card under the thumb, the next one waiting behind it, and the glass
+ * targets that light up while it is dragged. Tap opens it big (a look:
+ * leaves a frame out); hold opens the menu.
  */
-export function SwipeStage({ card, labels, out, onGesture, onTap, onHold, fly, maxHeight }: {
+export function SwipeStage({ card, next, targets, out, fly, onThrow, onTap, onHold }: {
   card: SwipeCardData;
-  labels: Record<Gesture, { text: string; color: string }>;
+  next?: SwipeCardData;
+  targets: Partial<Record<Sector, ThrowTarget>>;
   out: Set<string>;
-  onGesture: (gesture: Gesture) => void;
+  fly: Sector | null;
+  onThrow: (sector: Sector) => void;
   onTap: (frameIndex: number) => void;
   onHold: (frameIndex: number) => void;
-  /** Set by the parent to throw the card off screen before it changes. */
-  fly: Gesture | null;
-  maxHeight: string;
 }) {
+  const [ref, box] = useBox();
   const start = useRef<Start | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [missing, setMissing] = useState<Set<number>>(new Set());
 
   useEffect(() => () => { if (start.current?.timer) clearTimeout(start.current.timer); }, []);
 
+  const has = (sector: Sector) => Boolean(targets[sector]);
   const frameAt = (target: EventTarget | null) => {
     const el = target instanceof Element ? target.closest<HTMLElement>("[data-frame]") : null;
     return el ? Number(el.dataset.frame) : 0;
@@ -71,7 +123,7 @@ export function SwipeStage({ card, labels, out, onGesture, onTap, onHold, fly, m
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || fly) return;
     const frame = frameAt(event.target);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer the browser no longer tracks */ }
     const timer = setTimeout(() => {
       if (!start.current || start.current.moved) return;
       start.current.held = true;
@@ -98,95 +150,122 @@ export function SwipeStage({ card, labels, out, onGesture, onTap, onHold, fly, m
     start.current = null;
     if (!s) return;
     clearTimeout(s.timer);
-    if (s.held || cancelled) { setDrag(null); return; }
-    if (!s.moved) { setDrag(null); onTap(s.frame); return; }
-    const gesture = gestureOf(event.clientX - s.x, event.clientY - s.y, performance.now() - s.t);
-    if (gesture) onGesture(gesture);
     setDrag(null);
+    if (s.held || cancelled) return;
+    if (!s.moved) { onTap(s.frame); return; }
+    const sector = sectorOf(event.clientX - s.x, event.clientY - s.y, performance.now() - s.t, has);
+    if (sector) onThrow(sector);
   };
 
-  const flyTo: Record<Gesture, Drag> = { right: { dx: 520, dy: 40 }, left: { dx: -520, dy: 40 }, up: { dx: 0, dy: -900 }, down: { dx: 0, dy: 700 } };
-  const shown = fly ? flyTo[fly] : drag;
-  const leaning: Gesture | null = fly ?? (drag ? lean(drag) : null);
-  const strength = fly ? 1 : drag ? Math.min(1, Math.max(Math.abs(drag.dx), Math.abs(drag.dy)) / 110) : 0;
-  const transform = shown ? `translate(${shown.dx}px, ${shown.dy}px) rotate(${(shown.dx / 22).toFixed(2)}deg)` : undefined;
-  const style: CSSProperties = {
-    transform,
-    transition: fly ? `transform ${FLY_MS}ms cubic-bezier(.4,0,.2,1), opacity ${FLY_MS}ms ease-in` : drag ? "none" : "transform 180ms cubic-bezier(.2,.8,.2,1)",
-    opacity: fly ? 0.2 : 1,
-    touchAction: "none",
-    WebkitTouchCallout: "none",
-    userSelect: "none",
-  };
-
+  // What the drag points at right now (no speed: a slow drag still lights its target).
+  const hot: Sector | null = fly ?? (drag ? sectorOf(drag.dx, drag.dy, 1e9, has) : null);
+  const shown = fly ? FLY[fly] : drag;
+  const progress = fly ? 1 : drag ? Math.min(1, Math.hypot(drag.dx, drag.dy) / 140) : 0;
   const isLook = card.kind === "look";
   const frame = card.frames[0];
+  const inner = { w: Math.max(0, box.w - 20), h: Math.max(0, box.h - 16) };
+  const size = isLook ? lookSize(card.frames.length, inner.w, inner.h) : fit(frame.w, frame.h, inner.w, inner.h);
+  const nextFrame = next?.frames[0];
+  const nextSize = next ? (next.kind === "look" ? lookSize(next.frames.length, inner.w, inner.h) : fit(nextFrame!.w, nextFrame!.h, inner.w, inner.h)) : null;
+  const glow = hot && targets[hot] ? targets[hot]!.color : null;
 
-  return <div className="relative select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-    onPointerUp={(event) => end(event)} onPointerCancel={(event) => end(event, true)}
-    onContextMenu={(event) => event.preventDefault()} style={style}>
-    {isLook ? (
-      <div className="grid grid-cols-2 gap-[3px]" style={{ background: "var(--lm-paper)" }}>
-        {card.frames.map((entry, index) => {
-          const left = out.has(entry.assetId);
-          return <div key={entry.assetId} data-frame={index} className="relative overflow-hidden" style={{ aspectRatio: "16 / 10", background: "#000" }}>
-            {missing.has(index)
-              ? <MissingPicture />
-              : <img src={entry.small || entry.src} alt="" draggable={false} decoding="async"
+  const cardStyle: CSSProperties = {
+    width: size.w, height: size.h,
+    transform: shown ? `translate(${shown.dx}px, ${shown.dy}px) rotate(${(shown.dx / 24).toFixed(2)}deg)` : undefined,
+    transition: fly ? `transform ${FLY_MS}ms cubic-bezier(.4,0,.2,1), opacity ${FLY_MS}ms ease-in` : drag ? "none" : "transform 200ms cubic-bezier(.2,.8,.2,1)",
+    opacity: fly ? 0.15 : 1,
+    touchAction: "none", WebkitTouchCallout: "none", userSelect: "none",
+    borderRadius: 16,
+    boxShadow: glow ? `0 0 0 2px ${glow}, 0 0 34px ${glow}55, 0 22px 50px rgba(0,0,0,.6)` : "0 22px 50px rgba(0,0,0,.55)",
+  };
+
+  return <div ref={ref} className="relative min-h-0 flex-1">
+    {/* The next card waits behind, growing as this one leaves. */}
+    {next && nextSize && nextFrame && <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 overflow-hidden"
+      style={{
+        width: nextSize.w, height: nextSize.h, borderRadius: 16,
+        transform: `translate(-50%, -50%) scale(${0.93 + 0.07 * progress})`, opacity: 0.45 + 0.55 * progress,
+        transition: drag ? "none" : "transform 200ms, opacity 200ms", background: "#000",
+      }}>
+      <img src={next.kind === "look" ? nextFrame.small : nextFrame.src} alt="" draggable={false} className="h-full w-full object-cover" style={{ filter: `brightness(${0.55 + 0.45 * progress})` }} />
+    </div>}
+
+    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+      <div className="relative overflow-hidden select-none" style={cardStyle}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(event) => end(event)}
+        onPointerCancel={(event) => end(event, true)} onContextMenu={(event) => event.preventDefault()}>
+        {isLook ? (
+          <div className="grid h-full w-full grid-cols-2 content-start gap-[3px]" style={{ background: "rgba(0,0,0,.35)" }}>
+            {card.frames.map((entry, index) => {
+              const left = out.has(entry.assetId);
+              return <div key={entry.assetId} data-frame={index} className="relative overflow-hidden" style={{ aspectRatio: "16 / 10", background: "#000" }}>
+                {missing.has(index) ? <Missing /> : <img src={entry.small || entry.src} alt="" draggable={false} decoding="async"
                   onError={() => setMissing((prev) => new Set(prev).add(index))}
-                  className="pointer-events-none h-full w-full object-cover transition-opacity duration-150" style={{ opacity: left ? 0.22 : 1 }} />}
-            {left && <span className="absolute right-1 top-1 px-1.5 py-1 text-[9px] font-black uppercase leading-none tracking-[0.12em]"
-              style={{ ...mono, borderRadius: RADIUS, background: "rgba(10,9,8,.86)", color: "var(--lm-text-secondary)" }}>Out</span>}
-          </div>;
-        })}
-      </div>
-    ) : (
-      <div data-frame={0} className="relative grid place-items-center overflow-hidden" style={{ background: "#000", maxHeight }}>
-        {missing.has(0) ? <div style={{ aspectRatio: `${frame.w} / ${frame.h}`, width: "100%", maxHeight }}><MissingPicture /></div>
-          : frame.video
-            ? <video key={frame.assetId} src={frame.video} poster={frame.src || undefined} autoPlay muted loop playsInline preload="auto"
-                onError={() => setMissing((prev) => new Set(prev).add(0))}
-                className="pointer-events-none block h-auto w-full object-contain" style={{ maxHeight, aspectRatio: `${frame.w} / ${frame.h}` }} />
-            : <img key={frame.assetId} src={frame.src} alt="" draggable={false} decoding="async" fetchPriority="high"
-                onError={() => setMissing((prev) => new Set(prev).add(0))}
-                className="pointer-events-none block h-auto w-full object-contain" style={{ maxHeight, aspectRatio: `${frame.w} / ${frame.h}` }} />}
-        <span className="absolute bottom-1.5 left-1.5 px-1.5 py-[5px] text-[9px] font-bold uppercase leading-none tracking-[0.1em]"
-          style={{ ...mono, borderRadius: RADIUS, background: "rgba(10,9,8,.8)", color: "var(--lm-text-primary)" }}>
-          {card.stray ? "Stray · " : "Now · "}{card.home.name}{card.home.group ? ` · ${card.home.group}` : ""}
-        </span>
-        <span className="absolute right-1.5 top-1.5" onPointerDown={(event) => event.stopPropagation()}>
+                  className="pointer-events-none h-full w-full object-cover transition-opacity duration-150" style={{ opacity: left ? 0.2 : 1 }} />}
+                {left && <span className="absolute right-1 top-1 rounded-full px-2 py-1 text-[8.5px] font-black uppercase leading-none tracking-[0.12em]" style={{ ...mono, ...GLASS }}>Out</span>}
+              </div>;
+            })}
+          </div>
+        ) : (
+          <div data-frame={0} className="h-full w-full" style={{ background: "#000" }}>
+            {missing.has(0) ? <Missing />
+              : frame.video
+                ? <video key={frame.assetId} src={frame.video} poster={frame.src || undefined} autoPlay muted loop playsInline preload="auto"
+                    onError={() => setMissing((prev) => new Set(prev).add(0))} className="pointer-events-none block h-full w-full object-contain" />
+                : <img key={frame.assetId} src={frame.src} alt="" width={frame.w} height={frame.h} draggable={false} decoding="async" fetchPriority="high"
+                    onError={() => setMissing((prev) => new Set(prev).add(0))} className="pointer-events-none block h-full w-full object-contain" />}
+          </div>
+        )}
+        {!isLook && <span className="absolute right-2 top-2" onPointerDown={(event) => event.stopPropagation()}>
           <CopyChip value={`asset:${frame.assetId}`} label={shortAssetId(frame.assetId)} />
-        </span>
-        {(frame.isPublic || frame.isFeatured) && <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 px-1.5 py-[5px] text-[9px] font-black uppercase leading-none tracking-[0.12em]"
-          style={{ ...mono, borderRadius: RADIUS, background: "var(--lm-coral)", color: "var(--lm-paper)" }}>
+        </span>}
+        {!isLook && (frame.isPublic || frame.isFeatured) && <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-[5px] text-[8.5px] font-black uppercase leading-none tracking-[0.12em]"
+          style={{ ...mono, ...GLASS, color: SWIPE_COLORS.public }}>
           <Check size={10} aria-hidden />{frame.isFeatured ? "Best work" : "Public"}
         </span>}
       </div>
-    )}
-    {leaning && strength > 0.15 && <Stamp label={labels[leaning]} strength={strength} gesture={leaning} />}
+    </div>
+
+    <Targets targets={targets} hot={hot} visible={Boolean(drag) && !fly} />
   </div>;
 }
 
-const lean = (drag: Drag): Gesture | null => {
-  if (Math.hypot(drag.dx, drag.dy) < 18) return null;
-  if (Math.abs(drag.dx) >= Math.abs(drag.dy)) return drag.dx > 0 ? "right" : "left";
-  return drag.dy < 0 ? "up" : "down";
+const PLACE: Record<Sector, CSSProperties> = {
+  up: { left: "50%", top: 6, transform: "translateX(-50%)" },
+  upLeft: { left: 8, top: 58 },
+  upRight: { right: 8, top: 58 },
+  left: { left: 8, top: "50%", transform: "translateY(-50%)" },
+  right: { right: 8, top: "50%", transform: "translateY(-50%)" },
+  downLeft: { left: 8, bottom: 6 },
+  down: { right: 8, bottom: 6 },
 };
 
-function Stamp({ label, strength, gesture }: { label: { text: string; color: string }; strength: number; gesture: Gesture }) {
-  const place: Record<Gesture, CSSProperties> = {
-    right: { left: 14, top: 14, transform: "rotate(-8deg)" },
-    left: { right: 14, top: 14, transform: "rotate(8deg)" },
-    up: { left: "50%", bottom: 18, transform: "translateX(-50%)" },
-    down: { left: "50%", top: 18, transform: "translateX(-50%)" },
-  };
-  return <span aria-hidden className="pointer-events-none absolute max-w-[80%] truncate px-2.5 py-1.5 text-[22px] font-black uppercase leading-none tracking-[0.01em]"
-    style={{ ...display, ...place[gesture], opacity: Math.min(1, strength * 1.3), color: label.color, border: "3px solid currentColor", borderRadius: 4, background: "rgba(10,9,8,.55)" }}>
-    {label.text}
-  </span>;
+function Targets({ targets, hot, visible }: { targets: Partial<Record<Sector, ThrowTarget>>; hot: Sector | null; visible: boolean }) {
+  return <div aria-hidden className="pointer-events-none absolute inset-0" style={{ opacity: visible ? 1 : 0, transition: "opacity 140ms" }}>
+    {(Object.keys(PLACE) as Sector[]).map((sector) => {
+      const target = targets[sector];
+      if (!target) return null;
+      const on = hot === sector;
+      const base = PLACE[sector].transform ?? "";
+      return <div key={sector} className="absolute flex max-w-[46%] items-center gap-2 rounded-[18px] py-1.5 pl-1.5 pr-3"
+        style={{
+          ...GLASS, ...PLACE[sector],
+          transform: `${base} scale(${on ? 1.12 : 1})`, transition: "transform 120ms, box-shadow 120ms",
+          boxShadow: on ? `inset 0 1px 0 rgba(255,255,255,.6), 0 0 0 2px ${target.color}, 0 0 26px ${target.color}88` : GLASS.boxShadow,
+        }}>
+        {target.cover
+          ? <img src={target.cover} alt="" className="h-8 w-8 shrink-0 object-cover" style={{ borderRadius: 10 }} />
+          : <span className="grid h-8 w-8 shrink-0 place-items-center text-[15px] font-black" style={{ color: target.color }}>{target.icon}</span>}
+        <span className="min-w-0">
+          <span className="block truncate text-[11px] font-extrabold uppercase leading-tight" style={display}>{target.label}</span>
+          {target.sub && <span className="mt-0.5 block truncate text-[7.5px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>{target.sub}</span>}
+        </span>
+      </div>;
+    })}
+  </div>;
 }
 
-function MissingPicture() {
-  return <div className="grid h-full min-h-[120px] w-full place-items-center text-[10px] font-bold uppercase tracking-[0.14em]"
-    style={{ ...mono, color: "var(--lm-text-ghost)", background: "var(--lm-surface-1)" }}>Picture missing</div>;
+function Missing() {
+  return <div className="grid h-full min-h-[100px] w-full place-items-center text-[10px] font-bold uppercase tracking-[0.14em]"
+    style={{ ...mono, color: "rgba(255,255,255,.4)" }}>Picture missing</div>;
 }

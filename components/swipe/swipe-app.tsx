@@ -4,13 +4,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronLeft, Loader2, Sprout, Undo2, WifiOff } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, ChevronDown, ChevronLeft, Loader2, Sprout, Star, Undo2, WifiOff, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { InboxGate, Micro, display, mono } from "@/components/inbox/inbox-ui";
+import { InboxGate, display, mono } from "@/components/inbox/inbox-ui";
 import { ZoomViewer } from "@/components/inbox/zoom-viewer";
 import { SWIPE_DECK_SIZE, VERB_LABEL, seedKeyOf, type SwipeDeckMode, type SwipeVerb } from "@/lib/swipe";
-import { SWIPE_COLORS, SwipeStage, type Gesture, type SwipeCardData } from "./swipe-card";
+import { FLY_MS, GLASS, SWIPE_COLORS, SwipeStage, type Sector, type SwipeCardData, type ThrowTarget } from "./swipe-card";
 import { GrowSheet, HoldSheet, NoteSheet, WorldSheet, type SwipeDestination } from "./swipe-sheets";
 import { newClientId, useSwipeQueue, type DecideOp } from "./use-swipe-queue";
 
@@ -27,7 +27,6 @@ type Sheet = { kind: "world" } | { kind: "grow" } | { kind: "hold"; frame: numbe
 
 const DECK_KEY = "lm-swipe-deck-v1";
 const DESTS_KEY = "lm-swipe-dests-v1";
-const FLY_MS = 210;
 const TOP_UP_AT = 6;
 
 const readJson = <T,>(key: string): T | null => {
@@ -46,6 +45,13 @@ const writeJson = (key: string, value: unknown) => {
 };
 
 const startOfToday = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime(); };
+
+// Agents' notes can carry record ids; Michael reads only the words.
+const plainWhy = (text: string) => text
+  .replace(/\b(?:asset:)?[a-z0-9]{24,}\b/g, "")
+  .replace(/\s{2,}/g, " ")
+  .replace(/[\s:;,·-]+$/, "")
+  .trim();
 
 export function SwipeApp() {
   return <InboxGate title="Swipe" prompt="Sign in to sort the gallery">{(ownerUserId) => <Sorter ownerUserId={ownerUserId} />}</InboxGate>;
@@ -143,65 +149,71 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
   const overview = useQuery(api.swipe.overview, isAuthenticated ? { ownerUserId, since, now } : "skip");
   const left = deck ? Math.max(0, deck.cards.length - deck.index) : 0;
 
-  return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-10" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-    <header className="flex h-11 items-center justify-between px-2">
-      <Link href="/" className="inline-flex h-10 items-center gap-1 px-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>
-        <ChevronLeft size={15} aria-hidden />Gallery
-      </Link>
-      {!online && <span className="inline-flex items-center gap-1.5 px-2 text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, color: SWIPE_COLORS.grow }}>
-        <WifiOff size={12} aria-hidden />No signal</span>}
-    </header>
-    <div className="px-4 pt-1">
-      <h1 className="text-[44px] font-black uppercase leading-[0.86] tracking-[-0.04em]" style={display}>Swipe</h1>
-      <p className="mt-2.5 text-[10px] font-semibold uppercase tracking-[0.13em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>
-        {overview ? <>{overview.open.toLocaleString("en")} frames to sort · <b style={{ color: "var(--lm-text-primary)" }}>{overview.today}</b> today</> : "Counting frames…"}
-      </p>
-    </div>
+  const ambient = overview?.covers.shuffle[0];
 
-    <div className="mx-3 mt-4 flex items-center gap-2.5 px-3 py-2.5 text-[9.5px] font-bold uppercase leading-snug tracking-[0.1em]"
-      style={{ ...mono, borderRadius: 3, background: "var(--lm-surface-1)", color: "var(--lm-text-secondary)" }}>
-      <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: pending ? SWIPE_COLORS.grow : SWIPE_COLORS.yes }} />
-      {pending ? `${pending} swipe${pending === 1 ? "" : "s"} waiting for signal. They go by themselves.` : "Every swipe is in the gallery"}
-    </div>
+  return <div data-theme="dark" className="relative min-h-0 flex-1 overflow-hidden" style={{ background: "#0a0908", color: "#fff" }}>
+    {ambient && <img src={ambient} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+      style={{ filter: "blur(40px) saturate(140%) brightness(.42)", transform: "scale(1.2)" }} />}
+    <div className="relative h-full overflow-y-auto pb-10" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="flex h-12 items-center justify-between px-3 pt-1">
+        <Link href="/" className="inline-flex h-8 items-center gap-1 rounded-full pl-2 pr-3.5 text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, ...GLASS }}>
+          <ChevronLeft size={14} aria-hidden />Gallery
+        </Link>
+        <span className="inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-[9.5px] font-bold uppercase tracking-[0.12em]" style={{ ...mono, ...GLASS }}
+          title={pending ? "They go by themselves when there is signal." : undefined}>
+          {!online ? <WifiOff size={12} aria-hidden style={{ color: SWIPE_COLORS.grow }} />
+            : <span className="h-[7px] w-[7px] rounded-full" style={{ background: pending ? SWIPE_COLORS.grow : SWIPE_COLORS.yes }} />}
+          {pending ? `${pending} waiting` : !online ? "No signal" : "All saved"}
+        </span>
+      </header>
 
-    {deck && left > 0 && <button type="button" onClick={onResume}
-      className="mx-3 mt-2 flex h-14 items-center justify-between px-4 text-left active:scale-[0.99]"
-      style={{ borderRadius: 4, background: "var(--lm-ink)", color: "var(--lm-paper)" }}>
-      <span>
-        <span className="block text-[13px] font-black uppercase leading-none" style={display}>Carry on</span>
-        <span className="mt-1 block text-[9px] font-bold uppercase tracking-[0.14em] opacity-70" style={mono}>{deck.label} · {left} left</span>
-      </span>
-      <ArrowLeft size={18} className="rotate-180" aria-hidden />
-    </button>}
-
-    <div className="mt-3 grid grid-cols-2 gap-1.5 px-3">
-      <DeckTile wide label="Shuffle" sub={overview ? `Everything, at random · ${overview.open.toLocaleString("en")}` : "Everything, at random"}
-        covers={overview?.covers.shuffle} busy={loading === "Shuffle"} onClick={() => onStart("shuffle", "Shuffle")} />
-      <DeckTile label="Strays" sub={overview ? `${overview.strays} with the agents' pick` : "With the agents' pick"}
-        covers={overview?.covers.strays} busy={loading === "Strays"} onClick={() => onStart("strays", "Strays")} />
-      <DeckTile label="Looks" sub="Six frames, one look, one swipe"
-        covers={overview?.covers.looks} busy={loading === "Looks"} onClick={() => onStart("looks", "Looks")} />
-      <DeckTile wide label="New" sub={overview ? `Saved in the last two weeks · ${overview.newCount >= 1000 ? "1,000+" : overview.newCount}` : "Saved in the last two weeks"}
-        covers={overview?.covers.new} busy={loading === "New"} onClick={() => onStart("new", "New")} />
-    </div>
-
-    {overview && overview.worlds.length > 0 && <>
-      <Micro className="mt-6 block px-4">One world</Micro>
-      <div className="mt-2 grid grid-cols-2 gap-1.5 px-3">
-        {overview.worlds.map((world) => <button key={world.key} type="button" onClick={() => onStart("world", world.name, world.key)}
-          className="overflow-hidden text-left active:scale-[0.98]" style={{ borderRadius: 4, background: "var(--lm-surface-1)" }}>
-          <div className="relative w-full" style={{ aspectRatio: "16 / 8", background: "var(--lm-surface-2)" }}>
-            {world.cover && <img src={world.cover} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />}
-            {loading === world.name && <span className="absolute inset-0 grid place-items-center" style={{ background: "rgba(10,9,8,.5)" }}><Loader2 size={16} className="animate-spin" /></span>}
-          </div>
-          <div className="truncate px-2 pt-1.5 text-[11.5px] font-black uppercase leading-tight" style={display}>{world.name}</div>
-          <div className="px-2 pb-2 pt-0.5 text-[8.5px] font-semibold uppercase tracking-[0.12em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>{world.open.toLocaleString("en")} to sort</div>
-        </button>)}
+      <div className="px-4 pt-3">
+        <h1 className="text-[48px] font-black uppercase leading-[0.84] tracking-[-0.045em]" style={display}>Swipe</h1>
+        <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.13em] opacity-70" style={mono}>
+          {overview ? <>{overview.open.toLocaleString("en")} frames to sort · <b className="opacity-100">{overview.today}</b> today</> : "Counting frames…"}
+        </p>
       </div>
-    </>}
 
-    <div className="mt-6 px-4 text-[9px] font-semibold uppercase leading-relaxed tracking-[0.12em]" style={{ ...mono, color: "var(--lm-text-ghost)" }}>
-      → yes · ← drop · ↑ public · ↓ later · tap = big · hold = more
+      {deck && left > 0 && <button type="button" onClick={onResume}
+        className="mx-3 mt-4 flex h-14 w-[calc(100%-24px)] items-center justify-between rounded-full pl-6 pr-5 text-left active:scale-[0.99]"
+        style={{ background: "#fff", color: "#0a0908", boxShadow: "0 10px 30px rgba(0,0,0,.4)" }}>
+        <span>
+          <span className="block text-[14px] font-black uppercase leading-none" style={display}>Carry on</span>
+          <span className="mt-1 block text-[9px] font-bold uppercase tracking-[0.14em] opacity-60" style={mono}>{deck.label} · {left} left</span>
+        </span>
+        <ArrowLeft size={18} className="rotate-180" aria-hidden />
+      </button>}
+
+      <div className="mt-4 grid grid-cols-2 gap-2 px-3">
+        <DeckTile wide label="Shuffle" sub={overview ? `Everything, at random · ${overview.open.toLocaleString("en")}` : "Everything, at random"}
+          covers={overview?.covers.shuffle} busy={loading === "Shuffle"} onClick={() => onStart("shuffle", "Shuffle")} />
+        <DeckTile label="Strays" sub={overview ? `${overview.strays} with the agents' pick` : "With the agents' pick"}
+          covers={overview?.covers.strays} busy={loading === "Strays"} onClick={() => onStart("strays", "Strays")} />
+        <DeckTile label="Looks" sub="One look, one swipe"
+          covers={overview?.covers.looks} busy={loading === "Looks"} onClick={() => onStart("looks", "Looks")} />
+        <DeckTile wide label="New" sub={overview ? `Saved in the last two weeks · ${overview.newCount >= 1000 ? "1,000+" : overview.newCount}` : "Saved in the last two weeks"}
+          covers={overview?.covers.new} busy={loading === "New"} onClick={() => onStart("new", "New")} />
+      </div>
+
+      {overview && overview.worlds.length > 0 && <>
+        <div className="mt-7 px-4 text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-60" style={mono}>One world</div>
+        <div className="mt-2.5 grid grid-cols-2 gap-2 px-3">
+          {overview.worlds.map((world) => <button key={world.key} type="button" onClick={() => onStart("world", world.name, world.key)}
+            className="relative overflow-hidden text-left active:scale-[0.98]" style={{ borderRadius: 18, aspectRatio: "4 / 3", background: "rgba(255,255,255,.06)" }}>
+            {world.cover && <img src={world.cover} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />}
+            <span className="absolute inset-x-0 bottom-0 h-3/5" style={{ background: "linear-gradient(transparent, rgba(0,0,0,.78))" }} />
+            <span className="absolute inset-x-2.5 bottom-2.5">
+              <span className="block truncate text-[13px] font-black uppercase leading-none tracking-[-0.01em]" style={display}>{world.name}</span>
+              <span className="mt-1 block text-[8.5px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>{world.open.toLocaleString("en")} to sort</span>
+            </span>
+            {loading === world.name && <span className="absolute inset-0 grid place-items-center" style={{ background: "rgba(10,9,8,.5)" }}><Loader2 size={16} className="animate-spin" /></span>}
+          </button>)}
+        </div>
+      </>}
+
+      <div className="mt-7 px-4 text-[9px] font-semibold uppercase leading-relaxed tracking-[0.12em] opacity-45" style={mono}>
+        → yes · ← drop · ↑ public · ↓ later · tap = big · hold = more
+      </div>
     </div>
   </div>;
 }
@@ -209,16 +221,20 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
 function DeckTile({ label, sub, covers, wide, busy, onClick }: {
   label: string; sub: string; covers?: string[]; wide?: boolean; busy?: boolean; onClick: () => void;
 }) {
-  const count = wide ? 5 : 3;
+  const count = wide ? 4 : 2;
   const tiles = (covers ?? []).slice(0, count);
   return <button type="button" onClick={onClick} disabled={busy}
-    className={`overflow-hidden text-left active:scale-[0.98] ${wide ? "col-span-2" : ""}`} style={{ borderRadius: 4, background: "var(--lm-surface-1)" }}>
-    <div className="relative grid gap-px" style={{ gridTemplateColumns: `repeat(${count}, 1fr)`, aspectRatio: wide ? "5 / 1.25" : "3 / 1.4", background: "var(--lm-surface-2)" }}>
+    className={`relative overflow-hidden text-left active:scale-[0.98] ${wide ? "col-span-2" : ""}`}
+    style={{ borderRadius: 22, aspectRatio: wide ? "2 / 1" : "1 / 1.15", background: "rgba(255,255,255,.06)", boxShadow: "0 10px 28px rgba(0,0,0,.35)" }}>
+    <span className="absolute inset-0 grid gap-px" style={{ gridTemplateColumns: `repeat(${Math.max(1, tiles.length)}, 1fr)` }}>
       {tiles.map((url) => <img key={url} src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />)}
-      {busy && <span className="absolute inset-0 grid place-items-center" style={{ background: "rgba(10,9,8,.5)" }}><Loader2 size={16} className="animate-spin" /></span>}
-    </div>
-    <div className="px-2.5 pt-2 text-[14px] font-black uppercase leading-none tracking-[-0.01em]" style={display}>{label}</div>
-    <div className="px-2.5 pb-2.5 pt-1 text-[8.5px] font-semibold uppercase leading-snug tracking-[0.12em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>{sub}</div>
+    </span>
+    <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ background: "linear-gradient(transparent, rgba(0,0,0,.8))" }} />
+    <span className="absolute inset-x-3 bottom-3">
+      <span className="block text-[20px] font-black uppercase leading-none tracking-[-0.02em]" style={display}>{label}</span>
+      <span className="mt-1.5 block text-[8.5px] font-bold uppercase leading-snug tracking-[0.13em] opacity-75" style={mono}>{sub}</span>
+    </span>
+    {busy && <span className="absolute inset-0 grid place-items-center" style={{ background: "rgba(10,9,8,.5)" }}><Loader2 size={18} className="animate-spin" /></span>}
   </button>;
 }
 
@@ -238,34 +254,41 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
   useEffect(() => { if (live) writeJson(DESTS_KEY, live); }, [live]);
   const addNote = useMutation(api.assetComments.addAssetComment);
 
-  const [fly, setFly] = useState<Gesture | null>(null);
+  const [fly, setFly] = useState<Sector | null>(null);
   const [out, setOut] = useState<Set<string>>(new Set());
   const [sheet, setSheet] = useState<Sheet>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const card = deck.cards[deck.index] as SwipeCardData | undefined;
+  const nextCard = deck.cards[deck.index + 1] as SwipeCardData | undefined;
   const curator = access?.curator ?? true;
 
   // The next three cards load while this one is judged.
   useEffect(() => {
     for (const next of deck.cards.slice(deck.index + 1, deck.index + 4)) {
       for (const frame of next.frames) {
-        const url = next.kind === "look" ? frame.small : frame.src;
-        if (url) { const image = new Image(); image.decoding = "async"; image.src = url; }
+        for (const url of next.kind === "look" ? [frame.small] : [frame.src, frame.small]) {
+          if (url) { const image = new Image(); image.decoding = "async"; image.src = url; }
+        }
       }
     }
   }, [deck.cards, deck.index]);
 
   const proposed: Rail | undefined = card?.rail[0];
-  const now = card?.rail.find((entry) => entry.role === "now") ?? (proposed?.role === "proposed" && proposed.kind !== "archive" && card?.home.key === proposed.key ? proposed : undefined);
+  const now = card?.rail.find((entry) => entry.role === "now") ?? (proposed && proposed.kind !== "archive" && card?.home.key === proposed.key ? proposed : undefined);
   const publicTarget = proposed && proposed.kind !== "archive" ? proposed : now;
+  // Right is always yes, left always drop, as on Tinder. When the agents say
+  // drop, yes keeps the frame where it is.
+  const agentsDrop = proposed?.action === "drop";
+  const yes = agentsDrop ? now : proposed;
+  // The two top corners: the other places it could live, nearest first.
+  const corners = (card?.rail ?? []).filter((entry) => entry.kind !== "archive" && entry.action !== "drop" && entry !== yes).slice(0, 2);
 
   const decide = useCallback((verb: SwipeVerb, target?: { key: string; name: string; newName?: string }) => {
     if (!card) return;
     const frames = card.frames.filter((frame) => !out.has(frame.assetId));
     if (frames.length === 0) {
-      if (verb === "later") setDeck((prev) => prev && { ...prev, index: prev.index + 1 });
-      else say("Every frame is out. Swipe down to skip the look.");
-      if (verb === "later") setOut(new Set());
+      if (verb === "later") { setDeck((prev) => prev && { ...prev, index: prev.index + 1 }); setOut(new Set()); }
+      else say("Every frame is out. Throw it down to skip the look.");
       return;
     }
     const at = Date.now();
@@ -295,23 +318,32 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
     say(`${VERB_LABEL[verb]}${where ? ` · ${where}` : ""}${frames.length > 1 ? ` · ${frames.length} frames` : ""}`, { undo: true });
   }, [card, out, queue, say, setDeck]);
 
-  const throwCard = useCallback((gesture: Gesture, then: () => void) => {
-    setFly(gesture);
+  const throwCard = useCallback((sector: Sector, then: () => void) => {
+    setFly(sector);
+    navigator.vibrate?.(8);
     setTimeout(() => { then(); setFly(null); }, FLY_MS);
   }, []);
 
-  const onGesture = useCallback((gesture: Gesture) => {
+  const onThrow = useCallback((sector: Sector) => {
     if (!card || fly) return;
-    if (gesture === "left") return throwCard("left", () => decide("drop"));
-    if (gesture === "down") return throwCard("down", () => decide("later"));
-    if (gesture === "up") {
-      if (!curator) { say("Only the curator makes frames public.", { tone: "error" }); return; }
-      return throwCard("up", () => decide("public", publicTarget ? { key: publicTarget.key, name: publicTarget.name } : undefined));
+    switch (sector) {
+      case "left": return throwCard("left", () => decide("drop"));
+      case "down": return throwCard("down", () => decide("later"));
+      case "downLeft": return setSheet({ kind: "grow" });
+      case "up":
+        if (!curator) return say("Only the curator makes frames public.", { tone: "error" });
+        return throwCard("up", () => decide("public", publicTarget ? { key: publicTarget.key, name: publicTarget.name } : undefined));
+      case "upRight":
+      case "upLeft": {
+        const entry = corners[sector === "upRight" ? 0 : 1];
+        if (!entry) return;
+        return throwCard(sector, () => decide(entry.action === "grow" ? "grow" : "file", { key: entry.key, name: entry.name }));
+      }
+      case "right":
+        if (!yes) return setSheet({ kind: "world" });
+        return throwCard("right", () => decide(yes.action === "grow" ? "grow" : "file", { key: yes.key, name: yes.name }));
     }
-    if (!proposed) { setSheet({ kind: "world" }); return; }
-    if (proposed.action === "drop") return throwCard("right", () => decide("drop"));
-    throwCard("right", () => decide(proposed.action === "grow" ? "grow" : "file", { key: proposed.key, name: proposed.name }));
-  }, [card, curator, decide, fly, proposed, publicTarget, say, throwCard]);
+  }, [card, corners, curator, decide, fly, publicTarget, say, throwCard, yes]);
 
   const undo = useCallback(() => {
     const step = deck.steps.at(-1);
@@ -335,58 +367,69 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
     return () => window.removeEventListener("lm-swipe-undo", onUndo);
   }, [undo]);
 
-  // A keyboard works too: arrows swipe, Z or Backspace undoes.
+  // A keyboard works too: arrows throw, Z or Backspace undoes.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (sheet || zoom !== null || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA"].includes(target.tagName)) return;
-      const map: Record<string, Gesture> = { ArrowRight: "right", ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down" };
-      if (map[event.key]) { event.preventDefault(); onGesture(map[event.key]); }
+      const map: Record<string, Sector> = { ArrowRight: "right", ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down", "1": "upRight", "2": "upLeft", g: "downLeft" };
+      if (map[event.key]) { event.preventDefault(); onThrow(map[event.key]); }
       else if (event.key === "z" || event.key === "Backspace") { event.preventDefault(); undo(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onGesture, sheet, undo, zoom]);
+  }, [onThrow, sheet, undo, zoom]);
 
-  const labels = useMemo<Record<Gesture, { text: string; color: string }>>(() => ({
-    right: proposed?.action === "drop" ? { text: "Drop", color: SWIPE_COLORS.drop }
-      : { text: proposed ? `Yes · ${proposed.name}` : "Which world?", color: SWIPE_COLORS.yes },
-    left: { text: "Drop", color: SWIPE_COLORS.drop },
-    up: { text: "Public", color: SWIPE_COLORS.public },
-    down: { text: "Later", color: SWIPE_COLORS.later },
-  }), [proposed]);
+  const targets = useMemo<Partial<Record<Sector, ThrowTarget>>>(() => {
+    if (!card) return {};
+    const right: ThrowTarget = !yes ? { label: "Which world?", sub: "Pick one", icon: <Check size={16} />, color: SWIPE_COLORS.yes }
+      : { label: yes.name, sub: yes.key === card.home.key ? "Keep it here" : "Agents' pick", cover: yes.cover, color: SWIPE_COLORS.yes };
+    const corner = (entry: Rail | undefined): ThrowTarget | undefined => entry && { label: entry.name, sub: entry.sub, cover: entry.cover, color: SWIPE_COLORS.yes };
+    return {
+      right,
+      left: { label: "Drop", sub: agentsDrop ? proposed?.sub ?? "Archive" : "Archive", icon: <X size={16} />, color: SWIPE_COLORS.drop },
+      up: curator ? { label: "Public", sub: "On the site", icon: <Star size={15} />, color: SWIPE_COLORS.public } : undefined,
+      down: { label: "Later", icon: <ArrowDown size={16} />, color: SWIPE_COLORS.later },
+      downLeft: { label: "Grow", sub: "A new world", icon: <Sprout size={16} />, color: SWIPE_COLORS.grow },
+      upRight: corner(corners[0]),
+      upLeft: corner(corners[1]),
+    };
+  }, [agentsDrop, card, corners, curator, proposed, yes]);
 
   const total = Math.max(deck.cards.length, deck.index);
   const zoomFrame = card && zoom !== null ? card.frames[zoom] : undefined;
   const holdFrame = card && sheet && (sheet.kind === "hold" || sheet.kind === "note") ? card.frames[sheet.frame] : undefined;
+  const ambient = card?.frames[0]?.small || card?.frames[0]?.src;
+  const kept = card ? card.frames.length - out.size : 0;
+  const why = card?.why ? plainWhy(card.why) : "";
+  const sub = !card ? "" : card.kind === "look"
+    ? `${card.look?.name ?? "One look"} · ${kept} of ${card.look?.count ?? card.frames.length} · tap one to leave it out`
+    : card.stray ? (agentsDrop ? "Stray · agents say drop" : proposed && proposed.role === "proposed" && proposed.key !== card.home.key ? `Stray · agents say ${proposed.name}` : "Stray")
+      : card.home.group ?? "";
 
-  return <div className="flex min-h-0 flex-1 flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-    <header className="flex h-11 shrink-0 items-center justify-between px-1">
-      <button type="button" onClick={onHome} aria-label="Decks" className="grid h-10 w-10 place-items-center" style={{ color: "var(--lm-text-secondary)" }}><ChevronLeft size={20} /></button>
-      <div className="flex min-w-0 items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={mono}>
-        <span className="truncate">{deck.label}</span>
-        <span style={{ color: "var(--lm-text-tertiary)" }}>· {Math.min(deck.index + 1, total)} / {total}{deck.exhausted ? "" : "+"}</span>
-        {queue.pending > 0 && <span title={`${queue.pending} waiting for signal`} className="h-[6px] w-[6px] rounded-full" style={{ background: SWIPE_COLORS.grow }} />}
-      </div>
-      <button type="button" onClick={undo} aria-label="Undo" disabled={deck.steps.length === 0} className="grid h-10 w-10 place-items-center disabled:opacity-25" style={{ color: "var(--lm-text-secondary)" }}><Undo2 size={18} /></button>
-    </header>
-    <div className="mx-3 h-[2px] shrink-0" style={{ background: "var(--lm-border)" }}>
-      <i className="block h-full" style={{ width: `${total ? Math.min(100, (deck.index / total) * 100) : 0}%`, background: "var(--lm-ink)", transition: "width 200ms" }} />
-    </div>
+  return <div data-theme="dark" className="relative flex min-h-0 flex-1 flex-col overflow-hidden" style={{ background: "#0a0908", color: "#fff" }}>
+    {ambient && <img key={ambient} src={ambient} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+      style={{ filter: "blur(36px) saturate(150%) brightness(.5)", transform: "scale(1.3)", animation: "lmSwipeFade 260ms ease-out" }} />}
+    <style>{"@keyframes lmSwipeFade{from{opacity:0}to{opacity:1}}"}</style>
 
-    {!card
-      ? <DoneScreen deck={deck} loadingMore={!deck.exhausted} onAgain={onAgain} onHome={onHome} />
-      : <>
-        <div className="mt-2.5 shrink-0">
-          {card.kind === "look" && card.look && <div className="px-3 pb-2">
-            <div className="truncate text-[15px] font-black uppercase leading-tight tracking-[-0.01em]" style={display}>{card.look.name}</div>
-            <div className="mt-1 text-[8.5px] font-semibold uppercase tracking-[0.12em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>
-              {card.home.name} · {card.frames.length - out.size} of {card.look.count} frames · tap one to leave it out
-            </div>
-          </div>}
-          <SwipeStage key={card.id + deck.index} card={card} labels={labels} out={out} fly={fly} maxHeight="min(60dvh, calc(100dvh - 360px))"
-            onGesture={onGesture}
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col" style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}>
+      <header className="flex h-11 shrink-0 items-center justify-between gap-2 px-3">
+        <button type="button" onClick={onHome} aria-label="Decks" className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full pl-2 pr-3.5 text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, ...GLASS }}>
+          <ChevronLeft size={14} aria-hidden className="shrink-0" />
+          <span className="truncate">{deck.label}</span>
+          <span className="shrink-0 opacity-60">{Math.min(deck.index + 1, total)} / {total}{deck.exhausted ? "" : "+"}</span>
+          {queue.pending > 0 && <span title={`${queue.pending} waiting for signal`} className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: SWIPE_COLORS.grow }} />}
+        </button>
+        <button type="button" onClick={undo} aria-label="Undo" disabled={deck.steps.length === 0}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:opacity-30" style={GLASS}><Undo2 size={15} /></button>
+      </header>
+
+      {!card
+        ? <DoneScreen deck={deck} loadingMore={!deck.exhausted} onAgain={onAgain} onHome={onHome} />
+        : <>
+          <SwipeStage key={card.id + deck.index} card={card} next={nextCard} targets={targets} out={out} fly={fly}
+            onThrow={onThrow}
             onTap={(frame) => {
               if (card.kind === "look") {
                 const id = card.frames[frame]?.assetId;
@@ -395,45 +438,33 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
               } else setZoom(frame);
             }}
             onHold={(frame) => card.kind === "look" ? setZoom(frame) : setSheet({ kind: "hold", frame })} />
-        </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
-          {card.why && <p className="px-3 pt-2.5 text-[10px] leading-[1.45]" style={{ ...mono, color: "var(--lm-text-secondary)" }}>
-            <b style={{ color: SWIPE_COLORS.grow }}>Agents:</b> {card.why}
-          </p>}
-          {card.looksLike && <>
-            <Micro className="block px-3 pb-1.5 pt-3" style={{ fontSize: 8.5 }}>Looks like · {card.looksLike.label}</Micro>
-            <div className="flex gap-[3px] px-3">
-              {card.looksLike.thumbs.map((url) => <img key={url} src={url} alt="" loading="lazy" decoding="async"
-                className="h-10 min-w-0 flex-1 object-cover" style={{ borderRadius: 1 }} />)}
-            </div>
-          </>}
-          <Micro className="block px-3 pb-1.5 pt-3" style={{ fontSize: 8.5 }}>Where it lives</Micro>
-          <div className="grid grid-cols-2 gap-1.5 px-3">
-            {card.rail.map((entry) => <RailChip key={entry.key} entry={entry} onClick={() => {
-              if (entry.action === "drop") return throwCard("left", () => decide("drop"));
-              throwCard("right", () => decide(entry.action === "grow" ? "grow" : "file", { key: entry.key, name: entry.name }));
-            }} />)}
-            <button type="button" onClick={() => setSheet({ kind: "world" })}
-              className="h-[46px] text-[9.5px] font-bold uppercase tracking-[0.14em] active:scale-[0.97]"
-              style={{ ...mono, borderRadius: 3, background: "var(--lm-surface-1)", color: "var(--lm-text-secondary)" }}>Other world…</button>
+          <div className="shrink-0 px-4 pt-1">
+            <button type="button" onClick={() => setSheet({ kind: "world" })} className="flex max-w-full items-center gap-1.5 text-left" aria-label={`World: ${card.home.name}. Change it`}>
+              <span className="truncate text-[24px] font-black uppercase leading-none tracking-[-0.025em]" style={display}>{card.home.name}</span>
+              <ChevronDown size={18} className="shrink-0 opacity-60" aria-hidden />
+            </button>
+            {sub && <div className="mt-1.5 truncate text-[9px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>{sub}</div>}
+            {why && <p className="mt-2 line-clamp-2 rounded-[14px] px-3 py-1.5 text-[12px] leading-snug" style={GLASS}>{why}</p>}
           </div>
-        </div>
 
-        <div className="grid shrink-0 grid-cols-4 gap-1.5 px-2.5 pt-2" style={{ paddingBottom: "max(14px, env(safe-area-inset-bottom))" }}>
-          <BarButton icon={<ArrowLeft size={16} />} label="Drop" color={SWIPE_COLORS.drop} onClick={() => onGesture("left")} />
-          <BarButton icon={<ArrowDown size={16} />} label="Later" color={SWIPE_COLORS.later} onClick={() => onGesture("down")} />
-          <BarButton icon={<Sprout size={16} />} label="Grow" color={SWIPE_COLORS.grow} onClick={() => setSheet({ kind: "grow" })} />
-          <BarButton icon={<ArrowUp size={16} />} label="Public" color={SWIPE_COLORS.public} onClick={() => onGesture("up")} disabled={!curator} />
-        </div>
-      </>}
+          <div className="flex shrink-0 items-center justify-center gap-3 px-3 pt-3" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+            <Round big label="Drop" color={SWIPE_COLORS.drop} onClick={() => onThrow("left")}><X size={26} strokeWidth={2.6} /></Round>
+            <Round label="Later" color={SWIPE_COLORS.later} onClick={() => onThrow("down")}><ArrowDown size={18} strokeWidth={2.4} /></Round>
+            <Round label="Grow" color={SWIPE_COLORS.grow} onClick={() => onThrow("downLeft")}><Sprout size={18} strokeWidth={2.2} /></Round>
+            <Round label="Public" color={SWIPE_COLORS.public} onClick={() => onThrow("up")} disabled={!curator}><Star size={18} strokeWidth={2.4} /></Round>
+            <Round big label={yes ? `Yes · ${yes.name}` : "Yes · pick a world"} color={SWIPE_COLORS.yes} onClick={() => onThrow("right")}>
+              <Check size={26} strokeWidth={2.8} /></Round>
+          </div>
+        </>}
+    </div>
 
     {sheet?.kind === "world" && <WorldSheet destinations={destinations} current={card?.home.key} onClose={() => setSheet(null)}
       onPick={(dest) => { setSheet(null); throwCard("right", () => decide("file", { key: dest.key, name: dest.name })); }} />}
     {sheet?.kind === "grow" && <GrowSheet destinations={destinations} onClose={() => setSheet(null)}
       proposed={card?.rail.find((entry) => entry.role === "proposed" && entry.kind === "seed")?.key}
-      onPick={(dest) => { setSheet(null); throwCard("right", () => decide(dest.kind === "world" ? "file" : "grow", { key: dest.key, name: dest.name })); }}
-      onNew={(name) => { setSheet(null); throwCard("right", () => decide("grow", { key: seedKeyOf(name), name, newName: name })); }} />}
+      onPick={(dest) => { setSheet(null); throwCard("downLeft", () => decide(dest.kind === "world" ? "file" : "grow", { key: dest.key, name: dest.name })); }}
+      onNew={(name) => { setSheet(null); throwCard("downLeft", () => decide("grow", { key: seedKeyOf(name), name, newName: name })); }} />}
     {sheet?.kind === "hold" && holdFrame && <HoldSheet assetId={holdFrame.assetId} thumb={holdFrame.small || holdFrame.src} isCurator={curator}
       onClose={() => setSheet(null)}
       onCharacter={() => { setSheet(null); decide("character"); }}
@@ -446,35 +477,11 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
   </div>;
 }
 
-function RailChip({ entry, onClick }: { entry: Rail; onClick: () => void }) {
-  const proposed = entry.role === "proposed";
-  const subColor = proposed ? SWIPE_COLORS.grow : entry.role === "now" ? SWIPE_COLORS.yes : "var(--lm-text-tertiary)";
-  return <button type="button" onClick={onClick} className="flex h-[46px] min-w-0 items-center gap-2 pl-[5px] pr-2 text-left active:scale-[0.97]"
-    style={{
-      borderRadius: 3,
-      background: proposed ? "rgba(255,140,66,.07)" : "var(--lm-surface-1)",
-      border: proposed ? `1px dashed ${SWIPE_COLORS.grow}` : "1px solid transparent",
-    }}>
-    {entry.cover
-      ? <img src={entry.cover} alt="" loading="lazy" decoding="async" className="h-9 w-9 shrink-0 object-cover" style={{ borderRadius: 2 }} />
-      : <span className="grid h-9 w-9 shrink-0 place-items-center text-[14px] font-black" style={{ ...mono, borderRadius: 2, background: "var(--lm-surface-2)", color: entry.kind === "archive" ? SWIPE_COLORS.drop : "var(--lm-text-tertiary)" }}>
-        {entry.kind === "archive" ? "←" : entry.name.slice(0, 1)}</span>}
-    <span className="min-w-0">
-      <span className="block truncate text-[10.5px] font-extrabold uppercase leading-[1.05]" style={display}>{entry.name}</span>
-      <span className="mt-1 block truncate text-[7.5px] font-semibold uppercase tracking-[0.12em]" style={{ ...mono, color: subColor }}>
-        {entry.sub}{proposed ? " → yes" : ""}
-      </span>
-    </span>
-  </button>;
-}
-
-function BarButton({ icon, label, color, onClick, disabled }: { icon: ReactNode; label: string; color: string; onClick: () => void; disabled?: boolean }) {
-  return <button type="button" onClick={onClick} disabled={disabled}
-    className="flex h-[58px] flex-col items-center justify-center gap-1.5 active:scale-[0.96] disabled:opacity-30"
-    style={{ borderRadius: 4, background: "var(--lm-surface-1)" }}>
-    <span style={{ color }}>{icon}</span>
-    <span className="text-[9px] font-extrabold uppercase tracking-[0.13em]" style={mono}>{label}</span>
-  </button>;
+function Round({ children, label, color, onClick, big, disabled }: { children: ReactNode; label: string; color: string; onClick: () => void; big?: boolean; disabled?: boolean }) {
+  const size = big ? 62 : 46;
+  return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label}
+    className="grid shrink-0 place-items-center rounded-full transition-transform active:scale-90 disabled:opacity-30"
+    style={{ ...GLASS, width: size, height: size, color }}>{children}</button>;
 }
 
 const TALLY_ORDER: SwipeVerb[] = ["file", "grow", "public", "best", "drop", "later", "character"];
@@ -483,30 +490,30 @@ function DoneScreen({ deck, loadingMore, onAgain, onHome }: { deck: Deck; loadin
   const swipes = deck.steps.length;
   if (loadingMore) {
     return <div className="grid flex-1 place-items-center">
-      <span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>
+      <span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] opacity-60" style={mono}>
         <Loader2 size={14} className="animate-spin" />Dealing more</span>
     </div>;
   }
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-6" style={{ paddingBottom: "max(18px, env(safe-area-inset-bottom))" }}>
     <h2 className="px-1 text-[46px] font-black uppercase leading-[0.84] tracking-[-0.04em]" style={display}>All<br />done</h2>
-    <p className="mt-3 px-1 text-[10px] font-semibold uppercase tracking-[0.13em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>
+    <p className="mt-3 px-1 text-[10px] font-semibold uppercase tracking-[0.13em] opacity-60" style={mono}>
       {deck.label} · {swipes} swipe{swipes === 1 ? "" : "s"}
     </p>
     <div className="mt-5 grid gap-1.5">
       {TALLY_ORDER.map((verb) => {
         const entry = deck.tally[verb];
         if (!entry?.count) return null;
-        return <div key={verb} className="grid grid-cols-[84px_1fr_auto] items-center gap-2 p-1.5" style={{ borderRadius: 3, background: "var(--lm-surface-1)" }}>
-          <span className="pl-1 text-[9px] font-extrabold uppercase tracking-[0.14em]" style={mono}>{VERB_LABEL[verb]}</span>
+        return <div key={verb} className="grid grid-cols-[84px_1fr_auto] items-center gap-2 rounded-[14px] p-1.5" style={GLASS}>
+          <span className="pl-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em]" style={mono}>{VERB_LABEL[verb]}</span>
           <span className="flex gap-0.5 overflow-hidden">{entry.thumbs.slice(-5).map((url, index) =>
-            <img key={`${url}-${index}`} src={url} alt="" className="h-5 w-[34px] shrink-0 object-cover" style={{ borderRadius: 1 }} />)}</span>
-          <span className="pr-1 text-[15px] font-extrabold" style={mono}>{entry.count}</span>
+            <img key={`${url}-${index}`} src={url} alt="" className="h-5 w-[34px] shrink-0 object-cover" style={{ borderRadius: 4 }} />)}</span>
+          <span className="pr-1.5 text-[15px] font-extrabold" style={mono}>{entry.count}</span>
         </div>;
       })}
     </div>
-    <button type="button" onClick={onAgain} className="mt-5 h-[50px] text-[12px] font-black uppercase tracking-[0.16em] active:scale-[0.99]"
-      style={{ ...mono, borderRadius: 4, background: "var(--lm-ink)", color: "var(--lm-paper)" }}>Deal another</button>
-    <button type="button" onClick={onHome} className="mt-1.5 h-[46px] text-[11px] font-bold uppercase tracking-[0.16em]"
-      style={{ ...mono, borderRadius: 4, border: "1px solid var(--lm-border-strong)", color: "var(--lm-text-secondary)" }}>Decks</button>
+    <button type="button" onClick={onAgain} className="mt-5 h-[52px] rounded-full text-[12px] font-black uppercase tracking-[0.16em] active:scale-[0.99]"
+      style={{ ...mono, background: "#fff", color: "#0a0908" }}>Deal another</button>
+    <button type="button" onClick={onHome} className="mt-2 h-[48px] rounded-full text-[11px] font-bold uppercase tracking-[0.16em]"
+      style={{ ...mono, ...GLASS }}>Decks</button>
   </div>;
 }

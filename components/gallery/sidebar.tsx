@@ -37,6 +37,7 @@ import {
   Newspaper,
   SlidersHorizontal,
   Send,
+  Shuffle,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -722,6 +723,9 @@ export function GallerySidebar({
         )}
         {inboxOpenCount !== undefined && (
           <NavItem icon={Layers} label="Decisions" href="/inbox" active={false} collapsed={collapsed} badge={inboxOpenCount} />
+        )}
+        {inboxOpenCount !== undefined && (
+          <NavItem icon={Shuffle} label="Swipe" href="/swipe" active={false} collapsed={collapsed} />
         )}
         {tasksOpenCount !== undefined && (
           <NavItem icon={ListChecks} label="Tasks" href="/tasks" active={false} collapsed={collapsed} badge={tasksOpenCount} />

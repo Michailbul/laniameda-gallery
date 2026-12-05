@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { Home, Layers, LayoutGrid, Moon, Search, Plus, Sun, User, X } from "lucide-react";
+import { Home, Layers, LayoutGrid, Moon, Search, Plus, Shuffle, Sun, User, X } from "lucide-react";
 import { TelegramLoginButton } from "./telegram-login-button";
 import { useTheme } from "@/lib/use-theme";
 import { isGalleryPath } from "@/lib/gallery-routes";
@@ -271,6 +271,20 @@ export function MobileBottomNav({ onAddClick, onSearchClick, searchActive = fals
                   {theme}
                 </span>
               </button>
+
+              {/* The swipe sorter: the vault one frame at a time, one thumb */}
+              {inboxOpenCount !== undefined && (
+                <Link
+                  href="/swipe"
+                  onClick={() => setProfileOpen(false)}
+                  className="-mt-4 mb-4 flex w-full items-center gap-3 py-2 text-[10px] font-semibold uppercase tracking-[0.18em]"
+                  style={{ fontFamily: "var(--font-mono)", color: "var(--text-tertiary)", borderBottom: "1px solid var(--border-subtle)" }}
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  <span>swipe</span>
+                  <span className="ml-auto" style={{ color: "var(--text-secondary)" }}>sort the gallery</span>
+                </Link>
+              )}
 
               {user ? (
                 <div className="flex flex-col gap-4">
