@@ -138,17 +138,27 @@ body:has([data-theme="cassandra"]) { background: #0b141b; }
 .rv-brand h1 { margin: 0; font: 800 18px/1.05 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
 .rv-brand p { margin: 7px 0 0; font: 500 10px/1.4 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
 
-.rv-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 10px; background: var(--surface); }
+/* Three sections must fit the 272px sidebar: each tab sizes to its word
+   (never an equal third), the count sits under the word, and a long word
+   shrinks rather than spilling past the panel. */
+.rv-seg { display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: var(--surface); }
 .rv-seg button {
-  height: 40px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  padding: 0 4px;
   border-radius: 8px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  font: 800 11px/1 var(--sans);
-  letter-spacing: 0.13em;
+  gap: 5px;
+  font: 800 10.5px/1 var(--sans);
+  letter-spacing: 0.07em;
   text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   transition: background 0.15s, color 0.15s;
 }
@@ -157,7 +167,7 @@ body:has([data-theme="cassandra"]) { background: #0b141b; }
 .rv-seg b { font: 500 10px/1 var(--mono); letter-spacing: 0; opacity: 0.6; }
 
 .rv-nav { display: flex; flex-direction: column; gap: 1px; margin: 0 -4px; }
-.rv-area { padding: 16px 12px 6px; font: 500 9.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
+.rv-area { padding: 16px 12px 6px; font: 500 9.5px/1.45 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
 .rv-folder {
   position: relative;
   display: flex;
