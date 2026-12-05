@@ -34,9 +34,12 @@ export type PublicMode = (typeof PUBLIC_MODES)[number]["id"];
 export const isPublicMode = (value: string): value is PublicMode =>
   PUBLIC_MODES.some((entry) => entry.id === value);
 
+/** The worlds now live on the portfolio site (5 Dec 2026); the gallery view forwards there. */
+export const PORTFOLIO_WORLDS_URL = "https://www.mishabuloichyk.com/worlds";
+
 /** Every mode is a real URL, so a view can be linked, bookmarked and shared. */
 export const publicModePath = (mode: PublicMode) =>
-  `${SELECTED_WORK_PATH}/${mode}`;
+  mode === "worlds" ? PORTFOLIO_WORLDS_URL : `${SELECTED_WORK_PATH}/${mode}`;
 
 /** Where the public surface starts. The bare selected-work path redirects here
  *  so each view has exactly one canonical URL instead of Featured having two. */

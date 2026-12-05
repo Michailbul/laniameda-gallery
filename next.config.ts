@@ -21,7 +21,15 @@ const nextConfig: NextConfig = {
     };
   },
   async redirects() {
-    return [{ source: "/w/liz", destination: "/w/dear-annete", permanent: true }];
+    return [
+      { source: "/w/liz", destination: "/w/dear-annete", permanent: true },
+      // The public worlds moved to the portfolio site (5 Dec 2026).
+      {
+        source: "/misha.buloy/selected_work/worlds",
+        destination: "https://www.mishabuloichyk.com/worlds",
+        permanent: false,
+      },
+    ];
   },
   // __dirname is undefined in ESM contexts on Vercel; use cwd for tracing root.
   outputFileTracingRoot: path.join(process.cwd()),
