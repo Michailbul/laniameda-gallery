@@ -149,7 +149,10 @@ export default defineSchema({
     .index("by_owner_open_stray_rand", ["ownerUserId", "open", "stray", "rand"])
     .index("by_owner_open_world_rand", ["ownerUserId", "open", "world", "rand"])
     .index("by_owner_world_group_open", ["ownerUserId", "world", "group", "open"])
-    .index("by_owner_proposal", ["ownerUserId", "proposal"]),
+    .index("by_owner_proposal", ["ownerUserId", "proposal"])
+    // Battles draw from every styled frame, decided or not.
+    .index("by_owner_stray_rand", ["ownerUserId", "stray", "rand"])
+    .index("by_owner_world_rand", ["ownerUserId", "world", "rand"]),
   // Where a swiped frame can go: the site's worlds (with their looks and
   // codes, for "nearest by look"), world seeds and the free shelves. A world
   // that is also a gallery world carries its key; a seed or shelf its folder.
@@ -174,7 +177,7 @@ export default defineSchema({
     ownerUserId: v.string(), clientId: v.string(),
     assetId: v.optional(v.id("assets")),
     verb: v.union(
-      v.literal("file"), v.literal("grow"), v.literal("drop"), v.literal("public"),
+      v.literal("keep"), v.literal("file"), v.literal("grow"), v.literal("drop"), v.literal("public"),
       v.literal("best"), v.literal("later"), v.literal("character"), v.literal("promote"),
     ),
     target: v.optional(v.string()), targetName: v.optional(v.string()),
@@ -186,6 +189,25 @@ export default defineSchema({
   }).index("by_owner_client", ["ownerUserId", "clientId"])
     .index("by_owner_at", ["ownerUserId", "at"])
     .index("by_asset_at", ["assetId", "at"]),
+  // Battle (/swipe, king of the hill): Michael taps the better of two frames;
+  // the winner takes points from the loser (Elo, start 1000). One score per
+  // frame; `world` is the site world it sits in, for a ladder per world.
+  swipeRatings: defineTable({
+    ownerUserId: v.string(), assetId: v.id("assets"), world: v.string(),
+    rating: v.number(), games: v.number(), wins: v.number(), losses: v.number(),
+    updatedAt: v.number(),
+  }).index("by_asset", ["assetId"])
+    .index("by_owner_rating", ["ownerUserId", "rating"])
+    .index("by_owner_world_rating", ["ownerUserId", "world", "rating"]),
+  // Every battle with the points it moved, so undo gives them back; clientId
+  // makes a replayed offline queue harmless.
+  swipeBattles: defineTable({
+    ownerUserId: v.string(), clientId: v.string(),
+    winnerId: v.id("assets"), loserId: v.id("assets"), scope: v.string(),
+    winnerPoints: v.number(), loserPoints: v.number(),
+    session: v.optional(v.string()), at: v.number(), undoneAt: v.optional(v.number()),
+  }).index("by_owner_client", ["ownerUserId", "clientId"])
+    .index("by_owner_at", ["ownerUserId", "at"]),
   // One row per hard-deleted asset, written in the same transaction as the
   // delete (assets.recordAssetDeletion): what it was, where it was filed, who
   // deleted it and through which path. World assets also get an

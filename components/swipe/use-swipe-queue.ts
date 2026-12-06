@@ -7,17 +7,18 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SwipeVerb } from "@/lib/swipe";
 
-// Swipes are made on the metro: every one goes into a queue kept in the
-// phone's storage first and is sent when there is signal. Each carries its own
-// id, so a resend after a tunnel or a reload is applied once. Undo of a swipe
-// that has not left the phone just takes it out of the queue.
+// Swipes and battles are made on the metro: every one goes into a queue kept
+// in the phone's storage first and is sent when there is signal. Each carries
+// its own id, so a resend after a tunnel or a reload is applied once. Undo of
+// one that has not left the phone just takes it out of the queue.
 
 export type DecideOp = {
   kind: "decide"; clientId: string; assetId?: Id<"assets">; verb: SwipeVerb;
   target?: string; targetName?: string; at: number;
 };
-type UndoOp = { kind: "undo"; clientId: string; at: number };
-type Op = DecideOp | UndoOp;
+export type BattleOp = { kind: "battle"; clientId: string; winnerId: Id<"assets">; loserId: Id<"assets">; scope: string; at: number };
+type UndoOp = { kind: "undo" | "unbattle"; clientId: string; at: number };
+type Op = DecideOp | BattleOp | UndoOp;
 
 const OPS_KEY = "lm-swipe-ops-v1";
 const BATCH = 24;
@@ -52,6 +53,8 @@ export function useSwipeQueue(ownerUserId: string, onRefused: (clientId: string,
   const { isAuthenticated } = useConvexAuth();
   const decide = useMutation(api.swipe.decide);
   const undo = useMutation(api.swipe.undo);
+  const battle = useMutation(api.swipe.battle);
+  const undoBattles = useMutation(api.swipe.undoBattles);
   const ops = useRef<Op[]>([]);
   const inflight = useRef(new Set<Op>());
   const busy = useRef(false);
@@ -86,6 +89,11 @@ export function useSwipeQueue(ownerUserId: string, onRefused: (clientId: string,
             const decisions = (run as DecideOp[]).map(({ clientId, assetId, verb, target, targetName, at }) => ({ clientId, assetId, verb, target, targetName, at }));
             const results = await decide({ ownerUserId, session, decisions });
             for (const result of results) if (!result.ok) refused.current(result.clientId, result.error ?? "Refused.");
+          } else if (head.kind === "battle") {
+            const results = await battle({ ownerUserId, session, results: (run as BattleOp[]).map(({ clientId, winnerId, loserId, scope, at }) => ({ clientId, winnerId, loserId, scope, at })) });
+            for (const result of results) if (!result.ok) refused.current(result.clientId, result.error ?? "Refused.");
+          } else if (head.kind === "unbattle") {
+            await undoBattles({ ownerUserId, clientIds: run.map((op) => op.clientId) });
           } else {
             await undo({ ownerUserId, clientIds: run.map((op) => op.clientId) });
           }
@@ -107,7 +115,7 @@ export function useSwipeQueue(ownerUserId: string, onRefused: (clientId: string,
     } finally {
       busy.current = false;
     }
-  }, [commit, decide, isAuthenticated, ownerUserId, session, undo]);
+  }, [battle, commit, decide, isAuthenticated, ownerUserId, session, undo, undoBattles]);
 
   useEffect(() => {
     ops.current = load();
@@ -129,20 +137,23 @@ export function useSwipeQueue(ownerUserId: string, onRefused: (clientId: string,
     return () => clearInterval(timer);
   }, [flush, online]);
 
-  const enqueue = useCallback((next: DecideOp[]) => {
+  const enqueue = useCallback((next: (DecideOp | BattleOp)[]) => {
     commit([...ops.current, ...next]);
     void flush();
   }, [commit, flush]);
 
-  /** Takes swipes back: still on the phone, they just leave the queue. */
-  const takeBack = useCallback((clientIds: string[]) => {
+  /** Takes swipes or battles back: still on the phone, they just leave the queue. */
+  const takeBack = useCallback((clientIds: string[], kind: "decide" | "battle" = "decide") => {
     const ids = new Set(clientIds);
-    const waiting = ops.current.filter((op) => op.kind === "decide" && ids.has(op.clientId) && !inflight.current.has(op));
+    const waiting = ops.current.filter((op) => op.kind === kind && ids.has(op.clientId) && !inflight.current.has(op));
     const local = new Set(waiting.map((op) => op.clientId));
-    const undos: UndoOp[] = clientIds.filter((id) => !local.has(id)).map((clientId) => ({ kind: "undo", clientId, at: Date.now() }));
+    const undos: UndoOp[] = clientIds.filter((id) => !local.has(id))
+      .map((clientId) => ({ kind: kind === "battle" ? "unbattle" : "undo", clientId, at: Date.now() }));
     commit([...ops.current.filter((op) => !waiting.includes(op)), ...undos]);
     void flush();
   }, [commit, flush]);
 
   return { enqueue, takeBack, pending, online };
 }
+
+export type SwipeQueue = ReturnType<typeof useSwipeQueue>;

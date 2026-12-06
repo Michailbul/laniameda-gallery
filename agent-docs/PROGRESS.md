@@ -2,11 +2,22 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ---
 
 ## ✔ Shipped
+
+### 2026-12-06 — Swipe: yes/no decks, Battle and Ladder (branch `feat/swipe-battle`)
+- Every swipe card asks one question: Keep it? (right keeps, left drops) or
+  New world? / Into X? / Cinematic shelf? (right grows or moves, left keeps).
+  Down = later. A look is one card for all its frames.
+- Battle: two frames, no text, sized by their shapes to fill the phone; the
+  winner stays, a challenger replaces the loser, six wins retire the king.
+  Elo scores in `swipeRatings`, games in `swipeBattles`, both undoable.
+- Ladder: best and worst by score, per world; the worst feed a bottom deck.
+  Agents read it at `GET /api/agent/swipe?view=ladder`.
+- Spec: `agent-docs/features/swipe-sorter/README.md`.
 
 ### 2026-12-05 — Swipe sorter on the phone (branch `feat/swipe-sorter`)
 - `/swipe`: a Tinder-style deck over the vault in a liquid-glass look. Right =

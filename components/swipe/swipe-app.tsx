@@ -1,20 +1,24 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ArrowDown, ArrowLeft, Check, ChevronDown, ChevronLeft, Loader2, Sprout, Star, Undo2, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, ChevronLeft, Loader2, Trophy, Undo2, WifiOff, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { InboxGate, display, mono } from "@/components/inbox/inbox-ui";
 import { ZoomViewer } from "@/components/inbox/zoom-viewer";
 import { SWIPE_DECK_SIZE, VERB_LABEL, seedKeyOf, type SwipeDeckMode, type SwipeVerb } from "@/lib/swipe";
-import { FLY_MS, GLASS, SWIPE_COLORS, SwipeStage, type Sector, type SwipeCardData, type ThrowTarget } from "./swipe-card";
+import { Dealing, FLY_MS, GLASS, SWIPE_COLORS, SwipeStage, readJson, writeJson, type Say, type Sector, type Stamps, type SwipeCardData } from "./swipe-card";
 import { GrowSheet, HoldSheet, NoteSheet, WorldSheet, type SwipeDestination } from "./swipe-sheets";
-import { newClientId, useSwipeQueue, type DecideOp } from "./use-swipe-queue";
+import { newClientId, useSwipeQueue, type DecideOp, type SwipeQueue } from "./use-swipe-queue";
 
-type Rail = SwipeCardData["rail"][number];
+// Battle and the ladder load only when opened.
+// Battle and Ladder load only when opened (React.lazy: no extra first-load chunk).
+const BattleScreen = lazy(() => import("./swipe-battle").then((mod) => ({ default: mod.BattleScreen })));
+const LadderScreen = lazy(() => import("./swipe-battle").then((mod) => ({ default: mod.LadderScreen })));
+
 type Tally = Partial<Record<SwipeVerb, { count: number; thumbs: string[] }>>;
 type Step = { index: number; clientIds: string[]; verb: SwipeVerb; count: number; requeuedAt?: number };
 type Deck = {
@@ -23,35 +27,14 @@ type Deck = {
   exhausted: boolean; startedAt: number;
 };
 type Toast = { key: number; text: string; undo?: boolean; tone: "ok" | "error" };
-type Sheet = { kind: "world" } | { kind: "grow" } | { kind: "hold"; frame: number } | { kind: "note"; frame: number } | null;
+type Sheet = { kind: "world" } | { kind: "grow" } | { kind: "hold" } | { kind: "note" } | null;
+type Screen = { kind: "home" } | { kind: "deck" } | { kind: "battle"; world?: string; label: string } | { kind: "ladder"; world?: string };
 
-const DECK_KEY = "lm-swipe-deck-v1";
+const DECK_KEY = "lm-swipe-deck-v2";
 const DESTS_KEY = "lm-swipe-dests-v1";
 const TOP_UP_AT = 6;
 
-const readJson = <T,>(key: string): T | null => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) as T : null;
-  } catch {
-    return null;
-  }
-};
-const writeJson = (key: string, value: unknown) => {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch { /* storage blocked: the deck lives in memory */ }
-};
-
 const startOfToday = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime(); };
-
-// Agents' notes can carry record ids; Michael reads only the words.
-const plainWhy = (text: string) => text
-  .replace(/\b(?:asset:)?[a-z0-9]{24,}\b/g, "")
-  .replace(/\s{2,}/g, " ")
-  .replace(/[\s:;,·-]+$/, "")
-  .trim();
 
 export function SwipeApp() {
   return <InboxGate title="Swipe" prompt="Sign in to sort the gallery">{(ownerUserId) => <Sorter ownerUserId={ownerUserId} />}</InboxGate>;
@@ -61,16 +44,16 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
   const convex = useConvex();
   const { isAuthenticated } = useConvexAuth();
   const [deck, setDeck] = useState<Deck | null>(() => readJson<Deck>(DECK_KEY));
-  const [screen, setScreen] = useState<"home" | "deck">("home");
+  const [screen, setScreen] = useState<Screen>({ kind: "home" });
   const [loading, setLoading] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const topping = useRef(false);
 
-  const say = useCallback((text: string, options: { undo?: boolean; tone?: Toast["tone"] } = {}) => {
+  const say = useCallback<Say>((text, options = {}) => {
     clearTimeout(toastTimer.current);
     setToast({ key: Date.now(), text, undo: options.undo, tone: options.tone ?? "ok" });
-    toastTimer.current = setTimeout(() => setToast(null), options.tone === "error" ? 6000 : 4000);
+    toastTimer.current = setTimeout(() => setToast(null), options.tone === "error" ? 6000 : 3200);
   }, []);
   const onRefused = useCallback((_clientId: string, message: string) => say(`Not saved: ${message}`, { tone: "error" }), [say]);
   const queue = useSwipeQueue(ownerUserId, onRefused);
@@ -89,9 +72,9 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
       const cards = await fetchCards(mode, world, []);
       setDeck({
         mode, world, label, cards, index: 0, tally: {}, steps: [], exhausted: cards.length < SWIPE_DECK_SIZE / 2,
-        seen: cards.flatMap((card) => card.frames.map((frame) => frame.assetId)), startedAt: Date.now(),
+        seen: cards.map((card) => card.id), startedAt: Date.now(),
       });
-      setScreen("deck");
+      setScreen({ kind: "deck" });
     } catch {
       say("No signal. The deck comes when the train surfaces.", { tone: "error" });
     } finally {
@@ -105,55 +88,65 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
     if (deck.cards.length - deck.index > TOP_UP_AT) return;
     topping.current = true;
     const { mode, world, seen, startedAt } = deck;
-    fetchCards(mode, world, seen)
+    fetchCards(mode, world, seen.filter((id) => !id.startsWith("look:")))
       .then((more) => setDeck((prev) => {
         if (!prev || prev.startedAt !== startedAt) return prev;
         const known = new Set(prev.seen);
-        const fresh = more.filter((card) => card.frames.every((frame) => !known.has(frame.assetId)));
-        return {
-          ...prev, cards: [...prev.cards, ...fresh], exhausted: fresh.length === 0,
-          seen: [...prev.seen, ...fresh.flatMap((card) => card.frames.map((frame) => frame.assetId))],
-        };
+        const fresh = more.filter((card) => !known.has(card.id));
+        return { ...prev, cards: [...prev.cards, ...fresh], exhausted: fresh.length === 0, seen: [...prev.seen, ...fresh.map((card) => card.id)] };
       }))
       .catch(() => { /* no signal: try again on the next card */ })
       .finally(() => { topping.current = false; });
   }, [deck, fetchCards, isAuthenticated]);
 
+  const home = useCallback(() => setScreen({ kind: "home" }), []);
+
   return <main className="relative mx-auto flex h-dvh w-full max-w-[560px] flex-col overflow-hidden"
-    style={{ background: "var(--lm-paper)", color: "var(--lm-text-primary)", overscrollBehavior: "none" }}>
-    {screen === "deck" && deck
+    style={{ background: "#0a0908", color: "#fff", overscrollBehavior: "none" }}>
+    {screen.kind === "deck" && deck
       ? <DeckScreen ownerUserId={ownerUserId} deck={deck} setDeck={setDeck} queue={queue} say={say}
-          onHome={() => setScreen("home")} onAgain={() => void startDeck(deck.mode, deck.label, deck.world)} />
-      : <HomeScreen ownerUserId={ownerUserId} deck={deck} loading={loading} pending={queue.pending} online={queue.online}
-          onStart={(mode, label, world) => void startDeck(mode, label, world)} onResume={() => setScreen("deck")} />}
+          onHome={home} onAgain={() => void startDeck(deck.mode, deck.label, deck.world)} />
+      : screen.kind === "battle"
+        ? <Suspense fallback={<Dealing />}><BattleScreen ownerUserId={ownerUserId} world={screen.world} label={screen.label} queue={queue} say={say}
+            onHome={home} onLadder={() => setScreen({ kind: "ladder", world: screen.world })} /></Suspense>
+        : screen.kind === "ladder"
+          ? <Suspense fallback={<Dealing />}><LadderScreen ownerUserId={ownerUserId} world={screen.world} onHome={home}
+              onWorld={(world) => setScreen({ kind: "ladder", world })}
+              onBattle={() => setScreen({ kind: "battle", world: screen.world, label: "Battle" })}
+              onBottom={(world, label) => void startDeck("bottom", label, world)} loading={loading} /></Suspense>
+          : <HomeScreen ownerUserId={ownerUserId} deck={deck} loading={loading} pending={queue.pending} online={queue.online}
+              onStart={(mode, label, world) => void startDeck(mode, label, world)} onResume={() => setScreen({ kind: "deck" })}
+              onBattle={(world, label) => setScreen({ kind: "battle", world, label })} onLadder={() => setScreen({ kind: "ladder" })} />}
     {toast && <div key={toast.key} role="status" className="pointer-events-none absolute inset-x-3 z-40 flex justify-center"
-      style={{ bottom: "calc(118px + env(safe-area-inset-bottom))" }}>
-      <div className="pointer-events-auto flex max-w-full items-center gap-3 px-3 py-2.5 text-[10.5px] font-bold uppercase tracking-[0.1em] shadow-2xl"
-        style={{ ...mono, borderRadius: 4, background: toast.tone === "error" ? SWIPE_COLORS.drop : "var(--lm-ink)", color: "var(--lm-paper)" }}>
+      style={{ top: "calc(58px + env(safe-area-inset-top))" }}>
+      <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full py-2 pl-4 pr-2 text-[10.5px] font-bold uppercase tracking-[0.1em] shadow-2xl"
+        style={{ ...mono, ...GLASS, ...(toast.tone === "error" ? { background: SWIPE_COLORS.drop, color: "#1a0b0b" } : {}) }}>
         <span className="truncate">{toast.text}</span>
-        {toast.undo && <button type="button" className="shrink-0 underline underline-offset-4" onClick={() => window.dispatchEvent(new Event("lm-swipe-undo"))}>Undo</button>}
+        {toast.undo && <button type="button" className="shrink-0 rounded-full px-3 py-1.5" style={{ background: "rgba(255,255,255,.9)", color: "#0a0908" }}
+          onClick={() => window.dispatchEvent(new Event("lm-swipe-undo"))}>Undo</button>}
       </div>
     </div>}
   </main>;
 }
 
-/* ── Home: the decks ─────────────────────────────────────────────────────── */
+/* ── Home ────────────────────────────────────────────────────────────────── */
 
-function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onResume }: {
+function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onResume, onBattle, onLadder }: {
   ownerUserId: string; deck: Deck | null; loading: string | null; pending: number; online: boolean;
   onStart: (mode: SwipeDeckMode, label: string, world?: string) => void; onResume: () => void;
+  onBattle: (world: string | undefined, label: string) => void; onLadder: () => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
   const [since] = useState(startOfToday);
   const [now] = useState(() => Math.floor(Date.now() / 3_600_000) * 3_600_000);
   const overview = useQuery(api.swipe.overview, isAuthenticated ? { ownerUserId, since, now } : "skip");
   const left = deck ? Math.max(0, deck.cards.length - deck.index) : 0;
+  const ambient = overview?.covers.battle[0] ?? overview?.covers.shuffle[0];
+  const battle = overview?.covers.battle ?? [];
 
-  const ambient = overview?.covers.shuffle[0];
-
-  return <div data-theme="dark" className="relative min-h-0 flex-1 overflow-hidden" style={{ background: "#0a0908", color: "#fff" }}>
+  return <div data-theme="dark" className="relative min-h-0 flex-1 overflow-hidden">
     {ambient && <img src={ambient} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-      style={{ filter: "blur(40px) saturate(140%) brightness(.42)", transform: "scale(1.2)" }} />}
+      style={{ filter: "blur(40px) saturate(140%) brightness(.38)", transform: "scale(1.2)" }} />}
     <div className="relative h-full overflow-y-auto pb-10" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <header className="flex h-12 items-center justify-between px-3 pt-1">
         <Link href="/" className="inline-flex h-8 items-center gap-1 rounded-full pl-2 pr-3.5 text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, ...GLASS }}>
@@ -170,7 +163,7 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
       <div className="px-4 pt-3">
         <h1 className="text-[48px] font-black uppercase leading-[0.84] tracking-[-0.045em]" style={display}>Swipe</h1>
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.13em] opacity-70" style={mono}>
-          {overview ? <>{overview.open.toLocaleString("en")} frames to sort · <b className="opacity-100">{overview.today}</b> today</> : "Counting frames…"}
+          {overview ? <>{overview.open.toLocaleString("en")} to sort · <b className="opacity-100">{overview.today}</b> swiped · <b className="opacity-100">{overview.battles}</b> battles today</> : "Counting frames…"}
         </p>
       </div>
 
@@ -184,19 +177,61 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
         <ArrowLeft size={18} className="rotate-180" aria-hidden />
       </button>}
 
-      <div className="mt-4 grid grid-cols-2 gap-2 px-3">
+      {/* Battle: two frames, tap the better one. */}
+      <button type="button" onClick={() => onBattle(undefined, "All worlds")}
+        className="relative mx-3 mt-4 block w-[calc(100%-24px)] overflow-hidden text-left active:scale-[0.99]"
+        style={{ borderRadius: 22, aspectRatio: "16 / 10", background: "rgba(255,255,255,.06)", boxShadow: "0 10px 28px rgba(0,0,0,.35)" }}>
+        <span className="absolute inset-0 grid grid-rows-2 gap-[3px]">
+          {battle.slice(0, 2).map((url) => <img key={url} src={url} alt="" decoding="async" className="h-full w-full object-cover" />)}
+        </span>
+        <span className="absolute left-1/2 top-1/2 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[12px] font-black"
+          style={{ ...display, background: "#FFF4EA", color: "#191919", boxShadow: "0 6px 20px rgba(0,0,0,.45)" }}>VS</span>
+        <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ background: "linear-gradient(transparent, rgba(0,0,0,.8))" }} />
+        <span className="absolute inset-x-3 bottom-3">
+          <span className="block text-[24px] font-black uppercase leading-none tracking-[-0.02em]" style={display}>Battle</span>
+          <span className="mt-1.5 block text-[8.5px] font-bold uppercase tracking-[0.13em] opacity-75" style={mono}>Tap the better one · the winner stays</span>
+        </span>
+      </button>
+      {overview && overview.worlds.length > 0 && <div className="mt-2 flex gap-1.5 overflow-x-auto px-3 pb-1" style={{ scrollbarWidth: "none" }}>
+        {overview.worlds.map((world) => <button key={world.key} type="button" onClick={() => onBattle(world.key, world.name)}
+          className="flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3.5 active:scale-[0.97]" style={GLASS}>
+          {world.cover ? <img src={world.cover} alt="" loading="lazy" className="h-8 w-8 rounded-full object-cover" /> : <span className="h-8 w-8 rounded-full" style={{ background: "rgba(255,255,255,.1)" }} />}
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.06em]" style={display}>{world.name}</span>
+        </button>)}
+      </div>}
+
+      <button type="button" onClick={onLadder}
+        className="mx-3 mt-3 flex h-[72px] w-[calc(100%-24px)] items-center gap-3 overflow-hidden rounded-[22px] p-2 pr-4 text-left active:scale-[0.99]" style={GLASS}>
+        <span className="flex h-full shrink-0 gap-[3px] overflow-hidden rounded-[15px]">
+          {(overview?.covers.ladder.length ? overview.covers.ladder : [undefined]).map((url, index) => url
+            ? <img key={url} src={url} alt="" loading="lazy" className="h-full w-12 object-cover" />
+            : <span key={index} className="grid h-full w-14 place-items-center" style={{ background: "rgba(255,255,255,.08)" }}><Trophy size={18} style={{ color: "#E8A838" }} /></span>)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[18px] font-black uppercase leading-none tracking-[-0.02em]" style={display}>Ladder</span>
+          <span className="mt-1.5 block text-[8.5px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>Best and worst by score</span>
+        </span>
+        <ArrowLeft size={16} className="shrink-0 rotate-180 opacity-70" aria-hidden />
+      </button>
+
+      <div className="mt-7 px-4 text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-60" style={mono}>Keep or drop</div>
+      <div className="mt-2.5 grid grid-cols-2 gap-2 px-3">
         <DeckTile wide label="Shuffle" sub={overview ? `Everything, at random · ${overview.open.toLocaleString("en")}` : "Everything, at random"}
           covers={overview?.covers.shuffle} busy={loading === "Shuffle"} onClick={() => onStart("shuffle", "Shuffle")} />
-        <DeckTile label="Strays" sub={overview ? `${overview.strays} with the agents' pick` : "With the agents' pick"}
-          covers={overview?.covers.strays} busy={loading === "Strays"} onClick={() => onStart("strays", "Strays")} />
-        <DeckTile label="Looks" sub="One look, one swipe"
-          covers={overview?.covers.looks} busy={loading === "Looks"} onClick={() => onStart("looks", "Looks")} />
-        <DeckTile wide label="New" sub={overview ? `Saved in the last two weeks · ${overview.newCount >= 1000 ? "1,000+" : overview.newCount}` : "Saved in the last two weeks"}
+        <DeckTile label="Clean up" sub={overview ? `Strays · ${overview.cleanup.toLocaleString("en")}` : "Strays"}
+          covers={overview?.covers.cleanup} busy={loading === "Clean up"} onClick={() => onStart("cleanup", "Clean up")} />
+        <DeckTile label="New" sub={overview ? `Last two weeks · ${overview.newCount >= 1000 ? "1,000+" : overview.newCount}` : "Last two weeks"}
           covers={overview?.covers.new} busy={loading === "New"} onClick={() => onStart("new", "New")} />
       </div>
 
+      <div className="mt-7 px-4 text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-60" style={mono}>Grow or not</div>
+      <div className="mt-2.5 grid grid-cols-2 gap-2 px-3">
+        <DeckTile wide label="World seeds" sub={overview ? `Looks that could be worlds · ${overview.seeds}` : "Looks that could be worlds"}
+          covers={overview?.covers.seeds} busy={loading === "World seeds"} onClick={() => onStart("seeds", "World seeds")} />
+      </div>
+
       {overview && overview.worlds.length > 0 && <>
-        <div className="mt-7 px-4 text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-60" style={mono}>One world</div>
+        <div className="mt-7 px-4 text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-60" style={mono}>One world · keep or drop</div>
         <div className="mt-2.5 grid grid-cols-2 gap-2 px-3">
           {overview.worlds.map((world) => <button key={world.key} type="button" onClick={() => onStart("world", world.name, world.key)}
             className="relative overflow-hidden text-left active:scale-[0.98]" style={{ borderRadius: 18, aspectRatio: "4 / 3", background: "rgba(255,255,255,.06)" }}>
@@ -212,7 +247,7 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
       </>}
 
       <div className="mt-7 px-4 text-[9px] font-semibold uppercase leading-relaxed tracking-[0.12em] opacity-45" style={mono}>
-        → yes · ← drop · ↑ public · ↓ later · tap = big · hold = more
+        → yes · ← no · ↓ later · tap = big · hold = more
       </div>
     </div>
   </div>;
@@ -238,13 +273,17 @@ function DeckTile({ label, sub, covers, wide, busy, onClick }: {
   </button>;
 }
 
-/* ── The deck ────────────────────────────────────────────────────────────── */
+/* ── The deck: one question, left no, right yes ──────────────────────────── */
 
-type Queue = ReturnType<typeof useSwipeQueue>;
+const STAMPS: Record<SwipeCardData["ask"]["yes"], Stamps> = {
+  keep: { right: "Keep", left: "Drop", down: "Later" },
+  grow: { right: "Grow", left: "No", down: "Later" },
+  file: { right: "Move", left: "No", down: "Later" },
+};
 
 function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }: {
-  ownerUserId: string; deck: Deck; setDeck: React.Dispatch<React.SetStateAction<Deck | null>>; queue: Queue;
-  say: (text: string, options?: { undo?: boolean; tone?: Toast["tone"] }) => void; onHome: () => void; onAgain: () => void;
+  ownerUserId: string; deck: Deck; setDeck: React.Dispatch<React.SetStateAction<Deck | null>>; queue: SwipeQueue;
+  say: Say; onHome: () => void; onAgain: () => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
   const live = useQuery(api.swipe.destinations, isAuthenticated ? { ownerUserId } : "skip");
@@ -255,9 +294,8 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
   const addNote = useMutation(api.assetComments.addAssetComment);
 
   const [fly, setFly] = useState<Sector | null>(null);
-  const [out, setOut] = useState<Set<string>>(new Set());
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [zoom, setZoom] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(false);
   const card = deck.cards[deck.index] as SwipeCardData | undefined;
   const nextCard = deck.cards[deck.index + 1] as SwipeCardData | undefined;
   const curator = access?.curator ?? true;
@@ -265,37 +303,20 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
   // The next three cards load while this one is judged.
   useEffect(() => {
     for (const next of deck.cards.slice(deck.index + 1, deck.index + 4)) {
-      for (const frame of next.frames) {
-        for (const url of next.kind === "look" ? [frame.small] : [frame.src, frame.small]) {
-          if (url) { const image = new Image(); image.decoding = "async"; image.src = url; }
-        }
+      for (const url of [next.frame.src, ...(next.ask.strip?.thumbs ?? [])]) {
+        if (url) { const image = new Image(); image.decoding = "async"; image.src = url; }
       }
     }
   }, [deck.cards, deck.index]);
 
-  const proposed: Rail | undefined = card?.rail[0];
-  const now = card?.rail.find((entry) => entry.role === "now") ?? (proposed && proposed.kind !== "archive" && card?.home.key === proposed.key ? proposed : undefined);
-  const publicTarget = proposed && proposed.kind !== "archive" ? proposed : now;
-  // Right is always yes, left always drop, as on Tinder. When the agents say
-  // drop, yes keeps the frame where it is.
-  const agentsDrop = proposed?.action === "drop";
-  const yes = agentsDrop ? now : proposed;
-  // The two top corners: the other places it could live, nearest first.
-  const corners = (card?.rail ?? []).filter((entry) => entry.kind !== "archive" && entry.action !== "drop" && entry !== yes).slice(0, 2);
-
-  const decide = useCallback((verb: SwipeVerb, target?: { key: string; name: string; newName?: string }) => {
+  const decide = useCallback((verb: SwipeVerb, target?: { key?: string; name?: string; newName?: string }) => {
     if (!card) return;
-    const frames = card.frames.filter((frame) => !out.has(frame.assetId));
-    if (frames.length === 0) {
-      if (verb === "later") { setDeck((prev) => prev && { ...prev, index: prev.index + 1 }); setOut(new Set()); }
-      else say("Every frame is out. Throw it down to skip the look.");
-      return;
-    }
     const at = Date.now();
-    const ops: DecideOp[] = frames.map((frame) => ({
-      kind: "decide", clientId: newClientId(), assetId: frame.assetId, verb, target: target?.key, targetName: target?.newName, at,
+    // "Later" changes nothing in the gallery: the card just comes back.
+    const ops: DecideOp[] = verb === "later" ? [] : card.members.map((assetId) => ({
+      kind: "decide", clientId: newClientId(), assetId, verb, target: target?.key, targetName: target?.newName, at,
     }));
-    queue.enqueue(ops);
+    if (ops.length) queue.enqueue(ops);
     const advance = verb !== "character";
     setDeck((prev) => {
       if (!prev) return prev;
@@ -306,17 +327,16 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
         cards = [...cards, card];
       }
       const entry = prev.tally[verb] ?? { count: 0, thumbs: [] };
-      const thumbs = [...entry.thumbs, ...frames.map((frame) => frame.small || frame.src)].slice(-6);
+      const count = verb === "later" ? 1 : ops.length;
       return {
         ...prev, cards, index: advance ? prev.index + 1 : prev.index,
-        tally: { ...prev.tally, [verb]: { count: entry.count + frames.length, thumbs } },
-        steps: [...prev.steps, { index: prev.index, clientIds: ops.map((op) => op.clientId), verb, count: frames.length, requeuedAt }].slice(-80),
+        tally: { ...prev.tally, [verb]: { count: entry.count + count, thumbs: [...entry.thumbs, card.frame.small || card.frame.src].slice(-6) } },
+        steps: [...prev.steps, { index: prev.index, clientIds: ops.map((op) => op.clientId), verb, count, requeuedAt }].slice(-80),
       };
     });
-    if (advance) setOut(new Set());
-    const where = verb === "drop" ? "" : target?.newName ?? target?.name;
-    say(`${VERB_LABEL[verb]}${where ? ` · ${where}` : ""}${frames.length > 1 ? ` · ${frames.length} frames` : ""}`, { undo: true });
-  }, [card, out, queue, say, setDeck]);
+    const where = verb === "grow" || verb === "file" ? target?.name : undefined;
+    say(`${VERB_LABEL[verb]}${where ? ` · ${where}` : ""}${ops.length > 1 ? ` · ${ops.length} frames` : ""}`, { undo: verb !== "later" });
+  }, [card, queue, say, setDeck]);
 
   const throwCard = useCallback((sector: Sector, then: () => void) => {
     setFly(sector);
@@ -326,38 +346,28 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
 
   const onThrow = useCallback((sector: Sector) => {
     if (!card || fly) return;
-    switch (sector) {
-      case "left": return throwCard("left", () => decide("drop"));
-      case "down": return throwCard("down", () => decide("later"));
-      case "downLeft": return setSheet({ kind: "grow" });
-      case "up":
-        if (!curator) return say("Only the curator makes frames public.", { tone: "error" });
-        return throwCard("up", () => decide("public", publicTarget ? { key: publicTarget.key, name: publicTarget.name } : undefined));
-      case "upRight":
-      case "upLeft": {
-        const entry = corners[sector === "upRight" ? 0 : 1];
-        if (!entry) return;
-        return throwCard(sector, () => decide(entry.action === "grow" ? "grow" : "file", { key: entry.key, name: entry.name }));
-      }
-      case "right":
-        if (!yes) return setSheet({ kind: "world" });
-        return throwCard("right", () => decide(yes.action === "grow" ? "grow" : "file", { key: yes.key, name: yes.name }));
+    const { ask } = card;
+    if (sector === "down") return throwCard("down", () => decide("later"));
+    if (sector === "left") {
+      // No to "Keep it?" drops it; no to "New world?" leaves it where it is.
+      return throwCard("left", () => (ask.yes === "keep" ? decide("drop") : decide("keep", { key: card.home.key })));
     }
-  }, [card, corners, curator, decide, fly, publicTarget, say, throwCard, yes]);
+    if (ask.yes === "keep") return throwCard("right", () => decide("keep", { key: ask.target }));
+    return throwCard("right", () => decide(ask.yes, { key: ask.target, name: ask.name, newName: ask.yes === "grow" && ask.target?.startsWith("seed:") ? ask.name : undefined }));
+  }, [card, decide, fly, throwCard]);
 
   const undo = useCallback(() => {
     const step = deck.steps.at(-1);
     if (!step) { say("Nothing to undo"); return; }
-    queue.takeBack(step.clientIds);
+    if (step.clientIds.length) queue.takeBack(step.clientIds);
     setDeck((prev) => {
       if (!prev) return prev;
       const cards = step.requeuedAt !== undefined && prev.cards[step.requeuedAt]?.id === prev.cards[step.index]?.id
         ? prev.cards.filter((_, index) => index !== step.requeuedAt) : prev.cards;
       const entry = prev.tally[step.verb];
-      const tally = entry ? { ...prev.tally, [step.verb]: { count: Math.max(0, entry.count - step.count), thumbs: entry.thumbs.slice(0, -step.count) } } : prev.tally;
+      const tally = entry ? { ...prev.tally, [step.verb]: { count: Math.max(0, entry.count - step.count), thumbs: entry.thumbs.slice(0, -1) } } : prev.tally;
       return { ...prev, cards, index: step.index, tally, steps: prev.steps.slice(0, -1) };
     });
-    setOut(new Set());
     say(`Undone · ${VERB_LABEL[step.verb]}`);
   }, [deck.steps, queue, say, setDeck]);
 
@@ -370,10 +380,10 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
   // A keyboard works too: arrows throw, Z or Backspace undoes.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (sheet || zoom !== null || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (sheet || zoom || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA"].includes(target.tagName)) return;
-      const map: Record<string, Sector> = { ArrowRight: "right", ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down", "1": "upRight", "2": "upLeft", g: "downLeft" };
+      const map: Record<string, Sector> = { ArrowRight: "right", ArrowLeft: "left", ArrowDown: "down" };
       if (map[event.key]) { event.preventDefault(); onThrow(map[event.key]); }
       else if (event.key === "z" || event.key === "Backspace") { event.preventDefault(); undo(); }
     };
@@ -381,36 +391,15 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
     return () => window.removeEventListener("keydown", onKey);
   }, [onThrow, sheet, undo, zoom]);
 
-  const targets = useMemo<Partial<Record<Sector, ThrowTarget>>>(() => {
-    if (!card) return {};
-    const right: ThrowTarget = !yes ? { label: "Which world?", sub: "Pick one", icon: <Check size={16} />, color: SWIPE_COLORS.yes }
-      : { label: yes.name, sub: yes.key === card.home.key ? "Keep it here" : "Agents' pick", cover: yes.cover, color: SWIPE_COLORS.yes };
-    const corner = (entry: Rail | undefined): ThrowTarget | undefined => entry && { label: entry.name, sub: entry.sub, cover: entry.cover, color: SWIPE_COLORS.yes };
-    return {
-      right,
-      left: { label: "Drop", sub: agentsDrop ? proposed?.sub ?? "Archive" : "Archive", icon: <X size={16} />, color: SWIPE_COLORS.drop },
-      up: curator ? { label: "Public", sub: "On the site", icon: <Star size={15} />, color: SWIPE_COLORS.public } : undefined,
-      down: { label: "Later", icon: <ArrowDown size={16} />, color: SWIPE_COLORS.later },
-      downLeft: { label: "Grow", sub: "A new world", icon: <Sprout size={16} />, color: SWIPE_COLORS.grow },
-      upRight: corner(corners[0]),
-      upLeft: corner(corners[1]),
-    };
-  }, [agentsDrop, card, corners, curator, proposed, yes]);
-
   const total = Math.max(deck.cards.length, deck.index);
-  const zoomFrame = card && zoom !== null ? card.frames[zoom] : undefined;
-  const holdFrame = card && sheet && (sheet.kind === "hold" || sheet.kind === "note") ? card.frames[sheet.frame] : undefined;
-  const ambient = card?.frames[0]?.small || card?.frames[0]?.src;
-  const kept = card ? card.frames.length - out.size : 0;
-  const why = card?.why ? plainWhy(card.why) : "";
-  const sub = !card ? "" : card.kind === "look"
-    ? `${card.look?.name ?? "One look"} · ${kept} of ${card.look?.count ?? card.frames.length} · tap one to leave it out`
-    : card.stray ? (agentsDrop ? "Stray · agents say drop" : proposed && proposed.role === "proposed" && proposed.key !== card.home.key ? `Stray · agents say ${proposed.name}` : "Stray")
-      : card.home.group ?? "";
+  const ambient = card?.frame.small || card?.frame.src;
+  const ask = card?.ask;
+  const stamps = ask ? STAMPS[ask.yes] : STAMPS.keep;
+  const single = (card?.members.length ?? 0) <= 1;
 
-  return <div data-theme="dark" className="relative flex min-h-0 flex-1 flex-col overflow-hidden" style={{ background: "#0a0908", color: "#fff" }}>
+  return <div data-theme="dark" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     {ambient && <img key={ambient} src={ambient} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-      style={{ filter: "blur(36px) saturate(150%) brightness(.5)", transform: "scale(1.3)", animation: "lmSwipeFade 260ms ease-out" }} />}
+      style={{ filter: "blur(36px) saturate(150%) brightness(.45)", transform: "scale(1.3)", animation: "lmSwipeFade 260ms ease-out" }} />}
     <style>{"@keyframes lmSwipeFade{from{opacity:0}to{opacity:1}}"}</style>
 
     <div className="relative z-10 flex min-h-0 flex-1 flex-col" style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}>
@@ -425,75 +414,64 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
           className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:opacity-30" style={GLASS}><Undo2 size={15} /></button>
       </header>
 
-      {!card
+      {!card || !ask
         ? <DoneScreen deck={deck} loadingMore={!deck.exhausted} onAgain={onAgain} onHome={onHome} />
         : <>
-          <SwipeStage key={card.id + deck.index} card={card} next={nextCard} targets={targets} out={out} fly={fly}
-            onThrow={onThrow}
-            onTap={(frame) => {
-              if (card.kind === "look") {
-                const id = card.frames[frame]?.assetId;
-                if (!id) return;
-                setOut((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-              } else setZoom(frame);
-            }}
-            onHold={(frame) => card.kind === "look" ? setZoom(frame) : setSheet({ kind: "hold", frame })} />
+          <SwipeStage key={card.id + deck.index} card={card} next={nextCard} stamps={stamps} fly={fly}
+            onThrow={onThrow} onTap={() => setZoom(true)} onHold={() => (single ? setSheet({ kind: "hold" }) : setZoom(true))} />
 
-          <div className="shrink-0 px-4 pt-1">
-            <button type="button" onClick={() => setSheet({ kind: "world" })} className="flex max-w-full items-center gap-1.5 text-left" aria-label={`World: ${card.home.name}. Change it`}>
-              <span className="truncate text-[24px] font-black uppercase leading-none tracking-[-0.025em]" style={display}>{card.home.name}</span>
-              <ChevronDown size={18} className="shrink-0 opacity-60" aria-hidden />
-            </button>
-            {sub && <div className="mt-1.5 truncate text-[9px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>{sub}</div>}
-            {why && <p className="mt-2 line-clamp-2 rounded-[14px] px-3 py-1.5 text-[12px] leading-snug" style={GLASS}>{why}</p>}
+          <div className="shrink-0 px-4 pt-2">
+            <h2 className="text-[30px] font-black uppercase leading-[0.9] tracking-[-0.03em]" style={display}>{ask.question}</h2>
+            {ask.name && ask.yes !== "keep" && <div className="mt-1.5 truncate text-[13px] font-bold" style={{ color: "#FFF4EA" }}>{ask.name}</div>}
+            {ask.why && <p className="mt-1.5 line-clamp-2 text-[12px] leading-snug" style={{ color: "rgba(255,255,255,.62)" }}>{ask.why}</p>}
+            {ask.strip && ask.strip.thumbs.length > 0 && <div className="mt-2 flex items-center gap-1.5">
+              {ask.strip.thumbs.map((url) => <img key={url} src={url} alt="" className="h-11 w-11 shrink-0 object-cover" style={{ borderRadius: 9 }} />)}
+              <span className="ml-1 min-w-0 text-[8.5px] font-bold uppercase leading-snug tracking-[0.12em] opacity-60" style={mono}>{ask.strip.label}</span>
+            </div>}
           </div>
 
-          <div className="flex shrink-0 items-center justify-center gap-3 px-3 pt-3" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
-            <Round big label="Drop" color={SWIPE_COLORS.drop} onClick={() => onThrow("left")}><X size={26} strokeWidth={2.6} /></Round>
-            <Round label="Later" color={SWIPE_COLORS.later} onClick={() => onThrow("down")}><ArrowDown size={18} strokeWidth={2.4} /></Round>
-            <Round label="Grow" color={SWIPE_COLORS.grow} onClick={() => onThrow("downLeft")}><Sprout size={18} strokeWidth={2.2} /></Round>
-            <Round label="Public" color={SWIPE_COLORS.public} onClick={() => onThrow("up")} disabled={!curator}><Star size={18} strokeWidth={2.4} /></Round>
-            <Round big label={yes ? `Yes · ${yes.name}` : "Yes · pick a world"} color={SWIPE_COLORS.yes} onClick={() => onThrow("right")}>
-              <Check size={26} strokeWidth={2.8} /></Round>
+          <div className="flex shrink-0 items-end justify-center gap-7 px-3 pt-3" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+            <Round big label={stamps.left} color={SWIPE_COLORS.drop} onClick={() => onThrow("left")}><X size={28} strokeWidth={2.6} /></Round>
+            <Round label="Later" color={SWIPE_COLORS.later} onClick={() => onThrow("down")}><ArrowDown size={17} strokeWidth={2.4} /></Round>
+            <Round big label={stamps.right} color={SWIPE_COLORS.yes} onClick={() => onThrow("right")}><Check size={30} strokeWidth={2.8} /></Round>
           </div>
         </>}
     </div>
 
     {sheet?.kind === "world" && <WorldSheet destinations={destinations} current={card?.home.key} onClose={() => setSheet(null)}
       onPick={(dest) => { setSheet(null); throwCard("right", () => decide("file", { key: dest.key, name: dest.name })); }} />}
-    {sheet?.kind === "grow" && <GrowSheet destinations={destinations} onClose={() => setSheet(null)}
-      proposed={card?.rail.find((entry) => entry.role === "proposed" && entry.kind === "seed")?.key}
-      onPick={(dest) => { setSheet(null); throwCard("downLeft", () => decide(dest.kind === "world" ? "file" : "grow", { key: dest.key, name: dest.name })); }}
-      onNew={(name) => { setSheet(null); throwCard("downLeft", () => decide("grow", { key: seedKeyOf(name), name, newName: name })); }} />}
-    {sheet?.kind === "hold" && holdFrame && <HoldSheet assetId={holdFrame.assetId} thumb={holdFrame.small || holdFrame.src} isCurator={curator}
+    {sheet?.kind === "grow" && <GrowSheet destinations={destinations} onClose={() => setSheet(null)} proposed={card?.ask.yes === "grow" ? card.ask.target : undefined}
+      onPick={(dest) => { setSheet(null); throwCard("right", () => decide(dest.kind === "world" ? "file" : "grow", { key: dest.key, name: dest.name })); }}
+      onNew={(name) => { setSheet(null); throwCard("right", () => decide("grow", { key: seedKeyOf(name), name, newName: name })); }} />}
+    {sheet?.kind === "hold" && card && <HoldSheet assetId={card.frame.assetId} thumb={card.frame.small || card.frame.src} isCurator={curator}
       onClose={() => setSheet(null)}
+      onWorld={() => setSheet({ kind: "world" })}
+      onGrow={() => setSheet({ kind: "grow" })}
       onCharacter={() => { setSheet(null); decide("character"); }}
-      onBest={() => { setSheet(null); throwCard("up", () => decide("best", publicTarget ? { key: publicTarget.key, name: publicTarget.name } : undefined)); }}
-      onNote={() => setSheet({ kind: "note", frame: sheet.frame })} />}
-    {sheet?.kind === "note" && holdFrame && <NoteSheet onClose={() => setSheet(null)}
-      onSave={async (body) => { await addNote({ ownerUserId, assetId: holdFrame.assetId, body }); say("Note saved · an agent picks it up"); }} />}
-    {zoomFrame && <ZoomViewer assetId={zoomFrame.assetId} kind={zoomFrame.kind} url={zoomFrame.video ?? zoomFrame.full} thumbUrl={zoomFrame.src}
-      width={zoomFrame.w} height={zoomFrame.h} onClose={() => setZoom(null)} />}
+      onBest={() => { setSheet(null); throwCard("right", () => decide("best", card.home.key ? { key: card.home.key, name: card.home.name } : undefined)); }}
+      onNote={() => setSheet({ kind: "note" })} />}
+    {sheet?.kind === "note" && card && <NoteSheet onClose={() => setSheet(null)}
+      onSave={async (body) => { await addNote({ ownerUserId, assetId: card.frame.assetId, body }); say("Note saved · an agent picks it up"); }} />}
+    {zoom && card && <ZoomViewer assetId={card.frame.assetId} kind={card.frame.kind} url={card.frame.video ?? card.frame.full} thumbUrl={card.frame.src}
+      width={card.frame.w} height={card.frame.h} onClose={() => setZoom(false)} />}
   </div>;
 }
 
 function Round({ children, label, color, onClick, big, disabled }: { children: ReactNode; label: string; color: string; onClick: () => void; big?: boolean; disabled?: boolean }) {
-  const size = big ? 62 : 46;
-  return <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label}
-    className="grid shrink-0 place-items-center rounded-full transition-transform active:scale-90 disabled:opacity-30"
-    style={{ ...GLASS, width: size, height: size, color }}>{children}</button>;
+  const size = big ? 66 : 44;
+  return <span className="flex flex-col items-center gap-1.5">
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label}
+      className="grid shrink-0 place-items-center rounded-full transition-transform active:scale-90 disabled:opacity-30"
+      style={{ ...GLASS, width: size, height: size, color }}>{children}</button>
+    {big && <span className="text-[8px] font-bold uppercase tracking-[0.14em] opacity-55" style={mono}>{label}</span>}
+  </span>;
 }
 
-const TALLY_ORDER: SwipeVerb[] = ["file", "grow", "public", "best", "drop", "later", "character"];
+const TALLY_ORDER: SwipeVerb[] = ["keep", "file", "grow", "public", "best", "drop", "later", "character"];
 
 function DoneScreen({ deck, loadingMore, onAgain, onHome }: { deck: Deck; loadingMore: boolean; onAgain: () => void; onHome: () => void }) {
   const swipes = deck.steps.length;
-  if (loadingMore) {
-    return <div className="grid flex-1 place-items-center">
-      <span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] opacity-60" style={mono}>
-        <Loader2 size={14} className="animate-spin" />Dealing more</span>
-    </div>;
-  }
+  if (loadingMore) return <Dealing />;
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-6" style={{ paddingBottom: "max(18px, env(safe-area-inset-bottom))" }}>
     <h2 className="px-1 text-[46px] font-black uppercase leading-[0.84] tracking-[-0.04em]" style={display}>All<br />done</h2>
     <p className="mt-3 px-1 text-[10px] font-semibold uppercase tracking-[0.13em] opacity-60" style={mono}>
