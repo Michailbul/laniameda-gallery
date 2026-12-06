@@ -23,9 +23,14 @@
   const isOpen = (item) => item.status === "queued" || item.status === "injected";
 
   // The next item to inject in a batch: the first open one after `afterId`
-  // in order, else the first open one from the top.
-  function nextQueued(items, afterId) {
-    const open = isOpen;
+  // in order, else the first open one from the top. `skipIds` (the prompt just
+  // sent or skipped) never count as open but keep their place, so the one
+  // after them comes next. Taking them out of the list first lost the place:
+  // after a prompt picked from the middle of a thread, Enter put the thread's
+  // first open prompt in the bar instead of the next one (6 Dec 2026).
+  function nextQueued(items, afterId, skipIds) {
+    const skip = new Set((skipIds || []).filter(Boolean));
+    const open = (item) => !skip.has(item.id) && isOpen(item);
     const list = items || [];
     const at = afterId ? list.findIndex((item) => item.id === afterId) : -1;
     return list.slice(at + 1).find(open) || list.find(open) || null;
@@ -1333,7 +1338,7 @@
       .map((item) => (item.id === sentId ? { ...item, status: skipped ? "skipped" : "sent" } : marked.has(item.id) ? { ...item, status: "sent" } : item))
       .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
     const counts = filterCounts(items);
-    const next = nextQueued(items.filter((item) => item.id !== sentId), sentId || (active && active.item.id));
+    const next = nextQueued(items, sentId || (active && active.item.id), [sentId]);
     if (!next) return { ok: true, done: true, sent: counts.sent, total: counts.all };
     const put = inject(next);
     if (!put.ok) return put;

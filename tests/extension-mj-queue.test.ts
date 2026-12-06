@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 
 type Ref = { url?: string; code?: string; assetId?: string; weight?: number; label?: string };
 type QueueApi = {
-  nextQueued: (items: { id: string; status: string }[], afterId?: string | null) => { id: string } | null;
+  nextQueued: (items: { id: string; status: string }[], afterId?: string | null, skipIds?: string[]) => { id: string } | null;
   jobIdsIn: (values: string[]) => Set<string>;
   promptNeedle: (item: { prompt: string }) => string;
   parseRefLines: (text: string, previous?: Ref[]) => Ref[];
@@ -36,6 +36,18 @@ describe("extension Midjourney queue helpers", () => {
     expect(api().nextQueued(items, "d")?.id).toBe("b");
     expect(api().nextQueued(items, null)?.id).toBe("b");
     expect(api().nextQueued([{ id: "a", status: "sent" }], null)).toBeNull();
+  });
+
+  // 6 Dec 2026: Michael sent a prompt picked from the middle of a thread with
+  // Enter; the bar got the thread's first open prompt instead of the next one.
+  test("after a prompt from the middle, the one after it comes next", () => {
+    const items = [
+      { id: "a", status: "queued" }, { id: "b", status: "queued" }, { id: "c", status: "injected" }, { id: "d", status: "queued" },
+    ];
+    expect(api().nextQueued(items, "c", ["c"])?.id).toBe("d");
+    expect(api().nextQueued(items, "d", ["d"])?.id).toBe("a");
+    expect(api().nextQueued(items, "c", ["c", "d"])?.id).toBe("a");
+    expect(api().nextQueued([{ id: "x", status: "injected" }], "x", ["x"])).toBeNull();
   });
 
   test("prompts left in the bar earlier still count as to send", () => {

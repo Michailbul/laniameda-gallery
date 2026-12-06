@@ -806,7 +806,7 @@
     const skip = new Set([sentId, skippedId, ...exclude].filter(Boolean));
     const items = state.items.filter((entry) => entry.batchKey === key).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
     const counts = H().filterCounts(items);
-    const next = H().nextQueued(items.filter((entry) => !skip.has(entry.id)), sentId || skippedId || state.activeId);
+    const next = H().nextQueued(items, sentId || skippedId || state.activeId, [...skip]);
     if (!next) {
       state.message = sentId ? "Sent. That was the last one in this thread." : "Nothing left to send in this thread.";
       render();
