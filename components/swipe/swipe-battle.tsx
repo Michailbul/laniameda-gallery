@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { ChevronLeft, Crown, Loader2, SkipForward, Swords, Trophy, Undo2 } from "lucide-react";
@@ -10,7 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { display, mono } from "@/components/inbox/inbox-ui";
 import { ZoomViewer } from "@/components/inbox/zoom-viewer";
 import { KING_RETIRES_AT } from "@/lib/swipe";
-import { Dealing, GLASS, SWIPE_COLORS, readJson, writeJson, type Say } from "./swipe-card";
+import { Dealing, GLASS, SWIPE_COLORS, readJson, useBox, writeJson, type Say } from "./swipe-card";
 import { newClientId, type SwipeQueue } from "./use-swipe-queue";
 
 type Entry = FunctionReturnType<typeof api.swipe.battlePool>[number];
@@ -59,21 +59,6 @@ export const pairLayout = (boxW: number, boxH: number, ratios: [number, number])
   return useCol ? { dir: "col", sizes: floor(col) } : { dir: "row", sizes: floor(row) };
 };
 
-const useBox = () => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, box] as const;
-};
-
 const ratioOf = (entry: Entry) => (entry.frame.w > 0 && entry.frame.h > 0 ? entry.frame.w / entry.frame.h : 1);
 
 /* ── Battle: king of the hill ────────────────────────────────────────────── */
@@ -83,8 +68,10 @@ const ratioOf = (entry: Entry) => (entry.frame.w > 0 && entry.frame.h > 0 ? entr
  * challenger takes the loser's place; a king retires after a run of wins.
  * Hold a frame to see it alone. No words on screen: the pictures are the page.
  */
-export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, onLadder }: {
+export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, onLadder, goal, onDone }: {
   ownerUserId: string; world?: string; label: string; queue: SwipeQueue; say: Say; onHome: () => void; onLadder: () => void;
+  /** In the daily run: this many battles, then onDone. */
+  goal?: number; onDone?: () => void;
 }) {
   const convex = useConvex();
   const { isAuthenticated } = useConvexAuth();
@@ -102,6 +89,8 @@ export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, on
   const [failed, setFailed] = useState(false);
   const [beat, setBeat] = useState<{ winner: 0 | 1; key: number } | null>(null);
   const [peek, setPeek] = useState<0 | 1 | null>(null);
+  const [played, setPlayed] = useState(0);
+  const finished = useRef(false);
   const [ref, box] = useBox();
   const fetching = useRef(false);
   const press = useRef<{ slot: 0 | 1; x: number; y: number; moved: boolean; held: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
@@ -164,7 +153,12 @@ export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, on
     setArena(() => ({ ...prev, slots: next ? slots : null, king, streak, pool, steps: [...prev.steps, step].slice(-60) }));
     setBeat({ winner, key: Date.now() });
     navigator.vibrate?.(6);
-  }, [queue, scope, setArena]);
+    setPlayed((count) => {
+      const next = count + 1;
+      if (goal && next >= goal && !finished.current) { finished.current = true; setTimeout(() => onDone?.(), 420); }
+      return next;
+    });
+  }, [goal, onDone, queue, scope, setArena]);
 
   const skip = useCallback(() => {
     setArena((prev) => {
@@ -180,7 +174,7 @@ export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, on
   const undo = useCallback(() => {
     const step = latest.current?.steps.at(-1);
     if (!step) return;
-    if (step.clientId) queue.takeBack([step.clientId], "battle");
+    if (step.clientId) { queue.takeBack([step.clientId], "battle"); setPlayed((count) => Math.max(0, count - 1)); }
     setArena((prev) => prev && { ...prev, slots: step.slots, king: step.king, streak: step.streak, pool: [...step.took, ...prev.pool], steps: prev.steps.slice(0, -1) });
     say("Undone");
   }, [queue, say, setArena]);
@@ -237,7 +231,7 @@ export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, on
         <IconButton label={`Back · ${label}`} onClick={onHome}><ChevronLeft size={17} /></IconButton>
         <div className="flex items-center gap-2">
           <IconButton label="Skip this pair" onClick={skip} disabled={!slots || !arena?.pool.length}><SkipForward size={15} /></IconButton>
-          <IconButton label="Ladder" onClick={onLadder}><Trophy size={15} style={{ color: "#E8A838" }} /></IconButton>
+          {!goal && <IconButton label="Ladder" onClick={onLadder}><Trophy size={15} style={{ color: "#E8A838" }} /></IconButton>}
         </div>
         <span className="relative">
           <IconButton label="Undo" onClick={undo} disabled={!arena?.steps.length}><Undo2 size={15} /></IconButton>
@@ -245,6 +239,10 @@ export function BattleScreen({ ownerUserId, world, label, queue, say, onHome, on
         </span>
       </header>
 
+      {goal ? <div className="flex shrink-0 gap-1 px-3 pb-2" aria-label={`${Math.min(played, goal)} of ${goal} battles`}>
+        {Array.from({ length: goal }).map((_, index) => <span key={index} className="h-[3px] flex-1 rounded-full transition-colors"
+          style={{ background: index < played ? "#E8A838" : "rgba(255,255,255,.16)" }} />)}
+      </div> : null}
       <div ref={ref} className="relative min-h-0 flex-1" style={{ touchAction: "none" }}>
         {!slots || !layout
           ? (failed && !arena ? <Empty text="No signal. Battle starts when the train surfaces." onHome={onHome} />

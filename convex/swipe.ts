@@ -10,8 +10,9 @@ import { replaceAssetFolderLinks, replaceAssetTagLinks, resolveTagIdsForNames } 
 import { assetFolderIds, childrenOf, listWorldRoots, scopedName, worldRootOfFolder, type WorldMemo } from "./worldCore";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { normalizeFolderName } from "./folderHelpers";
+import { inboxOf, inboxSingles, isDecided, rewindInbox, settleGridOf } from "./swipeInboxCore";
 import {
-  ARCHIVE_KEY, NEW_WINDOW_MS, RATING_START, SEED_CARD_MAX, SHELF_KEYS, SWIPE_DECK_SIZE,
+  ARCHIVE_KEY, INBOX_START, NEW_WINDOW_MS, RATING_START, SEED_CARD_MAX, SHELF_KEYS, SWIPE_DECK_SIZE,
   battlePoints, isGrowProposal, isLookProposal, parseProposal, plainWords, seedKeyOf, unitHash,
 } from "../lib/swipe";
 
@@ -53,8 +54,10 @@ const verbValidator = v.union(
   v.literal("keep"), v.literal("file"), v.literal("grow"), v.literal("drop"), v.literal("public"),
   v.literal("best"), v.literal("later"), v.literal("character"), v.literal("promote"),
 );
-const modeValidator = v.union(v.literal("shuffle"), v.literal("cleanup"), v.literal("seeds"), v.literal("new"), v.literal("world"), v.literal("bottom"));
-const frameValidator = v.object({
+const modeValidator = v.union(
+  v.literal("shuffle"), v.literal("cleanup"), v.literal("seeds"), v.literal("new"), v.literal("world"), v.literal("bottom"), v.literal("inbox"),
+);
+export const frameValidator = v.object({
   assetId: v.id("assets"), kind: v.union(v.literal("image"), v.literal("video")),
   w: v.number(), h: v.number(), src: v.string(), small: v.string(), full: v.string(),
   video: v.optional(v.string()), isPublic: v.boolean(), isFeatured: v.boolean(),
@@ -78,7 +81,7 @@ const cardValidator = v.object({
   ask: askValidator,
   rating: v.optional(v.number()),
 });
-type Frame = typeof frameValidator.type;
+export type Frame = typeof frameValidator.type;
 type Card = typeof cardValidator.type;
 
 const owned = <T extends { ownerUserId?: string }>(owner: string, row: T | null): row is T =>
@@ -89,7 +92,7 @@ const isCurator = (owner: string) =>
 
 /* ── Reads ───────────────────────────────────────────────────────────────── */
 
-const loadDestinations = async (ctx: Ctx, owner: string) => {
+export const loadDestinations = async (ctx: Ctx, owner: string) => {
   const rows: Dest[] = [];
   for (const candidate of resolveUserIdCandidates(owner)) {
     rows.push(...await ctx.db.query("swipeDestinations").withIndex("by_owner_key", (q) => q.eq("ownerUserId", candidate)).collect());
@@ -97,16 +100,16 @@ const loadDestinations = async (ctx: Ctx, owner: string) => {
   return [...new Map(rows.map((row) => [row.key, row])).values()].sort((a, b) => a.sortOrder - b.sortOrder);
 };
 
-const seedOf = async (ctx: Ctx, assetId: Id<"assets">) =>
+export const seedOf = async (ctx: Ctx, assetId: Id<"assets">) =>
   await ctx.db.query("swipeSeeds").withIndex("by_asset", (q) => q.eq("assetId", assetId)).first();
 
 /** The 480 rendition for strips and chips; the card thumb when there is none. */
-const smallUrlOf = async (ctx: Ctx, asset: Doc<"assets">) => {
+export const smallUrlOf = async (ctx: Ctx, asset: Doc<"assets">) => {
   const variant = [...(asset.thumbVariants ?? [])].sort((a, b) => a.width - b.width).find((entry) => entry.width >= 400);
   return (variant ? buildR2PublicUrl(variant.r2Key) : undefined) ?? (await resolveAssetThumbUrl(ctx, asset));
 };
 
-const frameOf = async (ctx: Ctx, asset: Doc<"assets">): Promise<Frame | null> => {
+export const frameOf = async (ctx: Ctx, asset: Doc<"assets">): Promise<Frame | null> => {
   const thumb = await resolveAssetThumbUrl(ctx, asset);
   const original = await resolveAssetUrl(ctx, asset);
   if (!thumb && !original) return null;
@@ -124,7 +127,7 @@ const frameOf = async (ctx: Ctx, asset: Doc<"assets">): Promise<Frame | null> =>
 };
 
 /** A live asset of this owner that is not archived. */
-const liveAsset = async (ctx: Ctx, owner: string, assetId: Id<"assets">) => {
+export const liveAsset = async (ctx: Ctx, owner: string, assetId: Id<"assets">) => {
   const asset = await ctx.db.get(assetId);
   if (!owned(owner, asset)) return null;
   if (await archiveEntryOf(ctx, assetId)) return null;
@@ -164,7 +167,7 @@ const twinStrip = async (ctx: Ctx, owner: string, seed: Seed | null) => {
 };
 
 /** Where a frame lives now: the agents' world for a seed, else its gallery world. */
-const homeOf = async (ctx: Ctx, asset: Doc<"assets">, seed: Seed | null, dests: Dest[], memo: WorldMemo) => {
+export const homeOf = async (ctx: Ctx, asset: Doc<"assets">, seed: Seed | null, dests: Dest[], memo: WorldMemo) => {
   if (seed) return { key: seed.world, name: dests.find((dest) => dest.key === seed.world)?.name ?? seed.world };
   const gallery = await galleryHomeOf(ctx, asset, dests, memo);
   return gallery ? { key: gallery.key, name: gallery.name } : { name: "No world" };
@@ -277,17 +280,11 @@ const sampleStyled = async (ctx: Ctx, owner: string, at: number, take: number, w
   return rows;
 };
 
-/** The newest live decision of an asset (not undone); "later" does not count as decided. */
-const decidedAsset = async (ctx: Ctx, assetId: Id<"assets">) => {
-  const rows = await ctx.db.query("swipeDecisions").withIndex("by_asset_at", (q) => q.eq("assetId", assetId)).order("desc").take(6);
-  return rows.some((row) => !row.undoneAt && row.verb !== "later" && row.verb !== "character");
-};
-
 const ratingOf = async (ctx: Ctx, assetId: Id<"assets">) =>
   await ctx.db.query("swipeRatings").withIndex("by_asset", (q) => q.eq("assetId", assetId)).first();
 
 /** Rated frames from the top or the bottom of the ladder, across the owner's ids. */
-const ratedRows = async (ctx: Ctx, owner: string, world: string | undefined, order: "asc" | "desc", take: number) => {
+export const ratedRows = async (ctx: Ctx, owner: string, world: string | undefined, order: "asc" | "desc", take: number) => {
   const rows: Doc<"swipeRatings">[] = [];
   for (const candidate of resolveUserIdCandidates(owner)) {
     const query = world !== undefined
@@ -338,9 +335,17 @@ export const deck = signedOwnerQuery({
         if (used.has(asset._id)) continue;
         if (await archiveEntryOf(ctx, asset._id)) continue;
         const seed = await seedOf(ctx, asset._id);
-        if (seed ? !seed.open || isGrowProposal(seed.proposal) : await decidedAsset(ctx, asset._id)) continue;
+        if (seed ? !seed.open || isGrowProposal(seed.proposal) : await isDecided(ctx, asset._id)) continue;
         add(await keepCard(ctx, owner, asset, seed, dests, memo));
       }
+      return cards;
+    }
+
+    if (args.mode === "inbox") {
+      // New saves, oldest first, one at a time; grids wait for Pick one.
+      const inbox = await inboxOf(ctx, owner);
+      const { assets } = await inboxSingles(ctx, owner, inbox?.through ?? INBOX_START, size, used);
+      for (const asset of assets) add(await keepCard(ctx, owner, asset, await seedOf(ctx, asset._id), dests, memo));
       return cards;
     }
 
@@ -728,6 +733,8 @@ const applyDecision = async (ctx: MutationCtx, owner: string, decision: Decision
     targetName: decision.verb === "drop" ? undefined : dest?.name, from, before: JSON.stringify(before), changes,
   });
   if (seed && seed.open && decision.verb !== "later" && decision.verb !== "character") await ctx.db.patch(seed._id, { open: false });
+  // Its Midjourney grid closes once fewer than two frames wait.
+  if (decision.verb !== "later" && decision.verb !== "character") await settleGridOf(ctx, owner, asset);
   return { repeat: false };
 };
 
@@ -798,6 +805,7 @@ export const undo = ownerSessionMutation({
         if (seed && !seed.open && row.verb !== "later" && row.verb !== "character") await ctx.db.patch(seed._id, { open: true });
       }
       await ctx.db.patch(row._id, { undoneAt: Date.now() });
+      if (asset) { await settleGridOf(ctx, owner, asset); await rewindInbox(ctx, owner, asset); }
       out.push({ clientId, undone: true });
     }
     return out;
@@ -927,7 +935,7 @@ export const importSeeds = signedOwnerMutation({
         }
         continue;
       }
-      const decided = await decidedAsset(ctx, assetId) || Boolean(await archiveEntryOf(ctx, assetId));
+      const decided = await isDecided(ctx, assetId) || Boolean(await archiveEntryOf(ctx, assetId));
       await ctx.db.insert("swipeSeeds", { ownerUserId: owner, assetId, ...fields, open: !decided, rand: Math.random() });
       inserted += 1;
     }
