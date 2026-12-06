@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
-import { Check, Copy, ExternalLink, MessageSquare, Sparkles, Star, UserRound, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe2, MessageSquare, Sparkles, Sprout, Star, UserRound, X } from "lucide-react";
 import type { api } from "@/convex/_generated/api";
 import { Micro, display, mono } from "@/components/inbox/inbox-ui";
 import { SHELF_KEYS } from "@/lib/swipe";
@@ -107,9 +107,9 @@ export function GrowSheet({ destinations, proposed, onPick, onNew, onClose }: {
 }
 
 /** Hold on a frame: the moves that are not a swipe. */
-export function HoldSheet({ thumb, isCurator, onCharacter, onBest, onNote, assetId, onClose }: {
+export function HoldSheet({ thumb, isCurator, onWorld, onGrow, onCharacter, onBest, onNote, assetId, onClose }: {
   thumb?: string; isCurator: boolean; assetId: string;
-  onCharacter: () => void; onBest: () => void; onNote: () => void; onClose: () => void;
+  onWorld: () => void; onGrow: () => void; onCharacter: () => void; onBest: () => void; onNote: () => void; onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const item = (icon: ReactNode, label: string, sub: string, onClick: () => void, color?: string) =>
@@ -124,6 +124,8 @@ export function HoldSheet({ thumb, isCurator, onCharacter, onBest, onNote, asset
   return <Sheet title="More" onClose={onClose}>
     {thumb && <img src={thumb} alt="" className="mb-3 max-h-32 w-auto" style={{ borderRadius: 2 }} />}
     <div className="grid grid-cols-2 gap-1.5">
+      {item(<Globe2 size={17} />, "Move", "Into another world", onWorld)}
+      {item(<Sprout size={17} />, "Grow", "Start a world from it", onGrow, SWIPE_COLORS.grow)}
       {item(<UserRound size={17} />, "Character", "For the Characters tab", onCharacter)}
       {isCurator && item(<Star size={17} />, "Best work", "Public, on the home wall", onBest, SWIPE_COLORS.public)}
       {item(<MessageSquare size={17} />, "Note", "An agent picks it up", onNote)}

@@ -592,27 +592,45 @@ only plain collections may be children. One level deep.
   - Points at canonical `tags` rows while storing user-specific label, description, color, sort order, pillar/category defaults, and archive state.
   - Managed externally through `/api/agent/customize`; content rows still attach canonical `tagIds`.
 
-### Swipe sorter (5 Dec 2026; `/swipe`, `convex/swipe.ts`)
+### Swipe sorter (5 Dec 2026, binary decks and Battle 6 Dec; `/swipe`, `convex/swipe.ts`)
 
-Michael sorts the vault on his phone, one frame (or one look of 3–6 frames)
-at a time. Every swipe writes to the gallery; nothing is published by an agent.
+Michael sorts the vault on his phone. Every card asks one yes/no question;
+every swipe writes to the gallery; nothing is published by an agent.
 
 - `swipeSeeds`: the agents' sort of one frame, imported from the portfolio
   sorter by `scripts/swipe-import-seeds.ts` (site world, look group, `stray`,
-  proposed home, `why`). `open` closes on a decision; `rand` drives Shuffle.
+  proposed home, `why`). `open` closes on a decision; `rand` drives the random
+  draw (indexes `by_owner_stray_rand`, `by_owner_world_rand`).
 - `swipeDestinations`: where a frame can go: `world` (a site world, with
   `galleryWorldKey` when it is also a gallery world), `seed` (a world seed under
   LOOK STUDIES) or `shelf` (Cinematic, Locations, Look Studies), plus look
-  groups with their Midjourney codes for "nearest by look".
-- `swipeDecisions`: the ledger. One row per swipe with `verb` (file, grow, drop,
-  public, best, later, character, promote), `target`, `before` (the gallery
-  state as JSON), `changes` and `clientId` (a replayed offline queue is applied
-  once). Undo (`swipe:undo`) restores exactly what `changes` lists and sets
-  `undoneAt`.
-- `swipe:decide` and `swipe:undo` accept only the browser session (`via:
-  session`). Agents read the ledger with `GET /api/agent/swipe?since=<ms>&limit=
-  <n>&undone=1` (scope `gallery:read`); the portfolio export should read it
-  before regenerating the public worlds.
+  groups with their Midjourney codes.
+- Decks (`swipe:deck`, `mode`): `shuffle`, `cleanup` (strays), `new` (last two
+  weeks), `world` (one world), `seeds` (the agents' proposals: a new world, a
+  move into a world, a shelf; one card covers every open frame of one look, up
+  to 120) and `bottom` (the lowest Battle scores). Each card carries one `ask`:
+  `yes` = keep (right keeps, left drops), grow or file (right grows or moves,
+  left keeps it where it is). Down = later, kept on the phone only.
+- `swipeDecisions`: the ledger. One row per frame with `verb` (keep, file, grow,
+  drop, public, best, later, character, promote), `target`, `before` (the
+  gallery state as JSON), `changes` and `clientId` (a replayed offline queue is
+  applied once). `keep` changes nothing in the gallery and closes the seed.
+  Undo (`swipe:undo`) restores exactly what `changes` lists and sets `undoneAt`.
+- Battle (king of the hill): `swipe:battlePool` deals images (fewest games
+  first); `swipe:battle {clientId, winnerId, loserId, scope}` records one game,
+  idempotent by `clientId`; `swipe:undoBattles {clientIds}` reverses them.
+  `swipeRatings` holds one Elo row per frame (start 1000, K 48 for the first 8
+  games then 32, `wins`, `losses`, `world`); `swipeBattles` keeps each game with
+  the points both sides got, so undo is exact. `swipe:ladder {world?, side:
+  best|worst, limit}` lists rated frames (never-played and archived frames
+  left out).
+- `swipe:decide`, `swipe:undo`, `swipe:battle` and `swipe:undoBattles` accept
+  only the browser session (`via: session`). Agents read with `GET
+  /api/agent/swipe?since=<ms>&limit=<n>&undone=1` (the ledger) and `GET
+  /api/agent/swipe?view=ladder&side=best|worst&world=<key>&limit=<n>` (scores:
+  rank, asset, score, wins, losses, world, thumb), scope `gallery:read`. The
+  portfolio export should read the ledger before regenerating the public
+  worlds; the ladder is a taste signal, never a publish switch.
 - Public and Best work need the curator (`swipe:access`). A drop archives
   (Archive tray) and unpublishes; undo brings both back. Site-only worlds (no
   gallery world) are recorded in the ledger only.

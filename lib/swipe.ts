@@ -1,29 +1,31 @@
 // The swipe sorter (/swipe): shared words, decks and the pure parts of a
-// decision (what a proposal means, which worlds sit nearest by look). The
-// backend (convex/swipe.ts) and the phone screens both read these.
+// decision (what a proposal means, how a battle moves the score). The backend
+// (convex/swipe.ts) and the phone screens both read these.
 
 export const SWIPE_VERBS = [
-  "file", // yes, or a tap on a world: it lives there
+  "keep", // right on "Keep it?": stays where it is, never asked again
+  "file", // into a world the agents proposed (or one picked from the hold menu)
   "grow", // a world seed, Cinematic, Locations or Look Studies
   "drop", // archive (recoverable from the tray)
-  "public", // super like: public, in its world
-  "best", // public and on the home wall (featured)
+  "public", // public, in its world (hold menu, curator only)
+  "best", // public and on the home wall (hold menu, curator only)
   "later", // not sure: back at the end of the deck
   "character", // tagged character, for the Characters tab
   "promote", // a whole world, onto the worlds site (Michael's call alone)
 ] as const;
 export type SwipeVerb = (typeof SWIPE_VERBS)[number];
 
-export const SWIPE_DECKS = ["shuffle", "strays", "new", "looks", "world"] as const;
+/**
+ * Every deck asks one question; left is no, right is yes.
+ *   shuffle, cleanup, new, world, bottom: "Keep it?" (left drops)
+ *   seeds: "New world?" or "Into <world>?" (left leaves it where it is)
+ */
+export const SWIPE_DECKS = ["shuffle", "cleanup", "seeds", "new", "world", "bottom"] as const;
 export type SwipeDeckMode = (typeof SWIPE_DECKS)[number];
 
 export const SWIPE_DECK_SIZE = 30;
-/** Most frames one look card holds. */
-export const LOOK_CARD_MAX = 6;
-/** A look needs this many open frames before it becomes a look card. */
-export const LOOK_CARD_MIN = 3;
-/** Share of single cards that become look cards in mixed decks. */
-export const LOOK_CARD_SHARE = 0.25;
+/** Most frames one "New world?" card grows at once. */
+export const SEED_CARD_MAX = 120;
 /** "New" means saved in the last two weeks. */
 export const NEW_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -40,15 +42,6 @@ export type DestinationLike = {
   name: string;
   kind: "world" | "seed" | "shelf";
   groups: { key: string; name: string; codes: LockCode[] }[];
-};
-
-const CODE_WEIGHT: Record<string, number> = { moodboard: 3, sref: 3, srefimg: 3, profile: 2 };
-const weightOf = (kind: CodeKind) => CODE_WEIGHT[kind] ?? 1;
-const WHY_OF: Record<string, string> = {
-  moodboard: "Same moodboard",
-  sref: "Same style code",
-  srefimg: "Same style picture",
-  profile: "Same profile",
 };
 
 export const seedKeyOf = (name: string) =>
@@ -92,56 +85,7 @@ export const parseProposal = (raw: string | undefined | null, destinations: Dest
   return null;
 };
 
-export type NearWorld = { key: string; name: string; score: number; why: string };
-
-/**
- * Worlds nearest to a frame by its Midjourney codes: every code it shares with
- * a world's looks counts (moodboards and style codes most, profiles less).
- */
-export const nearestWorlds = (codes: LockCode[], destinations: DestinationLike[], exclude: Set<string>, limit = 3): NearWorld[] => {
-  if (codes.length === 0) return [];
-  const wanted = new Map(codes.map((entry) => [entry.code, entry.kind]));
-  const ranked: NearWorld[] = [];
-  for (const dest of destinations) {
-    if (dest.kind !== "world" || exclude.has(dest.key)) continue;
-    const shared = new Map<string, CodeKind>();
-    for (const group of dest.groups) {
-      for (const entry of group.codes) if (wanted.has(entry.code)) shared.set(entry.code, wanted.get(entry.code)!);
-    }
-    if (shared.size === 0) continue;
-    let score = 0;
-    let best: CodeKind = "profile";
-    for (const kind of shared.values()) {
-      score += weightOf(kind);
-      if (weightOf(kind) > weightOf(best)) best = kind;
-    }
-    ranked.push({ key: dest.key, name: dest.name, score, why: WHY_OF[best] ?? "Same codes" });
-  }
-  return ranked.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
-};
-
-/** Codes of a Midjourney frame from its saved metadata (profiles, moodboards, --sref). */
-export const codesOfMidjourney = (meta: {
-  personalization?: { code: string; type: string }[];
-  otherFlags?: string[];
-} | undefined | null): LockCode[] => {
-  if (!meta) return [];
-  const out: LockCode[] = (meta.personalization ?? []).map((entry) => ({
-    code: entry.code,
-    kind: entry.type === "moodboard" ? "moodboard" : "profile",
-  }));
-  for (const flag of meta.otherFlags ?? []) {
-    const match = /^--sref\s+(.+)$/i.exec(flag.trim());
-    if (!match) continue;
-    for (const code of match[1].split(/\s+/)) {
-      const clean = code.replace(/::.*$/, "").trim();
-      if (clean && !clean.startsWith("--")) out.push({ code: clean, kind: /^https?:/.test(clean) ? "srefimg" : "sref" });
-    }
-  }
-  return out;
-};
-
-/** Small deterministic 0..1 from a string, for the look-card mix. */
+/** Small deterministic 0..1 from a string, to shuffle a list the same way twice. */
 export const unitHash = (value: string) => {
   let hash = 0x811c9dc5;
   for (let index = 0; index < value.length; index += 1) {
@@ -152,7 +96,8 @@ export const unitHash = (value: string) => {
 };
 
 export const VERB_LABEL: Record<SwipeVerb, string> = {
-  file: "Yes",
+  keep: "Kept",
+  file: "Filed",
   grow: "Grown",
   drop: "Dropped",
   public: "Public",
@@ -161,3 +106,39 @@ export const VERB_LABEL: Record<SwipeVerb, string> = {
   character: "Character",
   promote: "Promoted",
 };
+
+/** Whether a proposal asks to grow or file (the World seeds deck) rather than keep or drop. */
+export const isGrowProposal = (raw: string | undefined | null) => {
+  const value = raw?.trim() ?? "";
+  return value === "cinematic" || value === "locations" || value.startsWith("new:") || value.startsWith("belongs:");
+};
+/** A proposal that names a look (one card grows every frame of it). */
+export const isLookProposal = (raw: string | undefined | null) => {
+  const value = raw?.trim() ?? "";
+  return value.startsWith("new:") || value.startsWith("belongs:");
+};
+
+/* ── Battle: king of the hill, scored like chess ─────────────────────────── */
+
+/** Every frame starts here; a win takes points from the loser. */
+export const RATING_START = 1000;
+/** A king retires after this many wins in a row, so the field keeps moving. */
+export const KING_RETIRES_AT = 6;
+/** New frames move faster until their score settles. */
+export const ratingK = (games: number) => (games < 8 ? 48 : 32);
+
+/** Points the winner gains and the loser gives up (Elo). An upset moves more. */
+export const battlePoints = (winner: { rating: number; games: number }, loser: { rating: number; games: number }) => {
+  const expected = 1 / (1 + 10 ** ((loser.rating - winner.rating) / 400));
+  return {
+    winner: Math.max(1, Math.round(ratingK(winner.games) * (1 - expected))),
+    loser: Math.max(1, Math.round(ratingK(loser.games) * (1 - expected))),
+  };
+};
+
+/** Agents' notes can carry record ids; Michael reads only the words. */
+export const plainWords = (text: string | undefined | null) => (text ?? "")
+  .replace(/\b(?:asset:)?[a-z0-9]{24,}\b/g, "")
+  .replace(/\s{2,}/g, " ")
+  .replace(/[\s:;,·-]+$/, "")
+  .trim();
