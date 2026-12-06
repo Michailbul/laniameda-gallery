@@ -38,12 +38,38 @@ gets whichever wastes less.
 Scores are Elo (1000 start). The Ladder shows the best or the worst, overall
 or per world; on Worst, "Keep or drop the bottom" opens the bottom deck.
 
+## Daily run (Today)
+
+One run a day, on top of /swipe, so nothing new gets lost and the backlog
+shrinks a little every day:
+
+1. **New saves**: every save since 6 Dec 2026 waits until it is answered.
+   Keep or drop, 30 a day. Frames of a Midjourney job with two or more
+   frames waiting are not dealt here; they wait for Pick one.
+2. **Pick one**: the frames of one Midjourney job side by side, laid out to
+   fill the phone (`gridLayout`). Tap the best: it is kept, the rest are
+   dropped to the archive (public or featured frames always stay). Keep all,
+   Drop all, Later. New grids first, then the backlog at random. 12 a day.
+3. **Battle**: ten battles, with a 10-segment bar.
+
+Then the **frame of the day**, full screen: the top of the ladder, or a frame
+he loved and has not seen in a while. Prompt (copied with its codes), Grow it
+(one draft in the Midjourney queue with the frame as image prompt; he sends
+it) and Open. Finishing counts toward the streak. At 9:00 Prague a Telegram
+message says what today holds; none once the run is done.
+
+The run state is per day in `swipeDays`; the phone keeps which stop it is at
+(`lm-swipe-run-v1`). A run deck never tops up, so the day's count is fixed.
+
 ## Data
 
-`convex/swipe.ts` and the tables `swipeSeeds`, `swipeDestinations`,
-`swipeDecisions`, `swipeRatings`, `swipeBattles` (see
+`convex/swipe.ts`, `convex/swipeRun.ts`, `convex/swipeInboxCore.ts` and the
+tables `swipeSeeds`, `swipeDestinations`, `swipeDecisions`, `swipeRatings`,
+`swipeBattles`, `swipeInbox`, `swipeGrids`, `swipeDays` (see
 `skills/laniameda-gallery/references/data-model.md`). Seeds come from the
 portfolio sorter: `bun scripts/swipe-import-seeds.ts [data.js] [--dry]`.
+Grids for saves before the run began: `bun scripts/swipe-import-grids.ts`
+(safe to run again).
 
 ## Offline
 

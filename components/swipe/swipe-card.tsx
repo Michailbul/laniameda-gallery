@@ -51,7 +51,8 @@ export const sectorOf = (dx: number, dy: number, ms: number): Sector | null => {
 
 export const FLY: Record<Sector, Drag> = { right: { dx: 560, dy: 30 }, left: { dx: -560, dy: 30 }, down: { dx: 0, dy: 900 } };
 
-const useBox = () => {
+/** A box's live size, for laying frames out as big as it allows. */
+export const useBox = () => {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {

@@ -3,21 +3,24 @@
 
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import type { FunctionReturnType } from "convex/server";
 import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ArrowDown, ArrowLeft, Check, ChevronLeft, Loader2, Trophy, Undo2, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, ChevronLeft, Loader2, Lock, Trophy, Undo2, WifiOff, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { InboxGate, display, mono } from "@/components/inbox/inbox-ui";
 import { ZoomViewer } from "@/components/inbox/zoom-viewer";
-import { SWIPE_DECK_SIZE, VERB_LABEL, seedKeyOf, type SwipeDeckMode, type SwipeVerb } from "@/lib/swipe";
+import { RUN_GOALS, SWIPE_DECK_SIZE, VERB_LABEL, pragueDay, seedKeyOf, type SwipeDeckMode, type SwipeVerb } from "@/lib/swipe";
 import { Dealing, FLY_MS, GLASS, SWIPE_COLORS, SwipeStage, readJson, writeJson, type Say, type Sector, type Stamps, type SwipeCardData } from "./swipe-card";
 import { GrowSheet, HoldSheet, NoteSheet, WorldSheet, type SwipeDestination } from "./swipe-sheets";
 import { newClientId, useSwipeQueue, type DecideOp, type SwipeQueue } from "./use-swipe-queue";
 
-// Battle and the ladder load only when opened.
-// Battle and Ladder load only when opened (React.lazy: no extra first-load chunk).
+// Battle, the Ladder, Pick one and the frame of the day load only when opened
+// (React.lazy: no extra first-load chunk).
 const BattleScreen = lazy(() => import("./swipe-battle").then((mod) => ({ default: mod.BattleScreen })));
 const LadderScreen = lazy(() => import("./swipe-battle").then((mod) => ({ default: mod.LadderScreen })));
+const GridScreen = lazy(() => import("./swipe-run").then((mod) => ({ default: mod.GridScreen })));
+const RevealScreen = lazy(() => import("./swipe-run").then((mod) => ({ default: mod.RevealScreen })));
 
 type Tally = Partial<Record<SwipeVerb, { count: number; thumbs: string[] }>>;
 type Step = { index: number; clientIds: string[]; verb: SwipeVerb; count: number; requeuedAt?: number };
@@ -25,13 +28,19 @@ type Deck = {
   mode: SwipeDeckMode; world?: string; label: string;
   cards: SwipeCardData[]; index: number; tally: Tally; steps: Step[]; seen: string[];
   exhausted: boolean; startedAt: number;
+  /** Stop one of the daily run: a fixed deck, then on to Pick one. */
+  run?: boolean;
 };
+/** The daily run: which stop today is at (4 = finished). */
+type Run = { day: string; stop: 1 | 2 | 3 | 4 };
 type Toast = { key: number; text: string; undo?: boolean; tone: "ok" | "error" };
 type Sheet = { kind: "world" } | { kind: "grow" } | { kind: "hold" } | { kind: "note" } | null;
-type Screen = { kind: "home" } | { kind: "deck" } | { kind: "battle"; world?: string; label: string } | { kind: "ladder"; world?: string };
+type Screen = { kind: "home" } | { kind: "deck" } | { kind: "battle"; world?: string; label: string; goal?: number }
+  | { kind: "ladder"; world?: string } | { kind: "grids" } | { kind: "reveal" };
 
 const DECK_KEY = "lm-swipe-deck-v2";
 const DESTS_KEY = "lm-swipe-dests-v1";
+const RUN_KEY = "lm-swipe-run-v1";
 const TOP_UP_AT = 6;
 
 const startOfToday = () => { const day = new Date(); day.setHours(0, 0, 0, 0); return day.getTime(); };
@@ -66,21 +75,61 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
       exclude: exclude.slice(-240) as Id<"assets">[],
     }), [convex, ownerUserId]);
 
-  const startDeck = useCallback(async (mode: SwipeDeckMode, label: string, world?: string) => {
+  /** Deals a deck and opens it; returns how many cards came (-1 with no signal). */
+  const startDeck = useCallback(async (mode: SwipeDeckMode, label: string, world?: string, run?: boolean) => {
     setLoading(label);
     try {
       const cards = await fetchCards(mode, world, []);
+      if (run && cards.length === 0) return 0;
       setDeck({
-        mode, world, label, cards, index: 0, tally: {}, steps: [], exhausted: cards.length < SWIPE_DECK_SIZE / 2,
+        mode, world, label, cards, index: 0, tally: {}, steps: [], run,
+        // A run's deck is today's portion: it does not top itself up.
+        exhausted: run || cards.length < SWIPE_DECK_SIZE / 2,
         seen: cards.map((card) => card.id), startedAt: Date.now(),
       });
       setScreen({ kind: "deck" });
+      return cards.length;
     } catch {
       say("No signal. The deck comes when the train surfaces.", { tone: "error" });
+      return -1;
     } finally {
       setLoading(null);
     }
   }, [fetchCards, say]);
+
+  /* The daily run: new saves, Pick one, ten battles, the frame of the day. */
+  const [day, setDay] = useState(() => pragueDay(Date.now()));
+  const [since, setSince] = useState(startOfToday);
+  const [run, setRun] = useState<Run | null>(() => readJson<Run>(RUN_KEY));
+  const today = run && run.day === day ? run : null;
+  useEffect(() => { writeJson(RUN_KEY, run); }, [run]);
+  // Past midnight the run starts over.
+  useEffect(() => {
+    const tick = setInterval(() => { const now = pragueDay(Date.now()); if (now !== day) { setDay(now); setSince(startOfToday()); } }, 60_000);
+    return () => clearInterval(tick);
+  }, [day]);
+  const startDayMutation = useMutation(api.swipeRun.startDay);
+
+  const goStop = useCallback(async (stop: Run["stop"]) => {
+    setRun({ day, stop });
+    if (stop === 1) {
+      if ((await startDeck("inbox", "New saves", undefined, true)) === 0) await goStop(2);
+      return;
+    }
+    if (stop === 2) { setScreen({ kind: "grids" }); return; }
+    if (stop === 3) { setScreen({ kind: "battle", label: "Battle", goal: RUN_GOALS.battles }); return; }
+    setScreen({ kind: "reveal" });
+  }, [day, startDeck]);
+
+  const startRun = useCallback(() => {
+    startDayMutation({ ownerUserId, day }).catch(() => { /* the frame is chosen when the run is finished */ });
+    const stop = today?.stop ?? 1;
+    const left = deck ? deck.cards.length - deck.index : 0;
+    if (stop === 1 && deck?.run && left > 0 && deck.startedAt >= since) { setScreen({ kind: "deck" }); return; }
+    void goStop(stop);
+  }, [day, deck, goStop, ownerUserId, since, startDayMutation, today?.stop]);
+  // A run deck dealt to its end: stop one is done (Next opens Pick one).
+  const finishInbox = useCallback(() => setRun((prev) => (prev && prev.day === day && prev.stop === 1 ? { day, stop: 2 } : prev)), [day]);
 
   // More cards before the deck runs out, never the ones already dealt.
   useEffect(() => {
@@ -105,9 +154,16 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
     style={{ background: "#0a0908", color: "#fff", overscrollBehavior: "none" }}>
     {screen.kind === "deck" && deck
       ? <DeckScreen ownerUserId={ownerUserId} deck={deck} setDeck={setDeck} queue={queue} say={say}
-          onHome={home} onAgain={() => void startDeck(deck.mode, deck.label, deck.world)} />
+          onHome={home} onAgain={() => void startDeck(deck.mode, deck.label, deck.world, deck.run).then((count) => { if (count === 0) say("No more new saves · on to Pick one"); })}
+          onFinished={deck.run ? finishInbox : undefined} onNext={deck.run ? () => void goStop(2) : undefined} />
+      : screen.kind === "grids"
+        ? <Suspense fallback={<Dealing />}><GridScreen ownerUserId={ownerUserId} queue={queue} say={say} goal={RUN_GOALS.grids}
+            onHome={home} onDone={() => void goStop(3)} /></Suspense>
+      : screen.kind === "reveal"
+        ? <Suspense fallback={<Dealing />}><RevealScreen ownerUserId={ownerUserId} day={day} since={since} say={say} onHome={home} /></Suspense>
       : screen.kind === "battle"
-        ? <Suspense fallback={<Dealing />}><BattleScreen ownerUserId={ownerUserId} world={screen.world} label={screen.label} queue={queue} say={say}
+        ? <Suspense fallback={<Dealing />}><BattleScreen key={screen.goal ? "run" : screen.world ?? "all"} ownerUserId={ownerUserId} world={screen.world} label={screen.label} queue={queue} say={say}
+            goal={screen.goal} onDone={screen.goal ? () => void goStop(4) : undefined}
             onHome={home} onLadder={() => setScreen({ kind: "ladder", world: screen.world })} /></Suspense>
         : screen.kind === "ladder"
           ? <Suspense fallback={<Dealing />}><LadderScreen ownerUserId={ownerUserId} world={screen.world} onHome={home}
@@ -115,6 +171,7 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
               onBattle={() => setScreen({ kind: "battle", world: screen.world, label: "Battle" })}
               onBottom={(world, label) => void startDeck("bottom", label, world)} loading={loading} /></Suspense>
           : <HomeScreen ownerUserId={ownerUserId} deck={deck} loading={loading} pending={queue.pending} online={queue.online}
+              day={day} since={since} stop={today?.stop ?? 1} onRun={startRun} onReveal={() => setScreen({ kind: "reveal" })}
               onStart={(mode, label, world) => void startDeck(mode, label, world)} onResume={() => setScreen({ kind: "deck" })}
               onBattle={(world, label) => setScreen({ kind: "battle", world, label })} onLadder={() => setScreen({ kind: "ladder" })} />}
     {toast && <div key={toast.key} role="status" className="pointer-events-none absolute inset-x-3 z-40 flex justify-center"
@@ -131,16 +188,20 @@ function Sorter({ ownerUserId }: { ownerUserId: string }) {
 
 /* ── Home ────────────────────────────────────────────────────────────────── */
 
-function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onResume, onBattle, onLadder }: {
+function HomeScreen({ ownerUserId, deck, loading, pending, online, day, since, stop, onRun, onReveal, onStart, onResume, onBattle, onLadder }: {
   ownerUserId: string; deck: Deck | null; loading: string | null; pending: number; online: boolean;
+  day: string; since: number; stop: Run["stop"]; onRun: () => void; onReveal: () => void;
   onStart: (mode: SwipeDeckMode, label: string, world?: string) => void; onResume: () => void;
   onBattle: (world: string | undefined, label: string) => void; onLadder: () => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
-  const [since] = useState(startOfToday);
   const [now] = useState(() => Math.floor(Date.now() / 3_600_000) * 3_600_000);
   const overview = useQuery(api.swipe.overview, isAuthenticated ? { ownerUserId, since, now } : "skip");
-  const left = deck ? Math.max(0, deck.cards.length - deck.index) : 0;
+  const today = useQuery(api.swipeRun.today, isAuthenticated ? { ownerUserId, day, since } : "skip");
+  // New saves into the inbox (and their grids) on every visit.
+  const refresh = useMutation(api.swipeRun.refresh);
+  useEffect(() => { if (isAuthenticated) refresh({ ownerUserId }).catch(() => { /* next visit */ }); }, [isAuthenticated, ownerUserId, refresh]);
+  const left = deck && !deck.run ? Math.max(0, deck.cards.length - deck.index) : 0;
   const ambient = overview?.covers.battle[0] ?? overview?.covers.shuffle[0];
   const battle = overview?.covers.battle ?? [];
 
@@ -166,6 +227,9 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
           {overview ? <>{overview.open.toLocaleString("en")} to sort · <b className="opacity-100">{overview.today}</b> swiped · <b className="opacity-100">{overview.battles}</b> battles today</> : "Counting frames…"}
         </p>
       </div>
+
+      <TodayCard today={today} stop={today?.run?.completed ? 4 : stop} battleThumbs={overview?.covers.battle ?? []}
+        busy={loading === "New saves"} onRun={onRun} onReveal={onReveal} />
 
       {deck && left > 0 && <button type="button" onClick={onResume}
         className="mx-3 mt-4 flex h-14 w-[calc(100%-24px)] items-center justify-between rounded-full pl-6 pr-5 text-left active:scale-[0.99]"
@@ -253,6 +317,108 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, onStart, onRe
   </div>;
 }
 
+type Today = FunctionReturnType<typeof api.swipeRun.today>;
+
+const dayName = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/**
+ * Today's run at the top of Swipe: three stops with their pictures and
+ * counts, the streak, and the frame of the day, blurred until the run is done.
+ */
+function TodayCard({ today, stop, battleThumbs, busy, onRun, onReveal }: {
+  today: Today | undefined; stop: Run["stop"]; battleThumbs: string[]; busy: boolean; onRun: () => void; onReveal: () => void;
+}) {
+  const done = stop >= 4;
+  const inbox = today?.inbox;
+  const grids = today?.grids;
+  const stops = [
+    {
+      label: "New saves", value: inbox ? Math.min(inbox.count, RUN_GOALS.inbox) : undefined, thumbs: inbox?.thumbs ?? [],
+      sub: !inbox ? "" : inbox.count > RUN_GOALS.inbox || inbox.more ? `of ${inbox.count}${inbox.more ? "+" : ""}` : inbox.count ? "keep or drop" : "all clear",
+    },
+    {
+      label: "Pick one", value: grids ? Math.min(grids.count, RUN_GOALS.grids) : undefined, thumbs: grids?.thumbs ?? [],
+      sub: !grids ? "" : grids.count > RUN_GOALS.grids ? `of ${grids.count.toLocaleString("en")} grids` : grids.count ? "grids" : "all clear",
+    },
+    { label: "Battle", value: RUN_GOALS.battles as number, thumbs: battleThumbs.slice(0, 2), sub: "the winner stays" },
+  ];
+  const frame = today?.run?.frame;
+  const streak = today?.streak ?? 0;
+
+  return <section className="mx-3 mt-4 rounded-[24px] p-2.5" style={{ background: "rgba(10,9,8,.55)", border: "1px solid rgba(255,255,255,.12)", boxShadow: "0 14px 36px rgba(0,0,0,.4)" }}>
+    <div className="flex items-end justify-between gap-2 px-1 pt-0.5">
+      <div className="min-w-0">
+        <div className="text-[24px] font-black uppercase leading-none tracking-[-0.03em]" style={display}>Today</div>
+        <div className="mt-1 text-[8.5px] font-bold uppercase tracking-[0.14em] opacity-60" style={mono}>{dayName(today?.day ?? "")} · your daily run</div>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <span className="flex gap-1" aria-hidden>{(today?.week ?? Array.from({ length: 7 }, (_, index) => ({ day: String(index), done: false }))).map((entry) =>
+          <span key={entry.day} className="h-[7px] w-[7px] rounded-full" style={{ background: entry.done ? "#E8A838" : "rgba(255,255,255,.18)" }} />)}</span>
+        <span className="text-[8.5px] font-bold uppercase tracking-[0.14em]" style={{ ...mono, color: streak ? "#E8A838" : "rgba(255,255,255,.55)" }}>
+          {streak ? `${streak} day${streak === 1 ? "" : "s"} in a row` : "Start a streak"}</span>
+      </div>
+    </div>
+
+    <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+      {stops.map((entry, index) => {
+        const passed = stop > index + 1;
+        const current = !done && stop === index + 1;
+        const tiles = entry.thumbs.slice(0, entry.thumbs.length >= 4 ? 4 : Math.min(2, entry.thumbs.length));
+        return <div key={entry.label} className="relative overflow-hidden" style={{
+          borderRadius: 16, aspectRatio: "3 / 4", background: "rgba(255,255,255,.06)",
+          boxShadow: current ? "0 0 0 1.5px rgba(255,255,255,.9)" : undefined,
+        }}>
+          <span className={`absolute inset-0 grid gap-px ${tiles.length >= 4 ? "grid-cols-2 grid-rows-2" : tiles.length === 2 ? "grid-rows-2" : ""}`}>
+            {tiles.map((url) => <img key={url} src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />)}
+          </span>
+          <span className="absolute inset-0" style={{ background: passed ? "rgba(10,9,8,.62)" : "linear-gradient(transparent 30%, rgba(0,0,0,.82))" }} />
+          <span className="absolute left-2 top-2 grid h-5 w-5 place-items-center rounded-full text-[10px] font-black"
+            style={{ ...display, ...(passed ? { background: SWIPE_COLORS.yes, color: "#0a0908" } : { background: "rgba(10,8,5,.7)", color: "#fff" }) }}>
+            {passed ? <Check size={12} strokeWidth={3} /> : index + 1}
+          </span>
+          <span className="absolute inset-x-2 bottom-2">
+            <span className="block text-[24px] font-black leading-none tracking-[-0.03em]" style={display}>{entry.value ?? "·"}</span>
+            <span className="mt-1 block truncate text-[10px] font-black uppercase leading-none tracking-[-0.01em]" style={display}>{entry.label}</span>
+            <span className="mt-1 block truncate text-[7.5px] font-bold uppercase tracking-[0.12em] opacity-65" style={mono}>{entry.sub}</span>
+          </span>
+        </div>;
+      })}
+    </div>
+
+    {done
+      ? <button type="button" onClick={onReveal} className="relative mt-1.5 block w-full overflow-hidden text-left active:scale-[0.99]"
+        style={{ borderRadius: 16, aspectRatio: frame ? `${Math.max(1.4, frame.w / Math.max(1, frame.h))}` : "2 / 1", background: "rgba(255,255,255,.06)" }}>
+        {frame && <img src={frame.small || frame.src} alt="" decoding="async" className="absolute inset-0 h-full w-full object-cover" />}
+        <span className="absolute inset-x-0 bottom-0 h-1/2" style={{ background: "linear-gradient(transparent, rgba(0,0,0,.8))" }} />
+        <span className="absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2">
+          <span>
+            <span className="block text-[16px] font-black uppercase leading-none" style={display}>Frame of the day</span>
+            {today?.run?.reason && <span className="mt-1 block truncate text-[8.5px] font-bold uppercase tracking-[0.12em] opacity-75" style={mono}>{today.run.reason}</span>}
+          </span>
+          <ArrowLeft size={16} className="shrink-0 rotate-180" aria-hidden />
+        </span>
+      </button>
+      : <>
+        <div className="relative mt-1.5 flex h-14 items-center gap-3 overflow-hidden px-3" style={{ borderRadius: 16, background: "rgba(255,255,255,.06)" }}>
+          {frame && <img src={frame.small || frame.src} alt="" aria-hidden decoding="async" className="absolute inset-0 h-full w-full object-cover"
+            style={{ filter: "blur(16px) saturate(140%) brightness(.55)", transform: "scale(1.4)" }} />}
+          <Lock size={15} className="relative shrink-0 opacity-85" aria-hidden />
+          <span className="relative min-w-0">
+            <span className="block text-[12px] font-black uppercase leading-none" style={display}>Frame of the day</span>
+            <span className="mt-1 block text-[8px] font-bold uppercase tracking-[0.13em] opacity-70" style={mono}>Finish the run to see it</span>
+          </span>
+        </div>
+        <button type="button" onClick={onRun} disabled={busy}
+          className="mt-1.5 flex h-[52px] w-full items-center justify-between rounded-full pl-6 pr-5 text-left active:scale-[0.99]"
+          style={{ background: "#fff", color: "#0a0908" }}>
+          <span className="text-[13px] font-black uppercase leading-none" style={display}>
+            {stop === 1 ? "Start today's run" : `Carry on · ${stops[stop - 1].label}`}</span>
+          {busy ? <Loader2 size={17} className="animate-spin" /> : <ArrowLeft size={18} className="rotate-180" aria-hidden />}
+        </button>
+      </>}
+  </section>;
+}
+
 function DeckTile({ label, sub, covers, wide, busy, onClick }: {
   label: string; sub: string; covers?: string[]; wide?: boolean; busy?: boolean; onClick: () => void;
 }) {
@@ -281,9 +447,11 @@ const STAMPS: Record<SwipeCardData["ask"]["yes"], Stamps> = {
   file: { right: "Move", left: "No", down: "Later" },
 };
 
-function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }: {
+function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain, onFinished, onNext }: {
   ownerUserId: string; deck: Deck; setDeck: React.Dispatch<React.SetStateAction<Deck | null>>; queue: SwipeQueue;
   say: Say; onHome: () => void; onAgain: () => void;
+  /** The daily run: the deck dealt to its end, and the way on to Pick one. */
+  onFinished?: () => void; onNext?: () => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
   const live = useQuery(api.swipe.destinations, isAuthenticated ? { ownerUserId } : "skip");
@@ -415,7 +583,7 @@ function DeckScreen({ ownerUserId, deck, setDeck, queue, say, onHome, onAgain }:
       </header>
 
       {!card || !ask
-        ? <DoneScreen deck={deck} loadingMore={!deck.exhausted} onAgain={onAgain} onHome={onHome} />
+        ? <DoneScreen deck={deck} loadingMore={!deck.exhausted} onAgain={onAgain} onHome={onHome} onFinished={onFinished} onNext={onNext} />
         : <>
           <SwipeStage key={card.id + deck.index} card={card} next={nextCard} stamps={stamps} fly={fly}
             onThrow={onThrow} onTap={() => setZoom(true)} onHold={() => (single ? setSheet({ kind: "hold" }) : setZoom(true))} />
@@ -469,8 +637,11 @@ function Round({ children, label, color, onClick, big, disabled }: { children: R
 
 const TALLY_ORDER: SwipeVerb[] = ["keep", "file", "grow", "public", "best", "drop", "later", "character"];
 
-function DoneScreen({ deck, loadingMore, onAgain, onHome }: { deck: Deck; loadingMore: boolean; onAgain: () => void; onHome: () => void }) {
+function DoneScreen({ deck, loadingMore, onAgain, onHome, onFinished, onNext }: {
+  deck: Deck; loadingMore: boolean; onAgain: () => void; onHome: () => void; onFinished?: () => void; onNext?: () => void;
+}) {
   const swipes = deck.steps.length;
+  useEffect(() => { if (!loadingMore) onFinished?.(); }, [loadingMore, onFinished]);
   if (loadingMore) return <Dealing />;
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-6" style={{ paddingBottom: "max(18px, env(safe-area-inset-bottom))" }}>
     <h2 className="px-1 text-[46px] font-black uppercase leading-[0.84] tracking-[-0.04em]" style={display}>All<br />done</h2>
@@ -489,8 +660,13 @@ function DoneScreen({ deck, loadingMore, onAgain, onHome }: { deck: Deck; loadin
         </div>;
       })}
     </div>
-    <button type="button" onClick={onAgain} className="mt-5 h-[52px] rounded-full text-[12px] font-black uppercase tracking-[0.16em] active:scale-[0.99]"
-      style={{ ...mono, background: "#fff", color: "#0a0908" }}>Deal another</button>
+    {onNext && <button type="button" onClick={onNext} className="mt-5 flex h-[52px] items-center justify-between rounded-full pl-6 pr-5 active:scale-[0.99]"
+      style={{ background: "#fff", color: "#0a0908" }}>
+      <span className="text-[13px] font-black uppercase leading-none" style={display}>Next · Pick one</span>
+      <ArrowLeft size={18} className="rotate-180" aria-hidden />
+    </button>}
+    <button type="button" onClick={onAgain} className={`${onNext ? "mt-2" : "mt-5"} h-[52px] rounded-full text-[12px] font-black uppercase tracking-[0.16em] active:scale-[0.99]`}
+      style={{ ...mono, ...(onNext ? GLASS : { background: "#fff", color: "#0a0908" }) }}>{onNext ? "More new saves" : "Deal another"}</button>
     <button type="button" onClick={onHome} className="mt-2 h-[48px] rounded-full text-[11px] font-bold uppercase tracking-[0.16em]"
       style={{ ...mono, ...GLASS }}>Decks</button>
   </div>;

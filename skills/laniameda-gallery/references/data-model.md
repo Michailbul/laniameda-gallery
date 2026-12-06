@@ -592,7 +592,7 @@ only plain collections may be children. One level deep.
   - Points at canonical `tags` rows while storing user-specific label, description, color, sort order, pillar/category defaults, and archive state.
   - Managed externally through `/api/agent/customize`; content rows still attach canonical `tagIds`.
 
-### Swipe sorter (5 Dec 2026, binary decks and Battle 6 Dec; `/swipe`, `convex/swipe.ts`)
+### Swipe sorter (5 Dec 2026, binary decks, Battle and the daily run 6 Dec; `/swipe`, `convex/swipe.ts`, `convex/swipeRun.ts`)
 
 Michael sorts the vault on his phone. Every card asks one yes/no question;
 every swipe writes to the gallery; nothing is published by an agent.
@@ -634,6 +634,42 @@ every swipe writes to the gallery; nothing is published by an agent.
 - Public and Best work need the curator (`swipe:access`). A drop archives
   (Archive tray) and unpublishes; undo brings both back. Site-only worlds (no
   gallery world) are recorded in the ledger only.
+- Daily run (6 Dec 2026; `convex/swipeRun.ts`, `convex/swipeInboxCore.ts`):
+  three stops, then a reward. (1) New saves: every save since 6 Dec 2026
+  00:00 Prague waits in an inbox until it is answered (deck `mode: inbox`, 30
+  a day). (2) Pick one: the saved frames of one Midjourney job side by side
+  (12 grids a day): the tapped frame is kept, the rest dropped (archived),
+  public or featured frames always stay; Keep all / Drop all / Later. (3) Ten
+  battles. Then the frame of the day: the top of the ladder (3+ games), else
+  a super-liked or featured frame, else a liked one, older than 30 days and
+  not shown in the last 60. A finished run counts toward the streak.
+- `swipeInbox` (one row per owner): `through` (every save up to it is
+  answered) and `scannedThrough` (grids registered up to it). The cursor moves
+  on every visit (`swipeRun:refresh`) and hourly; an undo of a save it passed
+  rewinds it. Answered = a bookmark, archived, decided (not later/character),
+  or a closed seed.
+- `swipeGrids`: one row per Midjourney job (`job` = the uuid from
+  `mj-<uuid>-N` file names, `midjourney.com/jobs/<uuid>` or
+  `cdn.midjourney.com/<uuid>/`), `assetIds` (up to 16), `open` while two or
+  more frames still wait (settled on every decision and undo), `rand`.
+  Members of open grids are left out of the New saves deck. Old saves were
+  filed by `scripts/swipe-import-grids.ts` (`swipeRun:backfillGrids`).
+- `swipeDays` (one row per owner and Prague day `YYYY-MM-DD`): the chosen
+  `frameAssetId` and `reason`, `startedAt`, `completedAt`, `telegramSentAt`.
+- Reads: `swipeRun:today {day, since}` (streak, the week's dots, counts for
+  the three stops, the run; a finished run also carries the frame's prompt
+  with its codes filled from its style shelf's recipe where the saved text
+  lacks them) and `swipeRun:gridDeck {at, exclude?, size?}` (new grids first,
+  then the backlog at random). Writes (browser session only):
+  `swipeRun:startDay`, `swipeRun:completeDay`, `swipeRun:refresh`.
+  Operator: `swipeRun:reopenDay {ownerUserId, day}` (internal) clears a day's
+  `completedAt`.
+- Cron `swipe inbox and the morning run` (hourly at :00 UTC,
+  `swipeRun:hourly`): syncs the inbox; at 9:00 Prague it picks the day's
+  frame and sends one Telegram message (skipped once the run is done).
+- Grow it on the frame of the day queues one draft (`mjQueue:queueItems`,
+  thread "Frame of the day · <date>", `createdBy: swipe`, ingestKey
+  `swipe-day:<day>`) with the frame as image prompt; Michael sends it.
 
 ### Inspiration review (6 Nov 2026; references/inspiration.md)
 

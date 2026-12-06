@@ -17,10 +17,10 @@ export type SwipeVerb = (typeof SWIPE_VERBS)[number];
 
 /**
  * Every deck asks one question; left is no, right is yes.
- *   shuffle, cleanup, new, world, bottom: "Keep it?" (left drops)
+ *   shuffle, cleanup, new, world, bottom, inbox: "Keep it?" (left drops)
  *   seeds: "New world?" or "Into <world>?" (left leaves it where it is)
  */
-export const SWIPE_DECKS = ["shuffle", "cleanup", "seeds", "new", "world", "bottom"] as const;
+export const SWIPE_DECKS = ["shuffle", "cleanup", "seeds", "new", "world", "bottom", "inbox"] as const;
 export type SwipeDeckMode = (typeof SWIPE_DECKS)[number];
 
 export const SWIPE_DECK_SIZE = 30;
@@ -142,3 +142,64 @@ export const plainWords = (text: string | undefined | null) => (text ?? "")
   .replace(/\s{2,}/g, " ")
   .replace(/[\s:;,·-]+$/, "")
   .trim();
+
+/* ── The daily run: new saves, Pick one, ten battles, the frame of the day ── */
+
+/** The inbox starts the day the daily run began: 6 Dec 2026, 00:00 in Prague. Nothing saved after it gets lost. */
+export const INBOX_START = Date.UTC(2026, 11, 5, 23, 0, 0);
+/** One day's run: up to this many new saves, grids and battles. More is always there for the keen. */
+export const RUN_GOALS = { inbox: 30, grids: 12, battles: 10 } as const;
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const lastSunday = (year: number, month: number) => {
+  const last = new Date(Date.UTC(year, month + 1, 0));
+  return last.getUTCDate() - last.getUTCDay();
+};
+/** Prague's offset from UTC in hours: 2 in summer time (last Sunday of March to last Sunday of October, 01:00 UTC), else 1. */
+export const pragueOffset = (ms: number) => {
+  const year = new Date(ms).getUTCFullYear();
+  const start = Date.UTC(year, 2, lastSunday(year, 2), 1);
+  const end = Date.UTC(year, 9, lastSunday(year, 9), 1);
+  return ms >= start && ms < end ? 2 : 1;
+};
+/** The Prague calendar day of a moment, as 2026-12-06. */
+export const pragueDay = (ms: number) => new Date(ms + pragueOffset(ms) * HOUR).toISOString().slice(0, 10);
+export const pragueHour = (ms: number) => new Date(ms + pragueOffset(ms) * HOUR).getUTCHours();
+/** When a Prague day begins, in ms. */
+export const pragueDayStart = (day: string) => Date.parse(`${day}T00:00:00Z`) - pragueOffset(Date.parse(`${day}T12:00:00Z`)) * HOUR;
+export const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T12:00:00Z`) + by * DAY).toISOString().slice(0, 10);
+export const isDayKey = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
+
+/** Days in a row with a finished run, counting back from today (or yesterday, while today is still open). */
+export const streakOf = (done: Set<string>, today: string) => {
+  let day = done.has(today) ? today : shiftDay(today, -1);
+  let streak = 0;
+  while (done.has(day)) { streak += 1; day = shiftDay(day, -1); }
+  return streak;
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthOf = (ms: number) => { const date = new Date(ms); return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`; };
+
+const MJ_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const MJ_FILE = new RegExp(`^mj-(${MJ_UUID})-\\d+(?:\\.|$)`, "i");
+const MJ_JOB_URL = new RegExp(`midjourney\\.com/jobs/(${MJ_UUID})`, "i");
+const MJ_CDN_URL = new RegExp(`cdn\\.midjourney\\.com/(?:video/)?(${MJ_UUID})/`, "i");
+
+/**
+ * The Midjourney job a saved frame came from, so the frames of one grid can be
+ * judged together (Pick one). Explore pages are other people's grids: none.
+ */
+export const mjJobOf = (fileName?: string | null, sourceUrl?: string | null) => {
+  const name = fileName?.trim() ?? "";
+  if (/^mj-explore-/i.test(name)) return null;
+  const match = MJ_FILE.exec(name) ?? MJ_JOB_URL.exec(sourceUrl ?? "") ?? MJ_CDN_URL.exec(sourceUrl ?? "");
+  return match ? match[1].toLowerCase() : null;
+};
+
+/** A saved Midjourney prompt split into its words and its --params, for a queue draft. */
+export const splitMjPrompt = (text: string) => {
+  const at = text.search(/\s--[a-z]/i);
+  return at < 0 ? { prose: text.trim(), params: "" } : { prose: text.slice(0, at).trim(), params: text.slice(at).trim() };
+};

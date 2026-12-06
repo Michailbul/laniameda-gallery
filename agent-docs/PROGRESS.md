@@ -8,6 +8,18 @@ Last updated: 2026-12-06
 
 ## ✔ Shipped
 
+### 2026-12-06 — Swipe: the daily run (branch `feat/swipe-daily`)
+- A Today card on top of /swipe: three stops and a reward. New saves (every
+  save since 6 Dec waits until answered, 30 a day), Pick one (the frames of
+  one Midjourney job side by side; tap the best, the rest go to the archive;
+  12 grids a day, 1,343 in the backlog) and 10 battles. Then the frame of the
+  day full screen with Copy prompt, Grow it (a draft in the Midjourney queue)
+  and Open. A finished run counts toward a streak (7 dots).
+- Telegram at 9:00 Prague says what today's run holds; skipped once done.
+- Tables `swipeInbox`, `swipeGrids`, `swipeDays`; `convex/swipeRun.ts`,
+  `convex/swipeInboxCore.ts`, hourly cron; grids backfilled with
+  `scripts/swipe-import-grids.ts` (15,496 saves, 5,817 grids).
+
 ### 2026-12-06 — Swipe: yes/no decks, Battle and Ladder (branch `feat/swipe-battle`)
 - Every swipe card asks one question: Keep it? (right keeps, left drops) or
   New world? / Into X? / Cinematic shelf? (right grows or moves, left keeps).

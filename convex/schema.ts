@@ -208,6 +208,29 @@ export default defineSchema({
     session: v.optional(v.string()), at: v.number(), undoneAt: v.optional(v.number()),
   }).index("by_owner_client", ["ownerUserId", "clientId"])
     .index("by_owner_at", ["ownerUserId", "at"]),
+  // The daily run (/swipe, convex/swipeRun.ts): new saves, Pick one, ten
+  // battles, then the frame of the day. The inbox holds every save since the
+  // run began (lib/swipe INBOX_START): `through` is the save time up to which
+  // every frame is answered; `scannedThrough` how far grids are registered.
+  swipeInbox: defineTable({
+    ownerUserId: v.string(), through: v.number(), scannedThrough: v.number(), updatedAt: v.number(),
+  }).index("by_owner", ["ownerUserId"]),
+  // A Midjourney grid: the saved frames of one job. Open while two or more
+  // wait for an answer; Pick one keeps one and drops the rest. A job with one
+  // saved frame has a closed row, so a later sibling finds it.
+  swipeGrids: defineTable({
+    ownerUserId: v.string(), job: v.string(), assetIds: v.array(v.id("assets")),
+    open: v.boolean(), rand: v.number(), createdAt: v.number(),
+  }).index("by_owner_job", ["ownerUserId", "job"])
+    .index("by_owner_open_createdAt", ["ownerUserId", "open", "createdAt"])
+    .index("by_owner_open_rand", ["ownerUserId", "open", "rand"]),
+  // One row per Prague day of the run: the frame of the day (and why), when
+  // the run was finished, when the morning Telegram went out.
+  swipeDays: defineTable({
+    ownerUserId: v.string(), day: v.string(),
+    frameAssetId: v.optional(v.id("assets")), reason: v.optional(v.string()),
+    startedAt: v.number(), completedAt: v.optional(v.number()), telegramSentAt: v.optional(v.number()),
+  }).index("by_owner_day", ["ownerUserId", "day"]),
   // One row per hard-deleted asset, written in the same transaction as the
   // delete (assets.recordAssetDeletion): what it was, where it was filed, who
   // deleted it and through which path. World assets also get an
