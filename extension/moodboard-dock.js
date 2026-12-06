@@ -745,20 +745,45 @@
   const compose = { hover: new Set(), holdUntil: 0, engaged: false, dismissed: false, href: "" };
   const COMPOSE_HOLD_MS = 350;
 
-  // The dock shows only while a prompt is being written: the prompt or the
-  // dock has focus, or the pointer rests on the dock. The rest of the time it
-  // folds away and the page (the grid, a single image) is clear.
+  // The dock shows only while the caret is in the prompt (Michael, 6 Dec 2026:
+  // "opening only if we click on the prompt box and active only while the
+  // input click is in the prompt box"). Clicking the prompt or typing in it
+  // opens it; focus moving anywhere else, or one of Midjourney's own popups
+  // (Attachments, Styles, Personalization, Settings) opening, puts it away at
+  // once. Hovering the dock no longer keeps it open. Focus inside the dock
+  // (the preset name box) counts as still writing.
   function isComposing() {
     checkRoute();
     if (compose.dismissed) return false;
-    // A pointer that left while the dock was hidden or the tab was away
-    // never sent mouseleave: trust the live hover state.
-    if (compose.hover.has("dock") && dock && !dock.matches(":hover")) compose.hover.delete("dock");
+    if (midjourneyPopupOpen()) return false;
     const active = document.activeElement;
-    if (textarea && active === textarea && (compose.engaged || wordsOf(textarea.value))) return true;
-    if (active && active.closest && active.closest(".stg-mb-dock")) return true;
-    if (compose.hover.size > 0) return true;
-    return Date.now() < compose.holdUntil;
+    if (textarea && active === textarea && compose.engaged) return true;
+    return Boolean(active && active !== textarea && active.closest && active.closest(".stg-mb-dock"));
+  }
+
+  // Midjourney's composer pills open their popups as role="dialog" boxes and
+  // mark the pill aria-expanded. Ours (class stg-...) never count.
+  function midjourneyPopupOpen() {
+    if (typeof document === "undefined") return false;
+    const ours = (node) => {
+      for (let current = node; current; current = current.parentElement) {
+        if (/(^|\s)stg-/.test(String(current.className || ""))) return true;
+      }
+      return false;
+    };
+    try {
+      for (const node of document.querySelectorAll('button[aria-expanded="true"]')) {
+        if (node.getAttribute("aria-haspopup") && !ours(node)) return true;
+      }
+      for (const node of document.querySelectorAll('[role="dialog"]')) {
+        if (ours(node)) continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
   }
 
   function setHover(name, on) {

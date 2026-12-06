@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.51.6 (6 Dec 2026)
+
+- The dock under Midjourney's prompt (worlds, profiles, Random, Lock) shows
+  only while the caret is in the prompt. It opens when Michael clicks or types
+  in the prompt (Midjourney focusing the prompt by itself no longer counts)
+  and folds away as soon as focus goes anywhere else. Hovering the dock no
+  longer holds it open, and it hides while one of Midjourney's own popups
+  (Attachments, Styles, Personalization, Settings) is open, so it never
+  covers them.
+
 ## 0.51.5 (5 Dec 2026)
 
 - MJ Queue shows every thread by default, finished ones below the open ones.
