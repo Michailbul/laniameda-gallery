@@ -870,6 +870,45 @@ describe("the dock's pieces go away", () => {
   });
 });
 
+describe("the dock shows only while the caret is in the prompt (6 Dec 2026)", () => {
+  test("Midjourney focusing the prompt by itself does not open it; a click does", async () => {
+    retireAll();
+    install(makeEnv({}));
+    for (const source of SCRIPTS) loadScript(source);
+    await tick();
+    flush();
+    env.area.value = "a tram at dusk";
+    env.area.focus();
+    mutate();
+    expect(dockShown()).toBe(false);
+    trusted(env.area, "pointerdown", { bubbles: true });
+    flush();
+    expect(dockShown()).toBe(true);
+  });
+
+  test("focus leaving the prompt hides it at once, even with the pointer on the dock", async () => {
+    await open();
+    hoverChip(q('.stg-mb-chip[data-code="m1"]'));
+    env.page.focus();
+    mutate();
+    expect(dock().hidden).toBe(true);
+  });
+
+  test("one of Midjourney's popups (Attachments, Styles, Settings) open hides it", async () => {
+    await open();
+    expect(dockShown()).toBe(true);
+    const pill = env.doc.createElement("button");
+    pill.setAttribute("aria-haspopup", "dialog");
+    pill.setAttribute("aria-expanded", "true");
+    env.doc.body.appendChild(pill);
+    mutate();
+    expect(dock().hidden).toBe(true);
+    pill.setAttribute("aria-expanded", "false");
+    mutate();
+    expect(dockShown()).toBe(true);
+  });
+});
+
 describe("extension reload", () => {
   test("a new copy removes what the old one left, and only one copy answers a key", async () => {
     await open();
