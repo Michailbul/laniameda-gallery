@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.51.7 (6 Dec 2026)
+
+- Fixed: after Michael sent a prompt he had picked from the middle of a MJ
+  Queue thread, Enter put the thread's first open prompt in the bar (an
+  earlier one) instead of the next one. The prompt just sent was taken out of
+  the list before the next was looked up, so its place was lost and the
+  search started from the top. Now the next one is the one after it, on the
+  page and in the side panel; only when nothing is left below does it wrap to
+  the top.
+
 ## 0.51.6 (6 Dec 2026)
 
 - The dock under Midjourney's prompt (worlds, profiles, Random, Lock) shows
