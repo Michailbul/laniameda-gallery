@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { REVIEWER_SUBJECT_PREFIX, TEASER_SUBJECT_PREFIX, actorMatchesUserId, signedOwnerArgs, signedOwnerMutation, signedOwnerQuery } from "./actor";
 import { canActorAccessOwnerUserId } from "./authz";
 import { buildR2PublicUrl } from "./r2_url";
-import { archiveAsset, archiveEntryOf, restoreAsset } from "./assetArchiveCore";
+import { archiveAsset, archiveEntryOf, archivedLookup, restoreAsset } from "./assetArchiveCore";
 import { assetFolderIds, worldsOfAsset } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
 import {
@@ -329,15 +329,9 @@ export const page = query({
       if (before) previousAssets = new Set((await itemsOf(ctx, before._id)).map((row) => row.assetId));
     }
 
-    // One archive lookup per frame, shared by the items and the draft counts.
-    const archivedCache = new Map<string, boolean>();
-    const isArchivedAsset = async (assetId: Id<"assets">) => {
-      const hit = archivedCache.get(assetId);
-      if (hit !== undefined) return hit;
-      const value = Boolean(await archiveEntryOf(ctx, assetId));
-      archivedCache.set(assetId, value);
-      return value;
-    };
+    // The owner's archive read once, shared by the items and the draft counts
+    // (one read per frame broke the 2048-frame CASSANDRA draft, 7 Dec 2026).
+    const isArchivedAsset = await archivedLookup(ctx, project.ownerUserId);
 
     const items: Infer<typeof pageItemValidator>[] = [];
     let shownRows: Doc<"reviewItems">[] = [];
@@ -2342,8 +2336,9 @@ export const publishDraft = reviewOwnerMutation({
     if (!draft) throw new ConvexError("There is no draft round to publish.");
     const rows = await itemsOf(ctx, draft._id);
     const archived = new Set<string>();
+    const isArchivedAsset = await archivedLookup(ctx, project.ownerUserId);
     for (const assetId of new Set(rows.map((row) => row.assetId))) {
-      if (await archiveEntryOf(ctx, assetId)) archived.add(assetId);
+      if (await isArchivedAsset(assetId)) archived.add(assetId);
     }
     // Only approved frames go out: one waiting for Michael (held) or
     // discarded (archived) leaves the round being published and waits in the

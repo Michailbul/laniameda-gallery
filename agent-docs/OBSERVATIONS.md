@@ -333,3 +333,10 @@ Technical notes and lessons learned. Update this when you hit a quirk.
   approximate source stills, not exact timestamps or evidence of the opening.
 - Current human direction and fetched private world policy supersede old global
   maps/historical memory. Never publish private anchor IDs in a public plugin/repo.
+- Review page read limit (7 Dec 2026): Convex caps a function at 4096 read
+  calls (each db.get and each indexed query counts once, however many rows it
+  returns). The CASSANDRA draft v0.4 reached 2048 frames; one asset read plus
+  one archive lookup per frame broke the owner's page ("Application error",
+  digest 2254774596). `archivedLookup` (convex/assetArchiveCore.ts) reads the
+  owner's archive in one scan; the page now costs about one read per frame.
+  A round past ~3500 frames needs a paginated items query.
