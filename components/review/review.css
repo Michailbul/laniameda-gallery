@@ -762,7 +762,9 @@ button.rv-chip:hover { color: var(--text); }
 }
 @keyframes rv-fade { from { opacity: 0; } to { opacity: 1; } }
 .rv-lb-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
-.rv-lb-media { position: absolute; inset: 16px; display: grid; place-items: center; }
+/* One cell exactly the size of the box: with an auto row a tall frame at
+   width 100% grew past the stage and was cut off instead of fitting. */
+.rv-lb-media { position: absolute; inset: 16px; display: grid; grid-template: 100% / 100%; place-items: center; }
 .rv-lb-media img, .rv-lb-media video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; transition: transform 0.18s ease-out; user-select: none; -webkit-user-drag: none; }
 .rv-lb-media[data-zoom] img { cursor: zoom-out; transition: none; }
 .rv-lb-nav {
