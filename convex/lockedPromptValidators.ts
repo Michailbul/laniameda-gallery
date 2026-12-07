@@ -19,6 +19,16 @@ export const lockedFrameValidator = v.object({
   label: v.optional(v.string()),
 });
 
+// The picture a place's card shows on the project page. Display only: never
+// the --edit source, never a take, never lineage or a queue reference. Not
+// revisioned (a new cover is not a new version of the prompt).
+export const lockedCoverValidator = v.object({
+  assetId: v.id("assets"),
+  // Sharp rendition at the time it was set; reads resolve it fresh.
+  thumbUrl: v.optional(v.string()),
+  label: v.optional(v.string()),
+});
+
 export const lockedTakeValidator = v.object({
   assetId: v.id("assets"),
   styleId: v.optional(v.id("worldStyles")),
@@ -66,6 +76,8 @@ export const lockedPromptFields = {
   ingestKey: v.string(),
   ...lockedPromptContentFields,
   takes: v.array(lockedTakeValidator),
+  // Display-only card picture (lockedCoverValidator); outside the revisions.
+  cover: v.optional(lockedCoverValidator),
   // Queue items it was first written as (the seed thread).
   sourceQueueItemIds: v.array(v.id("mjQueueItems")),
   archivedAt: v.optional(v.number()),

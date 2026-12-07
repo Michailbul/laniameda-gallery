@@ -11,6 +11,7 @@ import { CopyChip, InboxGate } from "@/components/inbox/inbox-ui";
 import { galleryRoutePath, worldStylesPath } from "@/lib/gallery-routes";
 import type { RestylePreset } from "@/components/locked/restyle-dialog";
 import { BRIEF_KIND_LABELS, briefFileLabel, briefReaderMode, defaultReaderFile, isDocumentKind } from "@/lib/brief-documents";
+import { lockedCardPicture } from "@/lib/locked-prompt";
 import { ProjectMoodboards } from "./project-moodboards";
 
 const ProjectRuns = dynamic(() => import("./project-runs").then((m) => m.ProjectRuns), { ssr: false });
@@ -246,13 +247,13 @@ function LockedPlaces({ prompts, onRestyle }: { prompts: LockedRow[]; onRestyle:
           </div>
           <div className="lmp-lp-row">
             {places.filter((row) => areaOf(row.place) === area).map((row) => {
-              const thumb = row.lastTakes[0]?.thumbUrl ?? row.lockedFrame?.thumbUrl ?? row.imagePrompts[0]?.thumbUrl;
+              const thumb = lockedCardPicture(row);
               return (
                 <button type="button" key={row.id} className="lmp-lp" title="Redo this place in another style" onClick={() => onRestyle({ promptIds: [row.id] })}>
                   <div className="lmp-lp-art">
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumb} alt="" loading="lazy" />
+                      <img src={thumb} alt="" loading="lazy" decoding="async" />
                     ) : <span className="lmp-lp-words">{row.text.split(",").slice(0, 2).join(",")}</span>}
                     <span className="lmp-wall-chip">{row.place.split("·").slice(1).join("·").trim() || row.place}</span>
                   </div>
@@ -511,14 +512,14 @@ const CSS = `
 .lmp-place-h .lmp-mono{font-size:10.5px;color:var(--lm-text-tertiary)}
 .lmp-redo{font-family:var(--font-geist-mono),ui-monospace,monospace;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:5px 10px;border-radius:999px;border:1px solid var(--lm-border-strong);color:var(--lm-text-primary)}
 .lmp-redo:hover{background:var(--lm-surface-2)}
-.lmp-lp-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
+.lmp-lp-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px}
 .lmp-lp{display:block;width:100%;text-align:left;background:transparent;cursor:pointer;border:1px solid var(--lm-border-subtle);border-radius:var(--lm-radius,8px);overflow:hidden}
 .lmp-lp:hover{border-color:var(--lm-border-strong)}
 .lmp-lp-art{position:relative;aspect-ratio:16/9;background:var(--lm-surface-2)}
 .lmp-lp-art img{width:100%;height:100%;object-fit:cover;display:block}
-.lmp-lp-words{position:absolute;inset:0;display:flex;align-items:center;padding:12px;font-size:12px;line-height:1.35;color:var(--lm-text-tertiary)}
-.lmp-lp-body{display:flex;flex-direction:column;gap:5px;padding:9px 10px 10px}
-.lmp-lp-body b{font-size:13px;font-weight:800;text-transform:uppercase;line-height:1.15}
+.lmp-lp-words{position:absolute;inset:0;display:flex;align-items:center;padding:16px 18px;font-size:14px;line-height:1.4;color:var(--lm-text-tertiary)}
+.lmp-lp-body{display:flex;flex-direction:column;gap:5px;padding:11px 12px 12px}
+.lmp-lp-body b{font-size:14px;font-weight:800;text-transform:uppercase;line-height:1.15}
 .lmp-lp-body .lmp-mono{font-size:10px;color:var(--lm-text-tertiary)}
 .lmp-lp-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px}
 @media (min-width:768px){.lmp-bar,.lmp-section{padding-left:28px;padding-right:28px}.lmp-hero-text{padding:96px 28px 34px}}

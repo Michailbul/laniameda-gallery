@@ -825,6 +825,8 @@ every swipe writes to the gallery; nothing is published by an agent.
   `place`, `reviewFolder`, `shelfId`, `scenes`, `text` (no flags), `imagePrompts`
   (mjQueue refs with weight), `aspect`, `seed`, `extraParams`, `note`,
   `lockedFrame` ({assetId, editUrl, thumbUrl, label}), `currentStyleId`,
+  `cover` ({assetId, thumbUrl, label}; the card picture, display only, not
+  revisioned; 7 Dec 2026),
   `takes` ({assetId, styleId, mode, queueItemId, jobId, at}),
   `sourceQueueItemIds`, `archivedAt`, `searchText`, `revision`. Indexes
   `by_owner_ingestKey`, `by_owner_world_updatedAt`. Saves journal

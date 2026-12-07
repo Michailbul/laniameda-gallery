@@ -39,6 +39,8 @@ export const lockedSaveSchema = z.object({
   note: z.string().trim().max(1000).nullable().optional(),
   lockedFrame: z.string().trim().max(120).nullable().optional().describe("asset:<id> of the take Michael picked; restyle mode frame attaches it with --edit."),
   lockedFrameLabel: z.string().trim().max(120).optional(),
+  cover: z.string().trim().min(1).max(120).nullable().optional().describe("asset:<id> (or the bare id) of a gallery image of the place itself: the picture its card shows on the project page. Display only: never --edit, a take or lineage; not a new revision. null clears it; left out keeps it."),
+  coverLabel: z.string().trim().max(120).optional().describe("A few words about the cover picture."),
   currentStyle: z.string().trim().max(200).nullable().optional().describe("The world style it is shown in now (style:<id> or name)."),
   sourceQueueItemIds: z.array(z.string().trim().max(120)).max(20).optional(),
   variants: z.array(z.object({

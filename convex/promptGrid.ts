@@ -429,7 +429,7 @@ export const listPromptSets = ownerQuery({
         prompts.push({
           id: row._id, title: row.title, place: row.place,
           variants: variantsOf(row).map((variant) => ({ key: variant.key, label: variant.label, kind: variant.kind, seeds: variant.seeds })),
-          thumbUrl: row.lockedFrame?.thumbUrl ?? row.imagePrompts[0]?.thumbUrl ?? row.attach?.[0]?.thumbUrl,
+          thumbUrl: row.cover?.thumbUrl ?? row.lockedFrame?.thumbUrl ?? row.imagePrompts[0]?.thumbUrl ?? row.attach?.[0]?.thumbUrl,
         });
       }
       out.push({ id: set._id, ingestKey: set.ingestKey, name: set.name, kind: set.kind, note: set.note, prompts, revision: set.revision });

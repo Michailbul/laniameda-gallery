@@ -27,6 +27,12 @@ restyles now). They live on the project page,
 - `lockedFrame`: the take Michael picked. Its `editUrl` is the Midjourney CDN
   image when the frame came from a job (what `--edit` reads best), else the
   gallery copy.
+- `cover`: the picture the place's card shows on the project page
+  (`save_locked_prompt {prompt, cover: "asset:<id>", coverLabel?}`; bare id
+  works; `null` clears, left out keeps). Pick a frame of the place itself, no
+  characters. Display only: never the `--edit` source, a take, lineage or a
+  queue reference, and not a new revision. The card shows cover, else the
+  newest take, else the locked frame, else its words (never brief photos).
 - `currentStyle`, `takes` (frames made from it: style, mode, job), revisions
   (every content change; `expectedRevision` guards edits).
 
