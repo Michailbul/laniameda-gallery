@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.51.8 (7 Dec 2026)
+
+- Fixed: the dock under Midjourney's prompt (worlds, profiles, Save preset,
+  Random, Lock) covered Midjourney's own row under the prompt box (Image,
+  Attachments, Styles, Personalization, Settings). In Midjourney's newer
+  composer that row sits outside the box the dock measured, so the dock
+  started right on top of it. The dock now measures the whole composer, box
+  and row, sits just below the row and lines up with the box's edges.
+
 ## 0.51.7 (6 Dec 2026)
 
 - Fixed: after Michael sent a prompt he had picked from the middle of a MJ

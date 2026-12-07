@@ -35,6 +35,10 @@ type DockApi = {
     bar: { top: number; bottom: number },
     rects: { top: number; bottom: number; width: number; height: number }[],
   ) => { top: number; bottom: number };
+  composerRect: <R extends { top: number; bottom: number; left: number; right: number; width: number; height: number }>(
+    bar: R,
+    ancestors: R[],
+  ) => R;
   snapshotImages: (board: {
     previews?: { thumbUrl?: string; url?: string }[];
     thumbUrl?: string | null;
@@ -358,6 +362,55 @@ describe("prompt block edges", () => {
   test("a strip above the text box moves the top edge up", () => {
     const above = [{ top: 900, bottom: 960, width: 300, height: 60 }];
     expect(getApi().blockEdges({ top: 970, bottom: 1024 }, above)).toEqual({ top: 900, bottom: 1024 });
+  });
+});
+
+// Measured on midjourney.com/imagine at 1600 px, 7 Dec 2026: the pill row
+// (Image, Attachments, Styles, Personalization, Settings) sits at 80–108,
+// outside the prompt box the dock used to measure (bottom 67).
+describe("composer edges (7 Dec 2026)", () => {
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+  });
+  const bar = box(227, 17, 1338, 50);
+
+  test("the dock measures the whole composer, pill row included", () => {
+    const ancestors = [
+      box(214, 16, 1362, 52), // the rounded prompt box
+      box(214, 16, 1362, 92), // prompt box + pill row
+      box(214, 16, 1362, 92),
+      box(214, 16, 1362, 92),
+      box(222, 16, 1366, 0), // an empty positioning wrapper: stop here
+      box(206, 0, 1394, 900), // the page column
+    ];
+    const rect = getApi().composerRect(bar, ancestors);
+    expect(rect.bottom).toBe(108);
+    expect(rect.left).toBe(214);
+    expect(rect.width).toBe(1362);
+  });
+
+  test("the page column never counts as the composer", () => {
+    const ancestors = [box(214, 16, 1362, 92), box(206, 0, 1394, 900)];
+    expect(getApi().composerRect(bar, ancestors).bottom).toBe(108);
+  });
+
+  test("a wider box stops the walk", () => {
+    const ancestors = [box(0, 0, 1600, 120)];
+    expect(getApi().composerRect(bar, ancestors)).toBe(bar);
+  });
+
+  test("narrow Create: the fixed bar's parent has no size, so the bar alone counts", () => {
+    const fixed = box(12, 686, 736, 62);
+    expect(getApi().composerRect(fixed, [box(0, 52, 0, 0), box(0, 52, 760, 748)])).toBe(fixed);
+  });
+
+  test("a box that does not hold the prompt stops the walk", () => {
+    expect(getApi().composerRect(bar, [box(214, 40, 1362, 92)])).toBe(bar);
   });
 });
 
