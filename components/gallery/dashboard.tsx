@@ -60,6 +60,7 @@ import { DEFAULT_SIMILARITY, clusterByHash, similarityToDistance } from "@/lib/p
 import {
   GalleryFilterBar,
   type GalleryScope,
+  type HideableCollection,
   type SortOrder,
   type ViewMode,
 } from "./filter-bar";
@@ -258,6 +259,7 @@ type SemanticPageArgs = {
 const NO_SEMANTIC_HITS: SemanticRankedHit[] = [];
 const SEARCH_PAGE_SIZE = 60;
 const SEARCH_HISTORY_KEY = "laniameda-search-history";
+const HIDDEN_COLLECTIONS_KEY = "laniameda-hidden-collections";
 const SEARCH_HISTORY_MAX = 12;
 const readSearchHistory = (): string[][] => {
   try {
@@ -591,6 +593,37 @@ export function GalleryDashboard({
   }, []);
   // Flatten mode: stacks (prompt packs and a collection's folders) spread out
   // into one tile per asset. Persisted across sessions like the zoom.
+  // Collections left out of the main grid ("Not in" in Filters), remembered
+  // on this device. Hiding a world hides its shelves; opening it still shows it.
+  const [hiddenCollectionIds, setHiddenCollectionIds] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(HIDDEN_COLLECTIONS_KEY) ?? "[]") as unknown;
+      if (Array.isArray(stored)) {
+        setHiddenCollectionIds(stored.filter((entry): entry is string => typeof entry === "string"));
+      }
+    } catch {
+      // Unreadable storage: nothing hidden.
+    }
+  }, []);
+  const saveHiddenCollectionIds = useCallback((next: string[]) => {
+    setHiddenCollectionIds(next);
+    try {
+      localStorage.setItem(HIDDEN_COLLECTIONS_KEY, JSON.stringify(next));
+    } catch {
+      // Private window: the choice lasts for this visit only.
+    }
+  }, []);
+  const toggleHiddenCollection = useCallback(
+    (folderId: string) => {
+      saveHiddenCollectionIds(
+        hiddenCollectionIds.includes(folderId)
+          ? hiddenCollectionIds.filter((entry) => entry !== folderId)
+          : [...hiddenCollectionIds, folderId],
+      );
+    },
+    [hiddenCollectionIds, saveHiddenCollectionIds],
+  );
   const [flattenStacks, setFlattenStacksRaw] = useState(false);
   useEffect(() => {
     setFlattenStacksRaw(
@@ -1406,7 +1439,10 @@ export function GalleryDashboard({
   );
   const folders = useQuery(
     api.folders.listFolders,
-    canAccessMyGallery && (supportQueriesOn || !startsOnHome) ? { ownerUserId } : "skip",
+    // A hidden collection needs its shelves known before the first grid page.
+    canAccessMyGallery && (supportQueriesOn || !startsOnHome || hiddenCollectionIds.length > 0)
+      ? { ownerUserId }
+      : "skip",
   );
   const folderAssetCounts = useQuery(
     api.assets.folderAssetCounts,
@@ -2122,16 +2158,42 @@ export function GalleryDashboard({
     return ids.size > 0 ? Array.from(ids) : undefined;
   }, [excludedFilters, includeSkills, menuFilterEntries, tags]);
 
+  // The top-level collections the "Not in" row offers: worlds first, then the
+  // rest, biggest first. Storybooks are frames of a world, not a collection.
+  const hideableCollections = useMemo<HideableCollection[]>(() => {
+    const roots = (folders ?? []).filter((folder) => !folder.parentFolderId && folder.kind !== "storybook");
+    return roots
+      .sort((a, b) =>
+        Number(Boolean(b.worldKey)) - Number(Boolean(a.worldKey)) ||
+        (b.memberCount ?? 0) - (a.memberCount ?? 0) ||
+        a.name.localeCompare(b.name))
+      // No count on the chip: memberCount is the root's own shelf only, not
+      // the world's shelves, so it would understate what hiding takes away.
+      .map((folder) => ({ id: folder._id as string, name: folder.name, isWorld: Boolean(folder.worldKey) }));
+  }, [folders]);
+
+  // A hidden collection leaves the main grid with its shelves. Opening a
+  // collection shows it in full, hidden or not.
+  const hiddenScopeFolderIds = useMemo(() => {
+    if (hiddenCollectionIds.length === 0 || effectiveSelectedFolderId || galleryScope !== "mine") return [];
+    const roots = new Set(hiddenCollectionIds);
+    const ids = new Set<string>(hiddenCollectionIds);
+    for (const folder of folders ?? []) {
+      if (folder.parentFolderId && roots.has(folder.parentFolderId as string)) ids.add(folder._id);
+    }
+    return [...ids] as Id<"folders">[];
+  }, [effectiveSelectedFolderId, folders, galleryScope, hiddenCollectionIds]);
+
   const excludedFolderIds = useMemo(() => {
-    if (excludedFilters.length === 0) return undefined;
+    if (excludedFilters.length === 0 && hiddenScopeFolderIds.length === 0) return undefined;
     const excludedSet = new Set(excludedFilters);
-    const ids: Id<"folders">[] = [];
+    const ids = new Set<Id<"folders">>(hiddenScopeFolderIds);
     for (const entry of menuFilterEntries) {
       if (entry.kind !== "collection" || !excludedSet.has(entry._id)) continue;
-      if (entry.folderId) ids.push(entry.folderId as Id<"folders">);
+      if (entry.folderId) ids.add(entry.folderId as Id<"folders">);
     }
-    return ids.length > 0 ? ids : undefined;
-  }, [excludedFilters, menuFilterEntries]);
+    return ids.size > 0 ? [...ids] : undefined;
+  }, [excludedFilters, hiddenScopeFolderIds, menuFilterEntries]);
 
   // Any curated pill predicate at all — positive or negative. Every read path
   // that can't post-filter a cursor page cleanly keys off this.
@@ -2778,6 +2840,7 @@ export function GalleryDashboard({
   const handleClearAll = () => {
     setSelectedTags([]);
     setExcludedFilters([]);
+    saveHiddenCollectionIds([]);
     setBookmarksOnly(false);
     setPinterestOnly(false);
   };
@@ -2787,6 +2850,7 @@ export function GalleryDashboard({
   const handleClearFilters = () => {
     setSelectedTags([]);
     setExcludedFilters([]);
+    saveHiddenCollectionIds([]);
     setBookmarksOnly(false);
     setPinterestOnly(false);
     setSelectedFolderId(null);
@@ -5466,6 +5530,7 @@ export function GalleryDashboard({
   const hasFilters =
     selectedTags.length > 0 ||
     excludedFilters.length > 0 ||
+    hiddenScopeFolderIds.length > 0 ||
     likedOnly ||
     effectiveSelectedFolderId !== null ||
     selectedModelName !== null ||
@@ -6431,6 +6496,13 @@ export function GalleryDashboard({
                 onFilterExcludeToggle={handleFilterExcludeToggle}
                 selectedFolderId={effectiveSelectedFolderId}
                 onCollectionToggle={handleMenuCollectionToggle}
+                hideableCollections={galleryScope === "mine" && canAccessMyGallery ? hideableCollections : undefined}
+                hiddenCollectionIds={effectiveSelectedFolderId ? undefined : hiddenCollectionIds}
+                onHiddenCollectionToggle={
+                  galleryScope === "mine" && canAccessMyGallery && !effectiveSelectedFolderId
+                    ? toggleHiddenCollection
+                    : undefined
+                }
                 onClearAllTags={handleClearAll}
                 bookmarksOnly={bookmarksOnly}
                 pinterestOnly={pinterestOnly}
