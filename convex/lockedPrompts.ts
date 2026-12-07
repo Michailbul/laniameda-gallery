@@ -8,9 +8,9 @@ import { childrenOf, recordWorldChange, resolveWorld } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
 import { batchRows, resolveRefs } from "./mjQueue";
 import { mjQueueRefValidator } from "./mjQueueValidators";
-import { lockedFrameValidator, lockedPromptContentFields, lockedTakeValidator, restyleModeValidator } from "./lockedPromptValidators";
+import { lockedCoverValidator, lockedFrameValidator, lockedPromptContentFields, lockedTakeValidator, restyleModeValidator } from "./lockedPromptValidators";
 import { ART_DIRECTOR_SCOPE } from "./projectValidators";
-import { LOCKED_PROMPT_LIMITS, SEED_MAX, midjourneyCdnUrl, restyle, seedFor, type RestyleMode } from "../lib/locked-prompt";
+import { LOCKED_PROMPT_LIMITS, SEED_MAX, midjourneyCdnUrl, restyle, seedFor, sharpVariant, type RestyleMode } from "../lib/locked-prompt";
 import { MJ_QUEUE_LIMITS, batchKeyOf, composeMjCommand, threadIdOf } from "../lib/mj-queue";
 import { mjFilePrefix, mjIdentityOf, mjMatches, mjSourcePrefixes } from "../lib/world-styles";
 
@@ -112,6 +112,20 @@ const lockedFrameOf = async (ctx: Ctx, owner: string, ref: string, label?: strin
   return { assetId: asset._id, editUrl, thumbUrl: (await resolveAssetThumbUrl(ctx, asset)) ?? undefined, label: label?.trim().slice(0, 120) || undefined };
 };
 
+/** A picture sharp enough for a big card: a rendition at least 800 px wide, else the card thumb (the largest kept). */
+const sharpThumbUrl = async (ctx: Ctx, asset: Doc<"assets">) => {
+  const variant = sharpVariant(asset.thumbVariants);
+  return (variant ? buildR2PublicUrl(variant.r2Key) : undefined) ?? await resolveAssetThumbUrl(ctx, asset) ?? undefined;
+};
+
+/** The card picture of a place (display only): asset:<id> or a bare id of an owned gallery image. */
+const coverOf = async (ctx: Ctx, owner: string, ref: string): Promise<Infer<typeof lockedCoverValidator>> => {
+  const id = ctx.db.normalizeId("assets", ref.trim().replace(/^asset:/, ""));
+  const asset = id ? await ctx.db.get(id) : null;
+  if (!owned(owner, asset) || asset.kind !== "image") throw new ConvexError(`The cover ${ref} is not a gallery image.`);
+  return { assetId: asset._id, thumbUrl: await sharpThumbUrl(ctx, asset) };
+};
+
 /* ── Reads ──────────────────────────────────────────────────────────────── */
 
 const pictureValidator = v.object({ assetId: v.id("assets"), thumbUrl: v.optional(v.string()) });
@@ -122,6 +136,8 @@ const cardValidator = v.object({
   text: v.string(), aspect: v.string(), seed: v.number(), extraParams: v.optional(v.string()), note: v.optional(v.string()),
   imagePrompts: v.array(mjQueueRefValidator),
   lockedFrame: v.optional(lockedFrameValidator),
+  // The card picture picked for the place (display only), its thumb resolved now.
+  cover: v.optional(lockedCoverValidator),
   currentStyle: v.optional(v.object({ id: v.id("worldStyles"), name: v.string() })),
   takes: v.number(), lastTakes: v.array(pictureValidator),
   archived: v.boolean(), revision: v.number(), updatedAt: v.number(),
@@ -132,15 +148,16 @@ const cardOf = async (ctx: Ctx, owner: string, row: Locked, lastTakes = 4) => {
   const takes = [];
   for (const take of [...row.takes].reverse().slice(0, lastTakes)) {
     const asset = await ctx.db.get(take.assetId);
-    if (owned(owner, asset)) {
-      const small = [...(asset.thumbVariants ?? [])].sort((a, b) => a.width - b.width)[0];
-      takes.push({ assetId: asset._id, thumbUrl: (small ? buildR2PublicUrl(small.r2Key) : undefined) ?? await resolveAssetThumbUrl(ctx, asset) ?? undefined });
-    }
+    if (owned(owner, asset)) takes.push({ assetId: asset._id, thumbUrl: await sharpThumbUrl(ctx, asset) });
   }
+  const coverAsset = row.cover ? await ctx.db.get(row.cover.assetId) : null;
+  const cover = row.cover && owned(owner, coverAsset)
+    ? { assetId: coverAsset._id, thumbUrl: await sharpThumbUrl(ctx, coverAsset) ?? row.cover.thumbUrl, label: row.cover.label }
+    : undefined;
   return {
     id: row._id, ingestKey: row.ingestKey, title: row.title, place: row.place, reviewFolder: row.reviewFolder, shelfId: row.shelfId,
     scenes: row.scenes, text: row.text, aspect: row.aspect, seed: row.seed, extraParams: row.extraParams, note: row.note,
-    imagePrompts: row.imagePrompts, lockedFrame: row.lockedFrame,
+    imagePrompts: row.imagePrompts, lockedFrame: row.lockedFrame, cover,
     currentStyle: owned(owner, style) ? { id: style._id, name: style.name } : undefined,
     takes: row.takes.length, lastTakes: takes, archived: Boolean(row.archivedAt), revision: row.revision, updatedAt: row.updatedAt,
   };
@@ -233,6 +250,10 @@ export const saveLockedPrompt = ownerMutation({
     note: v.optional(v.union(v.string(), v.null())),
     lockedFrame: v.optional(v.union(v.string(), v.null())),
     lockedFrameLabel: v.optional(v.string()),
+    // The card picture on the project page (asset:<id>; null clears). Display
+    // only: never --edit, takes or lineage, and not a new revision.
+    cover: v.optional(v.union(v.string(), v.null())),
+    coverLabel: v.optional(v.string()),
     currentStyle: v.optional(v.union(v.string(), v.null())),
     sourceQueueItemIds: v.optional(v.array(v.string())),
     // 2–3 wordings with their own locked seeds (null clears them).
@@ -286,6 +307,15 @@ export const saveLockedPrompt = ownerMutation({
     else if (args.currentStyle) currentStyleId = (await resolveStyle(ctx, owner, new Set([root._id, ...(root.universeRootId ? [root.universeRootId] : [])]), args.currentStyle))._id;
     const lockedFrame = args.lockedFrame === null ? undefined
       : args.lockedFrame ? await lockedFrameOf(ctx, owner, args.lockedFrame, args.lockedFrameLabel) : existing?.lockedFrame;
+    // A new cover keeps the old label only when it is the same picture; coverLabel alone renames the current one.
+    let cover = existing?.cover;
+    if (args.cover === null) cover = undefined;
+    else if (args.cover) {
+      const next = await coverOf(ctx, owner, args.cover);
+      const label = clip(args.coverLabel, 120) ?? (next.assetId === existing?.cover?.assetId ? existing.cover.label : undefined);
+      cover = label ? { ...next, label } : next;
+    } else if (args.coverLabel !== undefined && cover) cover = { ...cover, label: clip(args.coverLabel, 120) };
+    const coverChanged = cover?.assetId !== existing?.cover?.assetId || cover?.label !== existing?.cover?.label;
     const scenes = args.scenes ? [...new Set(args.scenes.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b).slice(0, LOCKED_PROMPT_LIMITS.scenes) : existing?.scenes ?? [];
     const content = {
       title, place, text, aspect, seed, scenes, shelfId, currentStyleId, lockedFrame,
@@ -306,11 +336,11 @@ export const saveLockedPrompt = ownerMutation({
     const now = Date.now();
     const savedBy = args.actor?.trim().slice(0, 80) || "agent";
     const contentChanged = !existing || JSON.stringify(contentOf({ ...existing, ...content } as Locked)) !== JSON.stringify(contentOf(existing));
-    if (existing && !contentChanged && sources.length === existing.sourceQueueItemIds.length && archivedAt === existing.archivedAt) {
+    if (existing && !contentChanged && !coverChanged && sources.length === existing.sourceQueueItemIds.length && archivedAt === existing.archivedAt) {
       return { promptId: existing._id, created: false, changed: false, revision: existing.revision };
     }
     const revision = existing ? existing.revision + (contentChanged ? 1 : 0) : 1;
-    const doc = { ...content, sourceQueueItemIds: sources, archivedAt, searchText: searchTextOf(content), revision, updatedAt: now };
+    const doc = { ...content, cover, sourceQueueItemIds: sources, archivedAt, searchText: searchTextOf(content), revision, updatedAt: now };
     let promptId: Id<"lockedPrompts">;
     if (existing) {
       await ctx.db.patch(existing._id, doc);
@@ -326,8 +356,10 @@ export const saveLockedPrompt = ownerMutation({
     }
     await recordWorldChange(ctx, {
       ownerUserId: root.ownerUserId ?? owner, worldFolderId: root._id, op: "lockedPrompt.save", targetType: "lockedPrompt", targetId: promptId,
-      summary: `${existing ? "Updated" : "Locked"} the location prompt "${title}" (${place}) · revision ${revision}`,
-      before: existing ? contentOf(existing) : null, after: content, actor: args.actor ?? ACTOR, session: args.session,
+      summary: existing && !contentChanged && coverChanged
+        ? `${cover ? "Set" : "Cleared"} the card picture of "${title}" (${place})`
+        : `${existing ? "Updated" : "Locked"} the location prompt "${title}" (${place}) · revision ${revision}`,
+      before: existing ? { ...contentOf(existing), cover: existing.cover } : null, after: { ...content, cover }, actor: args.actor ?? ACTOR, session: args.session,
     });
     return { promptId, created: !existing, changed: true, revision };
   },

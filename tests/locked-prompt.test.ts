@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyStyleTemplate, midjourneyJobOf, restyle, seedFor } from "../lib/locked-prompt";
+import { applyStyleTemplate, lockedCardPicture, midjourneyJobOf, restyle, seedFor, sharpVariant } from "../lib/locked-prompt";
+import { lockedSaveSchema } from "../lib/locked-prompt-contract";
 
 const city = {
   name: "CAS SUNLIT CITY",
@@ -54,4 +55,34 @@ test("seeds and job ids", () => {
   expect(seedFor("a")).toBeLessThanOrEqual(4294967295);
   expect(midjourneyJobOf("https://www.midjourney.com/jobs/1c8e8ead-03c5-47ec-9ac0-5e9472ee466a?index=2")).toEqual({ jobId: "1c8e8ead-03c5-47ec-9ac0-5e9472ee466a", index: 2 });
   expect(midjourneyJobOf(undefined, "mj-1c8e8ead-03c5-47ec-9ac0-5e9472ee466a-3.png")).toEqual({ jobId: "1c8e8ead-03c5-47ec-9ac0-5e9472ee466a", index: 3 });
+});
+
+describe("card picture", () => {
+  test("cover first, then the newest take, then the locked frame; never the brief photos", () => {
+    const frame = { thumbUrl: "frame.webp" };
+    expect(lockedCardPicture({ cover: { thumbUrl: "cover.webp" }, lastTakes: [{ thumbUrl: "take.webp" }], lockedFrame: frame })).toBe("cover.webp");
+    expect(lockedCardPicture({ lastTakes: [{ thumbUrl: "take.webp" }], lockedFrame: frame })).toBe("take.webp");
+    expect(lockedCardPicture({ lastTakes: [], lockedFrame: frame })).toBe("frame.webp");
+    expect(lockedCardPicture({ lastTakes: [], imagePrompts: [{ thumbUrl: "brief-kids.jpg" }] } as never)).toBeUndefined();
+  });
+  test("the smallest rendition at least 800 wide, none when every one is smaller", () => {
+    expect(sharpVariant([{ width: 960 }, { width: 480 }])).toEqual({ width: 960 });
+    expect(sharpVariant([{ width: 1920 }, { width: 960 }])).toEqual({ width: 960 });
+    expect(sharpVariant([{ width: 480 }])).toBeUndefined();
+    expect(sharpVariant(undefined)).toBeUndefined();
+  });
+});
+
+describe("save_locked_prompt cover", () => {
+  const base = { world: "cassandra", prompt: "lp:abc" };
+  test("an asset ref sets it, null clears it, left out keeps it", () => {
+    expect(lockedSaveSchema.parse({ ...base, cover: " asset:j57b3beq23qqwe141eaznzkxp58j8a21 " }).cover).toBe("asset:j57b3beq23qqwe141eaznzkxp58j8a21");
+    expect(lockedSaveSchema.parse({ ...base, cover: null }).cover).toBeNull();
+    expect("cover" in lockedSaveSchema.parse(base)).toBe(false);
+  });
+  test("an empty or overlong ref is refused", () => {
+    expect(lockedSaveSchema.safeParse({ ...base, cover: "  " }).success).toBe(false);
+    expect(lockedSaveSchema.safeParse({ ...base, cover: "x".repeat(121) }).success).toBe(false);
+    expect(lockedSaveSchema.safeParse({ ...base, coverLabel: "Jungle path, no people" }).success).toBe(true);
+  });
 });

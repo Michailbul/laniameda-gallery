@@ -155,3 +155,26 @@ export function midjourneyJobOf(sourceUrl?: string, fileName?: string) {
 
 /** The Midjourney CDN address of a grid image: what --edit reads best. */
 export const midjourneyCdnUrl = (jobId: string, index = 0) => `https://cdn.midjourney.com/${jobId}/0_${index}.png`;
+
+/** Locked place cards are about 400 px wide, twice that on a phone or retina screen. */
+export const LOCKED_CARD_MIN_WIDTH = 800;
+
+/**
+ * The smallest stored rendition at least `min` wide, so a card stays sharp
+ * without loading more than it needs. None that wide: undefined, and the
+ * caller falls back to the card thumb (up to 1440 wide, the largest kept).
+ */
+export function sharpVariant<T extends { width: number }>(variants: readonly T[] | null | undefined, min = LOCKED_CARD_MIN_WIDTH): T | undefined {
+  return (variants ?? []).filter((variant) => variant.width >= min).sort((a, b) => a.width - b.width)[0];
+}
+
+type CardPicture = { thumbUrl?: string } | null | undefined;
+
+/**
+ * The picture on a locked place's card: the cover picked for it, else the
+ * newest take, else the locked frame; else none (the card shows its words).
+ * Brief reference photos are never the picture: they show people, not the place.
+ */
+export function lockedCardPicture(row: { cover?: CardPicture; lastTakes: readonly CardPicture[]; lockedFrame?: CardPicture }) {
+  return row.cover?.thumbUrl ?? row.lastTakes[0]?.thumbUrl ?? row.lockedFrame?.thumbUrl;
+}

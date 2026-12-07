@@ -7,6 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Check, Loader2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { lockedCardPicture } from "@/lib/locked-prompt";
 
 // "Redo in style": locked location prompts (one, a place, or many) × world
 // styles → one MJ Queue thread Michael sends himself, one job per click.
@@ -115,15 +116,18 @@ export function RestyleDialog({ ownerUserId, world, preset, onClose }: {
                           {area}<span>{rows.filter((row) => picked.has(row.id)).length}/{rows.length}</span>
                         </button>
                         <div className="lmr-chips">
-                          {rows.map((row) => (
-                            <button key={row.id} type="button" className="lmr-chip" data-on={picked.has(row.id) || undefined} onClick={() => setPicked((set) => toggle(set, row.id))} title={row.text}>
-                              {row.lockedFrame?.thumbUrl || row.imagePrompts[0]?.thumbUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={row.lockedFrame?.thumbUrl ?? row.imagePrompts[0]?.thumbUrl} alt="" loading="lazy" />
-                              ) : null}
-                              <span>{row.title}</span>
-                            </button>
-                          ))}
+                          {rows.map((row) => {
+                            const picture = lockedCardPicture(row);
+                            return (
+                              <button key={row.id} type="button" className="lmr-chip" data-on={picked.has(row.id) || undefined} onClick={() => setPicked((set) => toggle(set, row.id))} title={row.text}>
+                                {picture ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={picture} alt="" loading="lazy" />
+                                ) : null}
+                                <span>{row.title}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     );
