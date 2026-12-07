@@ -376,6 +376,46 @@
     return { top, bottom };
   }
 
+  // Midjourney's newer composer (Dec 2026) wraps the prompt box and the row of
+  // pills under it (Image, Attachments, Styles, Personalization, Settings) in
+  // a stack of boxes of about the same size. The dock lines up with the
+  // outermost of them and sits past it, so that row is never covered
+  // (Michael, 7 Dec 2026: "that panel overlaps with the ui of the mj and i
+  // cannot see"). Walking up stops at the first box that is empty, does not
+  // hold the prompt, or is as big as the page.
+  function composerRect(barRect, ancestorRects) {
+    let rect = barRect;
+    const maxWidth = barRect.width + 160;
+    const maxHeight = Math.max(barRect.height * 4, barRect.height + 260);
+    for (const next of ancestorRects || []) {
+      if (!next || next.width < 1 || next.height < 1) break;
+      if (next.width > maxWidth || next.height > maxHeight) break;
+      if (
+        next.top > barRect.top + 1 ||
+        next.bottom < barRect.bottom - 1 ||
+        next.left > barRect.left + 1 ||
+        next.right < barRect.right - 1
+      ) {
+        break;
+      }
+      rect = next;
+    }
+    return rect;
+  }
+
+  // The rectangles of the boxes around the bar, nearest first. Narrow Create
+  // keeps the prompt in a fixed bar whose parent has no size, so there the
+  // bar alone counts.
+  function ancestorRects(bar) {
+    const rects = [];
+    let node = bar && bar.parentElement;
+    for (let level = 0; level < 10 && node && node !== document.body; level += 1) {
+      rects.push(node.getBoundingClientRect());
+      node = node.parentElement;
+    }
+    return rects;
+  }
+
   // The boxes beside the text box inside the prompt block. Midjourney's
   // settings panel scrolls and is placed by findPromptPanel; the dock and its
   // sheets are ours.
@@ -652,6 +692,7 @@
     removeStaleNodes,
     findPromptPanel,
     blockEdges,
+    composerRect,
     activeBoardCodes,
     chipLabel,
     snapshotImages,
@@ -2507,7 +2548,8 @@
       wasShown = true;
       refreshIfStale();
     }
-    const rect = bar.getBoundingClientRect();
+    // The whole composer: the prompt box plus Midjourney's pill row under it.
+    const rect = composerRect(bar.getBoundingClientRect(), ancestorRects(bar));
     dock.hidden = false;
     // Keep the dock last in the document so the image grid cannot paint over
     // it. Only the queue panel sits after it: an open queue covers the dock.
