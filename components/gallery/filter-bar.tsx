@@ -42,6 +42,15 @@ export interface MenuFilterItem {
   count: number;
 }
 
+// A top-level collection the viewer can leave out of the main grid. Hiding one
+// hides its shelves too, and only on the main grid: opening it still shows it.
+export interface HideableCollection {
+  id: string;
+  name: string;
+  count?: number;
+  isWorld?: boolean;
+}
+
 interface GalleryFilterBarProps {
   galleryScope: GalleryScope;
   canAccessMyGallery: boolean;
@@ -54,6 +63,11 @@ interface GalleryFilterBarProps {
   onFilterExcludeToggle?: (filterId: string) => void;
   selectedFolderId?: string | null;
   onCollectionToggle: (folderId: string) => void;
+  /** Top-level collections that can be left out of the main grid ("not in"). */
+  hideableCollections?: HideableCollection[];
+  /** Collections (with their shelves) left out of the main grid. */
+  hiddenCollectionIds?: string[];
+  onHiddenCollectionToggle?: (folderId: string) => void;
   onClearAllTags: () => void;
   bookmarksOnly?: boolean;
   onBookmarksOnlyChange?: (next: boolean) => void;
@@ -151,6 +165,9 @@ export function GalleryFilterBar({
   onFilterExcludeToggle,
   selectedFolderId,
   onCollectionToggle,
+  hideableCollections = [],
+  hiddenCollectionIds = [],
+  onHiddenCollectionToggle,
   onClearAllTags,
   bookmarksOnly = false,
   onBookmarksOnlyChange,
@@ -185,9 +202,15 @@ export function GalleryFilterBar({
   );
   // What the FILTERS button counts: every chip on either side, the Bookmarks
   // pill, a media kind, Liked and Flatten.
+  const hiddenCollectionSet = useMemo(() => new Set(hiddenCollectionIds), [hiddenCollectionIds]);
+  const hiddenCollections = useMemo(
+    () => hideableCollections.filter((entry) => hiddenCollectionSet.has(entry.id)),
+    [hideableCollections, hiddenCollectionSet],
+  );
   const activeFilterCount =
     selectedTags.length +
     excludedFilters.length +
+    hiddenCollections.length +
     Number(bookmarksOnly) +
     Number(pinterestOnly) +
     Number(mediaKind !== null) +
@@ -440,7 +463,40 @@ export function GalleryFilterBar({
                 </div>
               </>
             ) : null}
+
+            {onHiddenCollectionToggle && viewMode !== "skills" && hideableCollections.length > 0 ? (
+              <>
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <PanelHeading>Not in</PanelHeading>
+                  <span style={{ fontSize: "9px", color: "var(--lm-text-ghost)", letterSpacing: "0.04em" }}>
+                    Tap a collection to leave it out of the grid
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-1.5">
+                  {hideableCollections.map((entry) => (
+                    <HiddenCollectionChip
+                      key={entry.id}
+                      entry={entry}
+                      hidden={hiddenCollectionSet.has(entry.id)}
+                      onToggle={() => onHiddenCollectionToggle(entry.id)}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : null}
           </ToolbarPopover>
+
+          {onHiddenCollectionToggle && viewMode !== "skills"
+            ? hiddenCollections.map((entry) => (
+                <HiddenCollectionChip
+                  key={entry.id}
+                  entry={entry}
+                  hidden
+                  onToggle={() => onHiddenCollectionToggle(entry.id)}
+                  compact
+                />
+              ))
+            : null}
 
           {views ? (
             <ToolbarPopover
@@ -795,6 +851,62 @@ function MenuItem({
 // excluded (red, struck through). The minus sits on the pill's left edge and
 // fades in on hover/focus — clicking it flips the pill to the negative side,
 // clicking it again releases it. Clicking the pill BODY always means "include".
+// "Not in" chip: a collection left out of the main grid reads crossed out in
+// red, the same look as an excluded menu pill. On the toolbar (compact) it is
+// the reminder of what is hidden; a tap there brings the collection back.
+function HiddenCollectionChip({
+  entry,
+  hidden,
+  onToggle,
+  compact = false,
+}: {
+  entry: HideableCollection;
+  hidden: boolean;
+  onToggle: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="lm-menu-pill"
+      onClick={onToggle}
+      aria-pressed={hidden}
+      title={hidden ? `Not showing ${entry.name}. Tap to bring it back` : `Leave ${entry.name} out of the grid`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        padding: compact ? "5px 10px" : "4px 11px",
+        fontFamily: "var(--lm-font)",
+        fontSize: "10px",
+        fontWeight: hidden ? 700 : 600,
+        textTransform: "uppercase",
+        letterSpacing: "0.10em",
+        border: hidden
+          ? "2px solid color-mix(in srgb, var(--status-error) 70%, transparent)"
+          : "2px solid var(--lm-border)",
+        color: hidden ? "var(--status-error)" : "var(--lm-text-secondary)",
+        background: hidden
+          ? "color-mix(in srgb, var(--status-error) 12%, var(--lm-surface-1))"
+          : "var(--lm-surface-1)",
+        borderRadius: "999px",
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+        flexShrink: 0,
+        transition: "all var(--lm-duration-fast)",
+      }}
+    >
+      {hidden ? <Minus className="h-2.5 w-2.5" aria-hidden /> : <FolderOpen className="h-2.5 w-2.5" aria-hidden />}
+      <span style={{ textDecoration: hidden ? "line-through" : "none" }}>{entry.name}</span>
+      {compact ? (
+        <X className="h-2.5 w-2.5" aria-hidden style={{ opacity: 0.7 }} />
+      ) : entry.count ? (
+        <span style={{ opacity: 0.5, fontSize: "8px", fontWeight: 800 }}>{entry.count}</span>
+      ) : null}
+    </button>
+  );
+}
+
 function MenuFilterPill({
   entry,
   isActive,

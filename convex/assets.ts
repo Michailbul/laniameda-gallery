@@ -3020,14 +3020,19 @@ export const listGalleryAssetsPage = ownerQuery({
                     );
     };
 
-    const numItems = Math.min(Math.max(1, args.paginationOpts.numItems), 100);
+    // Excluded collections are dropped after the read, so a page over a
+    // stretch of them (CASSANDRA filled 57 of the newest 60 on 7 Dec 2026)
+    // came back nearly empty and the grid needed ten round trips to fill a
+    // screen. With an exclusion on, one page reads four times deeper.
+    const excludesFolders = Boolean(args.excludeFolderIds?.length);
+    const numItems = Math.min(Math.max(1, args.paginationOpts.numItems), 100) * (excludesFolders ? 4 : 1);
     const result = args.mergeOwners
       ? await mergedStream(candidates.map((owner) =>
           indexedForOwner(owner).order("desc") as QueryStream<Doc<"assets">>,
         ), ["createdAt"]).paginate({
           ...args.paginationOpts,
           numItems,
-          maximumRowsRead: 120,
+          maximumRowsRead: excludesFolders ? 480 : 120,
           maximumBytesRead: 4 * 1024 * 1024,
         })
       : await indexedForOwner(ownerCandidate).order("desc").paginate({
