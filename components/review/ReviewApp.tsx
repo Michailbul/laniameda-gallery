@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   LIST_COLORS, LIST_KEYS, SECTION_LABEL, SECTION_SINGULAR, downloadFrames, copyText, emptyLists, isTyping, plural, readLists,
-  readViewState, reviewBase, slugOf, writeLists, writeViewState,
+  readViewState, reviewBase, slugOf, thumbAtLeast, writeLists, writeViewState,
   type FeedbackFilter, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem, type ReviewMode,
   type ReviewPage, type ReviewSection, type ReviewVersion, type Verdict, type ViewState,
 } from "@/lib/review-client";
@@ -435,13 +435,30 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
   const styleChips = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of scope) if (item.styleId) counts.set(item.styleId, (counts.get(item.styleId) ?? 0) + 1);
+    // Each chip's picture comes from what is on screen (Michael, 8 Dec 2026:
+    // "still we have the locations styles and characters on thumbnail"): on
+    // Locations a style shows one of its location frames, on Characters one of
+    // its characters, never the style's own cover from another section.
+    const pictures = new Map<string, string>();
+    const spare = new Map<string, string>();
+    for (const item of scope) {
+      if (!item.styleId) continue;
+      counts.set(item.styleId, (counts.get(item.styleId) ?? 0) + 1);
+      const src = thumbAtLeast(item.thumbs, 400)?.src;
+      if (!src) continue;
+      if (!isArchived(item.assetId)) { if (!pictures.has(item.styleId)) pictures.set(item.styleId, src); }
+      else if (!spare.has(item.styleId)) spare.set(item.styleId, src);
+    }
     // Only styles with frames in what is on screen (folder and section):
     // an empty style would show as a greyed chip, which reads as noise.
     return page.styles
       .filter((row) => index.roundStyles.has(row.id) && (counts.get(row.id) ?? 0) > 0)
-      .map((row) => ({ ...row, slug: slugOf(row.label), count: counts.get(row.id) ?? 0, roundCount: index.roundStyleCounts.get(row.id) ?? 0 }));
-  }, [scope, page.styles, index]);
+      .map((row) => ({
+        ...row,
+        cover: pictures.get(row.id) ?? spare.get(row.id) ?? row.cover,
+        slug: slugOf(row.label), count: counts.get(row.id) ?? 0, roundCount: index.roundStyleCounts.get(row.id) ?? 0,
+      }));
+  }, [scope, page.styles, index, isArchived]);
 
   const styled = useMemo(() => (style ? scope.filter((item) => item.styleId === style.id) : scope), [scope, style]);
 
