@@ -10,8 +10,9 @@ import { assetFolderIds, worldsOfAsset } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
 import {
   reviewRoleValidator, reviewSectionValidator, reviewStyleEntryValidator,
-  reviewVerdictValidator, reviewVersionStatusValidator,
+  reviewStageValidator, reviewVerdictValidator, reviewVersionStatusValidator,
 } from "./reviewValidators";
+import { stageOfModel, type ReviewStage } from "../lib/review-stage";
 
 // Director review. Two kinds of caller:
 //   - the owner: a gallery session or agent token (sub = ownerUserId), or a
@@ -37,6 +38,12 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const normalizeEmail = (value: string) => value.trim().toLowerCase();
 export const versionLabel = (number: number) => `v0.${number}`;
 export const shortCode = (assetId: string) => `CA-${assetId.slice(-6).toUpperCase()}`;
+
+/** A frame's stage: set by hand on the item, else what its model means. */
+const stageField = (row: { stage?: ReviewStage }, asset?: { modelName?: string } | null): { stage?: ReviewStage } => {
+  const stage = row.stage ?? stageOfModel(asset?.modelName);
+  return stage ? { stage } : {};
+};
 
 // The six-character code (Michael's explorer convention) can repeat: Convex
 // ids share their last characters. Frames whose code clashes inside one list
@@ -220,6 +227,9 @@ const pageItemValidator = v.object({
   held: v.optional(v.boolean()),
   // Owner only: archived in the gallery (D). Reviewers never get archived frames.
   archived: v.optional(v.boolean()),
+  // Concept (Seedream composition) or final (Midjourney look): set by hand,
+  // else from the asset's model. Undefined when neither says.
+  stage: v.optional(reviewStageValidator),
 });
 
 const pageValidator = v.object({
@@ -378,6 +388,7 @@ export const page = query({
           previous,
           held: isOwner && row.held ? true : undefined,
           ...(archived ? { archived: true } : {}),
+          ...stageField(row, asset),
         });
       }
     }
@@ -1548,6 +1559,7 @@ export const listItems = signedOwnerQuery({
     const version = await resolveVersion(ctx, project, args.version);
     if (!version) return { version: null, items: [] };
     const rows = (await itemsOf(ctx, version._id)).filter((row) => !args.folderId || row.folderId === args.folderId);
+    const assets = await Promise.all(rows.map((row) => ctx.db.get(row.assetId)));
     const folders = new Map((await foldersOf(ctx, project._id)).map((row) => [row._id as string, row]));
     const styleNames = new Map<string, string>();
     for (const entry of project.styles) {
@@ -1556,7 +1568,7 @@ export const listItems = signedOwnerQuery({
     }
     return {
       version: { id: version._id, label: version.label, status: version.status },
-      items: rows.map((row) => ({
+      items: rows.map((row, index) => ({
         itemId: row._id,
         asset: `asset:${row.assetId}`,
         code: shortCode(row.assetId),
@@ -1568,6 +1580,8 @@ export const listItems = signedOwnerQuery({
         note: row.note,
         previousAssetIds: row.previousAssetIds,
         held: row.held ? true : undefined,
+        ...stageField(row, assets[index]),
+        stageSet: row.stage ? true : undefined,
       })),
     };
   },
@@ -1898,6 +1912,7 @@ const ensureDraft = async (ctx: MutationCtx, project: Project, fromVersionId?: I
         order: row.order,
         note: row.note,
         previousAssetIds: row.previousAssetIds,
+        ...(row.stage ? { stage: row.stage } : {}),
         addedAt: row.addedAt,
       });
     }
@@ -2117,6 +2132,8 @@ export const promote = signedOwnerMutation({
     // Held · only you: true holds the frames back from the director, false
     // releases them; left out keeps a frame's state (new frames: not held).
     held: v.optional(v.boolean()),
+    // Concept or final by hand; null clears it (back to the model's stage).
+    stage: v.optional(v.union(reviewStageValidator, v.null())),
   },
   returns: v.object({
     draftVersionId: v.id("reviewVersions"),
@@ -2160,6 +2177,7 @@ export const promote = signedOwnerMutation({
           ...(styleId ? { styleId } : {}),
           ...(args.note !== undefined ? { note: args.note.trim() || undefined } : {}),
           ...(args.held !== undefined ? { held: args.held || undefined } : {}),
+          ...(args.stage !== undefined ? { stage: args.stage ?? undefined } : {}),
         });
         if (styleId) moves.push({ assetId, styleId, previousStyleId: existing.styleId });
         updated += 1;
@@ -2176,6 +2194,7 @@ export const promote = signedOwnerMutation({
         order: order++,
         note: args.note?.trim() || undefined,
         held: args.held || undefined,
+        stage: args.stage ?? undefined,
         addedAt: Date.now(),
       });
       added += 1;
@@ -2215,6 +2234,7 @@ export const updateItems = reviewOwnerMutation({
     styleId: v.optional(v.union(v.id("worldStyles"), v.null())),
     note: v.optional(v.string()),
     held: v.optional(v.boolean()),
+    stage: v.optional(v.union(reviewStageValidator, v.null())),
   },
   returns: v.object({ draftLabel: v.string(), changed: v.number() }),
   handler: async (ctx, args) => {
@@ -2229,6 +2249,7 @@ export const updateItems = reviewOwnerMutation({
         ...(args.styleId !== undefined ? { styleId: args.styleId ?? undefined } : {}),
         ...(args.note !== undefined ? { note: args.note.trim() || undefined } : {}),
         ...(args.held !== undefined ? { held: args.held || undefined } : {}),
+        ...(args.stage !== undefined ? { stage: args.stage ?? undefined } : {}),
       });
       if (args.styleId !== undefined && (args.styleId ?? undefined) !== row.styleId) {
         moves.push({ assetId: row.assetId, styleId: args.styleId ?? undefined, previousStyleId: row.styleId });

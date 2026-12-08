@@ -25,7 +25,18 @@ export type GridGroup = {
   /** Owner only: the style's main recipe (keywords, model, moodboards, profiles, settings), under its heading. */
   recipe?: StyleRecipeRows[number]["recipes"][number];
   items: ReviewItem[];
+  /** Split the frames into Concept (Seedream) and Final (Midjourney) bands. */
+  stages?: boolean;
 };
+
+// Concept and final (Michael, 8 Dec 2026): inside a place, the Seedream
+// concepts (composition, structure) sit apart from the Midjourney finals.
+const STAGE_BANDS = [
+  { key: "concept", title: "Concept", line: "Composition and structure · Seedream" },
+  { key: "final", title: "Final", line: "The finished look · Midjourney" },
+  { key: "other", title: "Other", line: "Not marked yet" },
+] as const;
+const stageKey = (item: ReviewItem) => item.stage ?? "other";
 
 // A whole style's feedback: your own verdict and everyone's faces
 // ("who:like,who:dislike", reviewers plus you).
@@ -116,6 +127,20 @@ const HIGH = 1;
 const NEAR = 12;
 // Very large views render in steps so a click never waits on hundreds of tiles.
 const STEP = 120;
+
+type Placed = { item: ReviewItem; position: number };
+
+/** The frames of a section, in Concept / Final bands when the group asks for them and any frame has a stage. */
+function bandsOf(group: GridGroup, items: Placed[]): Array<{ key: string; title?: string; line?: string; count: number; items: Placed[] }> {
+  if (!group.stages || !group.items.some((item) => item.stage)) return [{ key: "all", count: items.length, items }];
+  return STAGE_BANDS
+    .map((band) => ({
+      key: band.key, title: band.title, line: band.line,
+      count: group.items.filter((item) => stageKey(item) === band.key).length,
+      items: items.filter(({ item }) => stageKey(item) === band.key),
+    }))
+    .filter((band) => band.items.length > 0);
+}
 
 export function Grid(props: GridProps) {
   const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames } = props;
@@ -328,37 +353,48 @@ export function Grid(props: GridProps) {
           ) : null}
           {group.line ? <p className="rv-sec-line" title={group.line}>{group.line}</p> : null}
           {group.recipe ? <RecipeSpec recipe={group.recipe} showWords={group.line !== templateWords(group.recipe.prompt)} /> : null}
-          <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
-            {items.map(({ item, position }) => {
-              const mark = marks.get(item.assetId);
-              return (
-                <Tile
-                  key={item.id}
-                  item={item}
-                  mediaBase={mediaBase}
-                  sizes={sizesFor(item.width / Math.max(1, item.height), base, size)}
-                  eager={position < EAGER}
-                  high={position < HIGH}
-                  far={position >= NEAR}
-                  verdict={mark?.verdict}
-                  mine={mark?.mine}
-                  faces={mark?.faces ?? ""}
-                  lists={mark?.lists ?? ""}
-                  people={people}
-                  comments={mark?.comments ?? 0}
-                  fresh={mark?.fresh ?? false}
-                  archived={mark?.archived ?? false}
-                  approved={mark?.approved ?? false}
-                  approving={approving}
-                  selected={selected.has(item.assetId)}
-                  canVote={canVote}
-                  isOwner={isOwner}
-                  // A section that is one style already says it in its heading.
-                  styleName={item.styleId && !group.styleId ? styleNames?.get(item.styleId) : undefined}
-                />
-              );
-            })}
-          </div>
+          {bandsOf(group, items).map((band) => (
+            <div key={band.key} className="rv-band" data-stage={band.key}>
+              {band.title ? (
+                <div className="rv-band-h">
+                  <span className="t">{band.title}</span>
+                  <span className="l">{band.line}</span>
+                  <span className="n">{band.count}</span>
+                </div>
+              ) : null}
+              <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
+                {band.items.map(({ item, position }) => {
+                  const mark = marks.get(item.assetId);
+                  return (
+                    <Tile
+                      key={item.id}
+                      item={item}
+                      mediaBase={mediaBase}
+                      sizes={sizesFor(item.width / Math.max(1, item.height), base, size)}
+                      eager={position < EAGER}
+                      high={position < HIGH}
+                      far={position >= NEAR}
+                      verdict={mark?.verdict}
+                      mine={mark?.mine}
+                      faces={mark?.faces ?? ""}
+                      lists={mark?.lists ?? ""}
+                      people={people}
+                      comments={mark?.comments ?? 0}
+                      fresh={mark?.fresh ?? false}
+                      archived={mark?.archived ?? false}
+                      approved={mark?.approved ?? false}
+                      approving={approving}
+                      selected={selected.has(item.assetId)}
+                      canVote={canVote}
+                      isOwner={isOwner}
+                      // A section that is one style already says it in its heading.
+                      styleName={item.styleId && !group.styleId ? styleNames?.get(item.styleId) : undefined}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </section>
       ))}
       {rendered < total ? <div ref={moreRef} style={{ height: 1 }} /> : null}

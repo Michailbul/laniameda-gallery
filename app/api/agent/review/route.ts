@@ -65,6 +65,7 @@ type Style = Overview["styles"][number];
 type ItemRow = {
   itemId: string; asset: string; code: string; folder?: string; folderId: string; style?: string; styleId?: string;
   order: number; note?: string; previousAssetIds?: string[]; held?: boolean;
+  stage?: "concept" | "final"; stageSet?: boolean;
 };
 type ItemList = { version: { id: string; label: string; status: string } | null; items: ItemRow[] };
 type Suggestion = { assetId: string; folderId?: string; styleId?: string; inCurrent: boolean; inDraft: boolean };
@@ -254,6 +255,7 @@ export async function POST(request: Request) {
       const items = list.items
         .filter((row) => !input.section || folders.get(row.folderId)?.section === input.section)
         .filter((row) => !style || row.styleId === style.styleId)
+        .filter((row) => !input.stage || row.stage === input.stage)
         .map((row) => {
           const home = folders.get(row.folderId);
           const shownIn = row.styleId ? overview.styles.find((entry) => entry.styleId === row.styleId) : undefined;
@@ -262,6 +264,7 @@ export async function POST(request: Request) {
             folder: home?.slug, folderName: home?.name, section: home?.section,
             style: shownIn ? styleLabel(shownIn) : row.style, styleId: row.styleId ? styleHandle(row.styleId) : undefined,
             order: row.order, note: row.note, previous: row.previousAssetIds?.map(asset), held: row.held || undefined,
+            stage: row.stage, stageSet: row.stageSet,
             rank: [sectionRank(home?.section), home?.order ?? 0, row.order] as const,
           };
         })
@@ -614,6 +617,7 @@ export async function POST(request: Request) {
             folderId: folderId as Id<"reviewFolders">, styleId: style?.styleId as Id<"worldStyles"> | undefined, note: input.note,
             // Art-director scope: an agent's promotion waits for Michael's approval unless he said to send (held: false).
             held: input.held ?? true,
+            stage: input.stage,
           });
           added += result.added;
           updated += result.updated;
@@ -660,14 +664,14 @@ export async function POST(request: Request) {
       let result: { draftLabel: string; changed?: number; removed?: number };
       let movedTo: string | undefined;
       if (action === "move") {
-        if (!input.folder && input.style === undefined && input.note === undefined && input.held === undefined) fail("move needs folder, style, note or held.");
+        if (!input.folder && input.style === undefined && input.note === undefined && input.held === undefined && input.stage === undefined) fail("move needs folder, style, note, held or stage.");
         const target = input.folder ? findFolder(overview, input.folder, input.section) : undefined;
         movedTo = target?.slug;
         const styleId = input.style === null ? null : input.style ? findStyle(overview, input.style).styleId : undefined;
         result = await client.mutation(api.review.updateItems, {
           ownerUserId, slug: input.project, itemIds,
           folderId: target?.id as Id<"reviewFolders"> | undefined,
-          styleId: styleId as Id<"worldStyles"> | null | undefined, note: input.note, held: input.held,
+          styleId: styleId as Id<"worldStyles"> | null | undefined, note: input.note, held: input.held, stage: input.stage,
         });
       } else if (action === "remove") {
         result = await client.mutation(api.review.removeItems, { ownerUserId, slug: input.project, itemIds });

@@ -499,7 +499,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   // places on screen. Inside a style the frames run in folder order (script
   // order of the places), so every style reads in the same place sequence.
   const byStyleView = view.mode === "styles" && !listView;
-  const groups = useMemo<GridGroup[]>(() => {
+  const baseGroups = useMemo<GridGroup[]>(() => {
     if (byStyleView) {
       const folderRank = new Map(index.folders.map((row, position) => [row.id as string, position]));
       const sorted = [...visible].sort((a, b) => (folderRank.get(a.folderId) ?? 999) - (folderRank.get(b.folderId) ?? 999) || a.order - b.order);
@@ -551,6 +551,19 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     }
     return [{ key: "frames", items: visible }];
   }, [byStyleView, listView, folder, style, visible, page.styles, index, view.section, isOwner, recipeByStyle]);
+
+  // Locations split into Concept (Seedream composition) and Final (Midjourney
+  // look) inside every group (Michael, 8 Dec 2026). The order is stable inside
+  // a stage, so the open view and the keys step through the same bands.
+  const groups = useMemo<GridGroup[]>(() => {
+    if (view.section !== "locations" || listView) return baseGroups;
+    const rank = (item: ReviewItem) => (item.stage === "concept" ? 0 : item.stage === "final" ? 1 : 2);
+    return baseGroups.map((group) => ({
+      ...group,
+      stages: true,
+      items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
+    }));
+  }, [baseGroups, view.section, listView]);
 
   // The open view steps through the style a frame was opened in.
   const bookScope = useMemo(() => {
