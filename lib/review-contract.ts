@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REVIEW_STAGES } from "./review-stage";
 
 // Agent input for director review, shared by /api/agent/review and the
 // review_* MCP tools. A review project (CASSANDRA) shows frames to an outside
@@ -10,6 +11,8 @@ import { z } from "zod";
 export const REVIEW_LIMITS = { frames: 500, folders: 100, comment: 4000, feedback: 1000 } as const;
 
 export const REVIEW_SECTIONS = ["locations", "characters", "scenes"] as const;
+
+export { REVIEW_STAGES, stageOfModel, type ReviewStage } from "./review-stage";
 
 const project = z.string().trim().min(1).max(80).describe(
   "The review project's slug: cassandra is the real one the director sees; cassandra-test is for trying things.",
@@ -40,6 +43,7 @@ export const reviewItemsSchema = z.object({
   folder: folderRef.optional().describe("Only this folder's frames (id, slug or name)."),
   section: section.optional().describe("Only frames in this section's folders; also picks the folder when a slug is in two sections."),
   style: styleRef.optional().describe("Only frames shown in this style."),
+  stage: z.enum(REVIEW_STAGES).optional().describe("Only concept frames (Seedream) or final frames (Midjourney)."),
   frame: frame.optional().describe(
     "One frame (asset:<id>, a bare id or its code CA-XXXXXX): also returns its making-of (prompt, model, source, Midjourney data, the style's recipe).",
   ),
@@ -159,6 +163,9 @@ export const reviewPromoteSchema = z.object({
   dryRun: z.boolean().optional().describe("Write nothing: report each frame's suggested folder and style and whether it is already in the current or draft round."),
   confirmed: z.boolean().optional().describe("true only when Michael said in this session to show these frames to the director. Required with held: false when a frame sits on a project's art-director shelf; held frames (the default) need no confirmation."),
   held: z.boolean().optional().describe("Waiting for Michael's approval: the frames sit in the draft for Michael alone (no mark on his page) until he approves them, and publishing leaves them out. Default true for agents; false only when Michael said to send them."),
+  stage: z.enum(REVIEW_STAGES).nullable().optional().describe(
+    "concept (composition and structure, Seedream 5.5) or final (the finished look, Midjourney). Left out: taken from the frame's model. null clears a hand-set stage.",
+  ),
 });
 
 export const REVIEW_ORGANIZE_OPS = ["move", "remove", "reorder", "replace"] as const;
@@ -178,6 +185,9 @@ export const reviewOrganizeSchema = z.object({
   note: z.string().trim().max(400).optional().describe("move: caption under each frame; empty clears it."),
   with: frame.optional().describe("replace: the new take, asset:<id> or a bare id."),
   held: z.boolean().optional().describe("move: true puts the frames back to waiting for Michael's approval (only he sees them, publishing leaves them out); false approves them into the round, only on Michael's word."),
+  stage: z.enum(REVIEW_STAGES).nullable().optional().describe(
+    "concept (composition and structure, Seedream 5.5) or final (the finished look, Midjourney). Left out: taken from the frame's model. null clears a hand-set stage.",
+  ),
 });
 
 export const REVIEW_ROUND_OPS = ["draft", "publish", "set_current", "discard_draft"] as const;

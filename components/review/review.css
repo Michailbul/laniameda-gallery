@@ -1594,3 +1594,12 @@ button.rv-bk-round:hover, .rv-bk-round[aria-expanded="true"] { color: var(--text
 .rv-spec-chips .rv-recipe-pics img { width: 18px; height: 18px; }
 .rv-spec-set { background: none !important; border: 1px solid var(--line); color: var(--faint) !important; }
 @media (max-width: 640px) { .rv-spec-chips li { white-space: normal; } }
+
+/* Concept / Final bands inside a place (Michael, 8 Dec 2026): Seedream
+   composition first, the Midjourney look under it. Mono label, no stripes. */
+.rv-band + .rv-band { margin-top: 22px; }
+.rv-band-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+.rv-band-h .t { font: 600 10.5px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text); background: var(--sel); border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 10px; }
+.rv-band[data-stage="final"] .rv-band-h .t { background: var(--text); color: var(--bg, #0A0805); border-color: var(--text); }
+.rv-band-h .l { font: 400 12px/1.3 var(--sans); color: var(--muted); }
+.rv-band-h .n { font: 500 10.5px/1 var(--mono); color: var(--faint); }

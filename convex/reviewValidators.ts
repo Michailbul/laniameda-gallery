@@ -14,6 +14,9 @@ export const reviewSectionValidator = v.union(
   v.literal("scenes"),
 );
 
+// concept (Seedream composition) or final (Midjourney look); see lib/review-contract.ts.
+export const reviewStageValidator = v.union(v.literal("concept"), v.literal("final"));
+
 export const reviewVerdictValidator = v.union(v.literal("like"), v.literal("dislike"));
 
 export const reviewVersionStatusValidator = v.union(v.literal("draft"), v.literal("published"));
@@ -138,6 +141,8 @@ export const reviewItemFields = {
   // only. Publishing leaves it out and carries it into the next draft; his
   // Approve (key 1) puts it into the round (held false).
   held: v.optional(v.boolean()),
+  // Set by hand; left out, the page takes it from the asset's model.
+  stage: v.optional(reviewStageValidator),
   addedAt: v.number(),
 };
 

@@ -62,6 +62,17 @@ rolling back and choosing who may look stay Michael's calls.
 - **Item**: a frame in a round: the asset, its folder, its style, an optional
   caption the director reads, and earlier takes it replaced. One frame may sit
   in two folders (a place and a person).
+- **Stage: concept or final** (`stage` on the item; Michael, 8 Dec 2026): a
+  **concept** is the composition and structure of a shot, made in Seedream
+  5.5; a **final** is the finished look, made through Midjourney from that
+  concept. Inside every location folder (and every style group of the
+  Locations section) the page shows the frames in two bands, Concept first,
+  then Final; frames that are neither sit under Other. A frame with no stage
+  set takes it from its model (Seedream = concept, Midjourney and Niji =
+  final). Set it by hand with `review_promote` / `review_organize {op:
+  "move"}` `stage: "concept" | "final"` (null goes back to the model's
+  stage); `review_items` returns each frame's `stage` (`stageSet` when it was
+  set by hand) and filters by it.
 - **Discarded (2 or D)**: on the review page Michael's 2 (and D) discards a
   frame instead of disliking it: the gallery's soft archive (`assetArchive`,
   the same as D on a board). It grays out in place for him, leaves the
