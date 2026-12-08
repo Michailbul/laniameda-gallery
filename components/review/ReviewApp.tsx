@@ -413,9 +413,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const folder: ReviewFolder | null = view.folder
     ? index.folders.find((row) => row.section === view.section && row.slug === view.folder) ?? null
     : null;
-  // A style with no frames left in the shown round (all removed) is not a filter any more.
   const styleRow = view.style ? index.styleBySlug.get(view.style) ?? null : null;
-  const style = styleRow && index.roundStyles.has(styleRow.id) ? styleRow : null;
   // Owner only: each style's Midjourney recipe, copy-ready (the backend answers null to anyone else).
   const recipeRows = useQuery(api.styleRecipes.reviewStyleRecipes, isOwner ? { slug } : "skip");
   const recipeByStyle = useMemo(() => new Map((recipeRows ?? []).map((row) => [row.styleId as string, row])), [recipeRows]);
@@ -432,6 +430,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     if (folder) return index.itemsByFolder.get(folder.id) ?? [];
     return index.folders.filter((row) => row.section === view.section).flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
   }, [index, folder, view.section, listView, listSet, page.items]);
+
+  // A style is a filter only while it has frames in what is open: none left in the
+  // shown round, or none in this folder (Michael, 8 Dec 2026: the storyboard folders
+  // read "No frames here yet" under a style they have no frames in), shows them all.
+  const style =
+    styleRow && index.roundStyles.has(styleRow.id) && scope.some((item) => item.styleId === styleRow.id) ? styleRow : null;
 
   const styleChips = useMemo(() => {
     const counts = new Map<string, number>();
