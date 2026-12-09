@@ -63,9 +63,11 @@
     return Boolean(rect) && rect.width >= MIN_PICTURE && rect.height >= MIN_PICTURE;
   }
 
-  // Every job is V8.2: an older --v in a rerun becomes --v 8.2.
+  // An older --v in a rerun (8.1, 7 …) becomes --v 8.2; 8.2 and newer (V9,
+  // Michael, 9 Dec 2026) stay as written, like isRetiredMjVersion in lib/mj-version.ts.
   function onCurrentVersion(command) {
-    return String(command || "").replace(/(^|\s)--(v|version)\s+(?!8\.2(?:\s|$))\d+(?:\.\d+)?(?=\s|$)/gi, "$1--v 8.2");
+    return String(command || "").replace(/(^|\s)--(?:v|version)\s+(\d+(?:\.\d+)?)(?=\s|$)/gi, (whole, lead, value) =>
+      Number.parseFloat(value) < 8.2 ? `${lead}--v 8.2` : whole);
   }
 
   // The command that goes in the bar. sref: "keep" | "none" | "random" | a code.

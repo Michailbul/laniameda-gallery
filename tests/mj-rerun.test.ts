@@ -58,6 +58,8 @@ describe("Rerun random on a Midjourney job", () => {
     expect(X.onCurrentVersion("a --v 8.1 --ar 1:1")).toBe("a --v 8.2 --ar 1:1");
     expect(X.onCurrentVersion("a --version 7")).toBe("a --v 8.2");
     expect(X.onCurrentVersion("a --v 8.2")).toBe("a --v 8.2");
+    expect(X.onCurrentVersion("a --v 9 --ar 16:9")).toBe("a --v 9 --ar 16:9");
+    expect(X.onCurrentVersion("a --version 9.1")).toBe("a --version 9.1");
     expect(X.onCurrentVersion("a --niji 6")).toBe("a --niji 6");
   });
 
