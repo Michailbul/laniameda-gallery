@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.1 (9 Dec 2026)
+
+- Rerun keeps Midjourney V9. A rerun turned every version other than 8.2,
+  --v 9 included, into --v 8.2; now only older versions (8.1, 7 and below)
+  become 8.2.
+
 ## 0.52.0 (9 Dec 2026)
 
 - Image agent works on several pictures at once. Give one picture a task,
