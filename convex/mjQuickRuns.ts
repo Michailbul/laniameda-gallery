@@ -50,6 +50,8 @@ const publicRun = v.object({
   costUsd: v.optional(v.number()),
   error: v.optional(v.string()),
   worldName: v.optional(v.string()),
+  // Waits for this run and then edits its first take (an agent's chained step).
+  waitingFor: v.optional(v.id("mjQuickRuns")),
   source: v.object({
     url: v.optional(v.string()),
     mjJobId: v.optional(v.string()),
@@ -80,7 +82,7 @@ export const pictureUrl = (ref: { r2Key?: string; url?: string }) =>
 const takeUrl = (take: Take) => (take.r2Key ? buildR2PublicUrl(take.r2Key) : undefined) ?? take.falUrl;
 const takeThumb = (take: Take) => (take.thumbR2Key ? buildR2PublicUrl(take.thumbR2Key) : undefined) ?? takeUrl(take);
 
-const toPublic = (run: Run) => ({
+export const toPublic = (run: Run) => ({
   _id: run._id,
   status: run.status,
   model: run.model,
@@ -91,6 +93,7 @@ const toPublic = (run: Run) => ({
   ...(run.costUsd !== undefined ? { costUsd: run.costUsd } : {}),
   ...(run.error ? { error: run.error } : {}),
   ...(run.world?.name ? { worldName: run.world.name } : {}),
+  ...(run.waitingFor ? { waitingFor: run.waitingFor } : {}),
   source: {
     url: pictureUrl(run.source),
     mjJobId: run.source.mjJobId,
@@ -133,6 +136,30 @@ const takeAt = (run: Run, index: number) => {
   return take;
 };
 
+/**
+ * A run that waited for this one starts once it settles: on its first finished
+ * take, or not at all when nothing came back.
+ */
+const releaseFollowers = async (ctx: MutationCtx, run: Run, takes: Take[], status: Run["status"]) => {
+  for (const id of run.followUps ?? []) {
+    const next = await ctx.db.get(id);
+    if (!next || next.waitingFor !== run._id) continue;
+    const index = takes.findIndex((take) => take.status === "done" && (take.r2Key || take.falUrl));
+    const take = index >= 0 ? takes[index] : undefined;
+    if (status !== "done" || !take) {
+      await ctx.db.patch(next._id, { waitingFor: undefined, status: "error", error: "The run it builds on brought nothing back.",
+        takes: next.takes.map((row) => ({ ...row, status: "error" as const, error: "The run it builds on brought nothing back." })), finishedAt: Date.now(), updatedAt: Date.now() });
+      continue;
+    }
+    await ctx.db.patch(next._id, {
+      waitingFor: undefined, updatedAt: Date.now(),
+      source: { ...next.source, r2Key: take.r2Key, url: take.r2Key ? undefined : take.falUrl, storageId: undefined, mjJobId: undefined, mjIndex: undefined,
+        parentRunId: run._id, parentIndex: index, width: take.width, height: take.height },
+    });
+    await ctx.scheduler.runAfter(0, submitRun, { runId: next._id });
+  }
+};
+
 /** Write new takes and the run status, cost and finish time that follow from them. */
 const writeTakes = async (ctx: MutationCtx, run: Run, takes: Take[], extra: Partial<Run> = {}) => {
   const status = runStatusOf(takes);
@@ -148,6 +175,7 @@ const writeTakes = async (ctx: MutationCtx, run: Run, takes: Take[], extra: Part
     updatedAt: Date.now(),
     ...extra,
   });
+  if (settled && run.followUps?.length && run.status !== status) await releaseFollowers(ctx, run, takes, status);
 };
 
 /** Start a run: checked, stored, handed to the runner. Returns at once; the card polls. */
@@ -173,6 +201,8 @@ export const startRun = ownerMutation({
     }),
     refs: v.array(imageRefArg),
     world: v.optional(v.object({ key: v.optional(v.string()), name: v.optional(v.string()), folderId: v.optional(v.string()) })),
+    // Wait for this run of the same thread and edit its first take (the agent's chained step).
+    after: v.optional(v.string()),
   },
   returns: v.object({ runId: v.id("mjQuickRuns"), estimateUsd: v.number(), run: publicRun }),
   handler: async (ctx, args) => {
@@ -186,7 +216,7 @@ export const startRun = ownerMutation({
     const threadId = args.threadId ? ctx.db.normalizeId("mjImageEditThreads", args.threadId) : null;
     const thread = threadId ? await ctx.db.get(threadId) : null;
     if (args.threadId && (!thread || !canActorAccessOwnerUserId(args.ownerUserId, thread.ownerUserId))) throw new ConvexError("That edit thread is unavailable.");
-    if (thread && args.count > 3) throw new ConvexError("Choose 1, 2 or 3 takes.");
+    if (thread && args.count > FAST_LIMITS.count) throw new ConvexError(`Choose 1 to ${FAST_LIMITS.count} takes.`);
     if (thread && thread.runIds.length >= 100) throw new ConvexError("Start another edit thread to keep this history.");
     const plan = planFastRun({
       modelId: args.model, instruction: args.instruction, count: args.count, refs: args.refs.length,
@@ -196,9 +226,22 @@ export const startRun = ownerMutation({
     if (!pictureUrl(args.source)) throw new ConvexError("The frame has no public address for fal. Reload and try again.");
     for (const ref of args.refs) if (!pictureUrl(ref)) throw new ConvexError("A reference picture has no public address.");
 
+    // A chained step: a finished parent is edited now; a running one is waited for.
+    let source = args.source;
+    let waitFor: Run | undefined;
+    if (args.after) {
+      const before = await ownedRun(ctx, args.ownerUserId, args.after);
+      if (before.status === "error") throw new ConvexError("The run it builds on brought nothing back.");
+      const index = before.takes.findIndex((take) => take.status === "done");
+      if (before.status === "done" && index >= 0) {
+        const take = before.takes[index]!;
+        source = { ...args.source, r2Key: take.r2Key, url: take.r2Key ? undefined : take.falUrl, mjJobId: undefined, mjIndex: undefined,
+          parentRunId: before._id, parentIndex: index, width: take.width, height: take.height };
+      } else waitFor = before;
+    }
     let parentRunId: Id<"mjQuickRuns"> | undefined;
-    if (args.source.parentRunId) {
-      const parent = await ownedRun(ctx, args.ownerUserId, args.source.parentRunId);
+    if (source.parentRunId) {
+      const parent = await ownedRun(ctx, args.ownerUserId, source.parentRunId);
       parentRunId = parent._id;
     }
     let folderId: Id<"folders"> | undefined;
@@ -214,16 +257,16 @@ export const startRun = ownerMutation({
       ...(args.requestKey ? { requestKey: args.requestKey.slice(0, 100) } : {}),
       ownerUserId: args.ownerUserId,
       source: {
-        r2Key: clip(args.source.r2Key, 500),
-        url: clip(args.source.url, FAST_LIMITS.url),
-        mjJobId: clip(args.source.mjJobId, 64),
-        mjIndex: args.source.mjIndex,
-        pageUrl: clip(args.source.pageUrl, FAST_LIMITS.url),
-        prompt: clip(args.source.prompt, FAST_LIMITS.prompt),
+        r2Key: clip(source.r2Key, 500),
+        url: clip(source.url, FAST_LIMITS.url),
+        mjJobId: clip(source.mjJobId, 64),
+        mjIndex: source.mjIndex,
+        pageUrl: clip(source.pageUrl, FAST_LIMITS.url),
+        prompt: clip(source.prompt, FAST_LIMITS.prompt),
         parentRunId,
-        parentIndex: parentRunId ? args.source.parentIndex : undefined,
-        width: args.source.width,
-        height: args.source.height,
+        parentIndex: parentRunId ? source.parentIndex : undefined,
+        width: source.width,
+        height: source.height,
       },
       refs: args.refs.slice(0, plan.refs).map((ref) => ({
         r2Key: clip(ref.r2Key, 500), url: clip(ref.url, FAST_LIMITS.url), mjJobId: clip(ref.mjJobId, 64), mjIndex: ref.mjIndex,
@@ -239,12 +282,14 @@ export const startRun = ownerMutation({
       ...(args.world && (args.world.key || args.world.name || folderId)
         ? { world: { key: clip(args.world.key, 120), name: clip(args.world.name, 200), folderId } }
         : {}),
+      ...(waitFor ? { waitingFor: waitFor._id } : {}),
       sessionLabel: FAST_SESSION_LABEL,
       pollCount: 0,
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.scheduler.runAfter(0, submitRun, { runId });
+    if (waitFor) await ctx.db.patch(waitFor._id, { followUps: [...(waitFor.followUps ?? []), runId] });
+    else await ctx.scheduler.runAfter(0, submitRun, { runId });
     if (thread) await ctx.db.patch(thread._id, { runIds: [...thread.runIds, runId], draft: plan.instruction, updatedAt: now });
     const run = (await ctx.db.get(runId))!;
     return { runId, estimateUsd: plan.totalUsd, run: toPublic(run) };

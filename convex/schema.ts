@@ -572,6 +572,9 @@ export default defineSchema({
     endpoint: v.string(),
     instruction: v.string(),
     count: v.number(),
+    // An agent's chained step waits for this run, then edits its first take.
+    waitingFor: v.optional(v.id("mjQuickRuns")),
+    followUps: v.optional(v.array(v.id("mjQuickRuns"))),
     status: v.union(v.literal("queued"), v.literal("running"), v.literal("done"), v.literal("error")),
     // One per take, in order.
     takes: v.array(v.object({

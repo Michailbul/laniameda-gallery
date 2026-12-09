@@ -1,5 +1,18 @@
 # Data model
 
+## Image agent: several runs per answer, chained runs (extension 0.52.0, 9 Dec 2026)
+
+One agent answer may start up to six `mjQuickRuns` (1–4 takes each) inside the
+thread's `agentCapUsd` (default $2, up to $10); the answer message records them
+in `runs` (and the first in `ran`), and each run action carries the `runId` it
+started, its own `refs` (names the agent chose: `original`, a take, `image N`
+or an https picture) and `original`. `mjQuickRuns` adds optional `waitingFor`
+and `followUps`: a run started with `after` waits for that run, then edits its
+first finished take (or fails when nothing came back); it is submitted to fal
+only then. `mjImageEdits:overview` lists the newest threads with their newest
+takes for the extension's All edits view (`GET /api/extension/image-edit?overview=1`).
+Nano Banana 3 (`nano-3`, `google/nano-banana-3/edit`, 2K) is a fast-helper model.
+
 ## Image editing conversations (extension 0.44.0)
 
 `mjImageEditThreads` are private owner-scoped conversations: original and active

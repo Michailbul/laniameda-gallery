@@ -33,6 +33,7 @@ export async function GET(request: Request) {
       const found = await client.query(find, { ownerUserId, key: key.slice(0, 160) });
       return json({ ok: true, thread: found, runs: found ? await withRuns(client, ownerUserId, found.runIds) : [] });
     }
+    if (params.has("overview")) return json({ ok: true, threads: await client.query(makeFunctionReference<"query">("mjImageEdits:overview"), { ownerUserId }) });
     if (!id) return json({ ok: true, threads: await client.query(list, { ownerUserId }) });
     if (new URL(request.url).searchParams.has("head")) return json({ ok: true, ...await client.query(makeFunctionReference<"query">("mjImageEdits:head"), { ownerUserId, id }) });
     const thread = await client.query(read, { ownerUserId, id });

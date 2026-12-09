@@ -179,14 +179,14 @@
   }
   // The most one agent answer may spend running an edit by itself (the
   // gallery's DEFAULT_AGENT_CAP_USD is the default; 0 = it only suggests).
-  const CAP_CHOICES = [[0, "Nothing: it only suggests"], [0.1, "Up to $0.10 a send"], [0.2, "Up to $0.20 a send"], [0.5, "Up to $0.50 a send"], [1, "Up to $1 a send"]];
-  const DEFAULT_CAP = 0.2;
+  const CAP_CHOICES = [[0, "Nothing: it only suggests"], [0.2, "Up to $0.20 a send"], [0.5, "Up to $0.50 a send"], [1, "Up to $1 a send"], [2, "Up to $2 a send"], [5, "Up to $5 a send"], [10, "Up to $10 a send"]];
+  const DEFAULT_CAP = 2;
 
   // The conversation as it happened: messages and runs in time order.
   // A run the agent started sits right under the answer that started it.
   function timelineOf(messages, runs) {
     const numbers = runNumbers(runs);
-    const startedBy = new Map((messages || []).filter((message) => message.ran?.runId).map((message) => [message.ran.runId, message.createdAt || 0]));
+    const startedBy = new Map((messages || []).flatMap((message) => (message.runs?.length ? message.runs : message.ran ? [message.ran] : []).map((ran) => [ran.runId, message.createdAt || 0])));
     const runAt = (run) => Math.max(run.createdAt || 0, startedBy.has(run._id) ? startedBy.get(run._id) + 0.5 : 0);
     return [
       ...(messages || []).map((message) => ({ kind: "message", at: message.createdAt || 0, message })),
@@ -234,7 +234,7 @@
   globalScope.__saveToGalleryFastHelper = true;
 
   // A reloaded extension leaves the old copy's nodes behind.
-  document.querySelectorAll(".stg-fh-root, .stg-fh-tag, .stg-fh-ring, .stg-fh-toast").forEach((node) => node.remove());
+  document.querySelectorAll(".stg-fh-root, .stg-fh-tag, .stg-fh-ring, .stg-fh-toast, .stg-fh-dock, .stg-fh-all").forEach((node) => node.remove());
 
   const money = usd;
   const adapter = () => globalScope.SaveToGalleryMidjourney;
@@ -253,6 +253,7 @@
     { id: "seedream-5.5", chip: "Seedream 5.5", name: "Seedream 5.5", hint: "Edit and restyle. Keeps the look of the frame.", default: true },
     { id: "krea-3", chip: "Krea 3", name: "Krea 3", hint: "The edit model. Keeps the frame, changes what you name." },
     { id: "gpt-flare", chip: "GPT 2.6", name: "GPT Image 2.6 Flare", hint: "Change one thing. Never for composing scenes." },
+    { id: "nano-3", chip: "Nano 3", name: "Nano Banana 3", hint: "Object-level edits that keep the rest of the frame. Strong with many references." },
     { id: "nano-21", chip: "Nano 2.1", name: "Nano Banana 2.1", hint: "Good at keeping a face from a reference." },
     { id: "upscale-2k", chip: "Upscale 2K", name: "SeedVR2 upscale", hint: "Twice the size, same picture.", tool: true },
   ];
@@ -286,7 +287,7 @@
   let pointer = { x: -1, y: -1 };
   document.addEventListener("pointermove", (event) => { pointer = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });
 
-  const isOurs = (node) => Boolean(node && node.closest && node.closest(".stg-fh-root, .stg-fh-tag"));
+  const isOurs = (node) => Boolean(node && node.closest && node.closest(".stg-fh-root, .stg-fh-tag, .stg-fh-dock, .stg-fh-all"));
 
   function mediaAt(x, y) {
     const mj = adapter();
@@ -434,7 +435,7 @@
         <div class="stg-fh-bar">
           <div class="stg-fh-mode" role="group" aria-label="Who reads your words"><button type="button" data-mode="agent" title="The agent writes the edit prompt and runs it (Tab switches)">Agent</button><button type="button" data-mode="direct" title="Your words go to the image model as they are (Tab switches)">Direct</button></div>
           <select class="stg-fh-modelsel" aria-label="Image model" title="The image model that makes the takes (1–4 while the line is empty)"></select>
-          <div class="stg-fh-count" title="How many takes (⇧1–⇧3)"></div>
+          <div class="stg-fh-count" title="How many takes (⇧1–⇧4)"></div>
           <button type="button" class="stg-fh-go" title="Send (Enter)">Send</button>
         </div>
       </div>
@@ -461,12 +462,12 @@
     return true;
   };
   function teardown() {
-    for (const node of [ring, tag, toast, root]) node.remove();
+    for (const node of [ring, tag, toast, root, dock, all]) node.remove();
     state.open = false;
   }
 
   const state = {
-    thread: null, threads: [], threadReady: null, chatting: false, requestKey: null, requestThreadId: null,
+    thread: null, threads: [], threadReady: null, chatting: false,
     open: false, node: null, source: null, catalog: null, models: FALLBACK_MODELS, templates: FALLBACK_TEMPLATES,
     model: "seedream-5.5", count: 1, section: "scene", worlds: [], worldKey: "", refs: [],
     runs: [], sel: -1, comparing: false, fantasyOpen: false, projects: null, project: "", asRef: false, motion: "",
@@ -476,6 +477,14 @@
     folders: [], folderByWorld: {}, studio: "", studioSent: {}, galleryPref: true,
     attach: "image", mjOpen: false, queued: new Set(), writer: null, destOpen: false, sourceKept: false, lastPlace: null,
   };
+  // What is in flight, per picture (the frame an edit started from): you can give
+  // one picture a task, move to the next and give it another while the first works.
+  const pendingBy = new Map(); // origin key → "chat" | "run"
+  const pendKey = () => state.origin?.key || state.source?.key || "";
+  delete state.busy; delete state.chatting;
+  Object.defineProperty(state, "busy", { get: () => pendingBy.get(pendKey()) === "run", enumerable: true });
+  Object.defineProperty(state, "chatting", { get: () => pendingBy.get(pendKey()) === "chat", enumerable: true });
+  const requestKeys = new Map(); // thread id → the send key of a run not yet confirmed
   const recreated = new Map(); // take key → { status, command, attach, error, wrote, inBar, queued }
   const bySource = new Map(); // source key → runs started on it this session
 
@@ -492,7 +501,6 @@
     ui.gallery.checked = state.thread ? Boolean(state.thread.galleryEnabled) : state.galleryPref;
     paintThreadBar();
     paintPrice();
-    ui.threads.disabled = state.chatting || state.busy;
     const cap = state.thread?.agentCapUsd ?? DEFAULT_CAP;
     if (!ui.cap.options.length) ui.cap.replaceChildren(...CAP_CHOICES.map(([value, label]) => new Option(label, String(value))));
     ui.cap.value = String(CAP_CHOICES.some(([value]) => value === cap) ? cap : DEFAULT_CAP);
@@ -564,7 +572,7 @@
     noFocusSteal(prompt);
     prompt.addEventListener("click", () => { const open = prompt.classList.toggle("stg-fh-open"); prompt.lastElementChild.textContent = open ? "Less" : "More"; });
     row.append(prompt);
-    const strip = el("div", `stg-fh-tstrip stg-fh-tstrip--${Math.min(3, owner.takes.length)}`);
+    const strip = el("div", `stg-fh-tstrip stg-fh-tstrip--${Math.min(4, owner.takes.length)}`);
     const first = owner.takes.find((take) => take.width && take.height);
     strip.style.setProperty("--fh-take-aspect", String(first ? first.width / first.height : state.source?.aspect || 16 / 9));
     strip.append(...owner.takes.map((take) => takeThumb(numbers, owner, take)));
@@ -587,9 +595,10 @@
     let first = true;
     for (const [i, action] of (message.actions || []).entries()) {
       if (action.type === "run") {
-        const ran = first && message.ran; first = false;
-        if (!ran) {
-          const on = action.take ? ` on ${takeName(numbers, action.take)}` : "";
+        // Older answers name only their first run (ran); newer ones mark each action with its run.
+        const ran = action.runId || (first && !message.runs && message.ran); first = false;
+        if (!ran && !action.after) {
+          const on = action.take ? ` on ${takeName(numbers, action.take)}` : action.original ? " on the original" : "";
           buttons.append(chatButton(`Run it${on}`, (event) => { event.currentTarget.disabled = true; void runAction(action); }, "stg-fh-primary"));
         }
       } else if (action.type === "queue") {
@@ -660,7 +669,7 @@
     const current = state.thread && !state.threads.some((thread) => thread.id === state.thread._id)
       ? [{ id: state.thread._id, title: state.thread.title, updatedAt: state.thread.updatedAt }] : [];
     const list = [...current, ...state.threads];
-    const nodes = [new Option(state.thread ? "This edit" : list.length ? "Earlier edits…" : "New edit", "")];
+    const nodes = [new Option(state.thread ? "This edit" : list.length ? "Earlier edits…" : "New edit", ""), new Option("All edits with their pictures… (⌥⇧Z)", "__all")];
     if (state.thread) {
       const own = document.createElement("optgroup"); own.label = "This edit";
       own.append(new Option("Start a new edit of this picture", "__new"));
@@ -686,7 +695,7 @@
   // thread, or a reply from another browser); otherwise typing is never lost.
   function adoptThread(thread, runs, keepSource, replaceDraft = false, keepRefs = false) {
     state.thread = thread;
-    state.model = thread.model; state.count = Math.min(3, thread.count); state.worldKey = thread.world || state.worldKey || "";
+    state.model = thread.model; state.count = Math.min(4, thread.count); state.worldKey = thread.world || state.worldKey || "";
     // Only words still waiting to be sent come back; an instruction that already ran is history.
     if (replaceDraft) ui.idea.value = (runs || []).some((run) => run.instruction === thread.draft) ? "" : thread.draft;
     const restored = sourceFromFrame(thread.activeSource, thread.activeSource.parentRunId ? undefined : thread.key);
@@ -699,6 +708,7 @@
     if (!keepRefs) state.refs = (thread.refs || []).map(refFromThread);
     state.fantasyOpen = false; state.mjOpen = false;
     setLocal({ stgImageEditLastThread: thread._id });
+    tracker.seen(thread._id);
     paintChat(); paintSource(); paintRefs(); paintWorlds(); paintControls(); paintAll(); pollSoon();
   }
   // A reference as the thread keeps it ↔ as the card holds it.
@@ -707,9 +717,9 @@
     return { key: tile ? `${tile.jobId}-${tile.index}` : ref.url, preview: ref.url, urls: [ref.url], tile, label: ref.label || "",
       upload: { ...(ref.r2Key ? { r2Key: ref.r2Key } : { url: ref.url }), ...(tile ? { mjJobId: tile.jobId, mjIndex: tile.index } : {}) } };
   }
-  async function refsForThread() {
-    await refPayloads();
-    return state.refs.map((ref) => ({ url: /^https:\/\//.test(ref.preview) ? ref.preview : ref.urls[0], ...(ref.upload?.r2Key ? { r2Key: ref.upload.r2Key } : {}),
+  async function refsForThread(list = state.refs) {
+    await refPayloads(list);
+    return list.map((ref) => ({ url: /^https:\/\//.test(ref.preview) ? ref.preview : ref.urls[0], ...(ref.upload?.r2Key ? { r2Key: ref.upload.r2Key } : {}),
       ...(ref.tile ? { mjJobId: ref.tile.jobId, mjIndex: ref.tile.index } : {}), ...(ref.label ? { label: ref.label } : {}) })).filter((ref) => /^https:\/\//.test(ref.url || ""));
   }
   let refsTimer;
@@ -720,10 +730,11 @@
     if (!id) return;
     refsTimer = setTimeout(() => { void refsForThread().then((refs) => saveThread({ refs }, id)).catch((error) => setLine(esc(error.message), "err")); }, 300);
   }
+  // Opening another edit is always allowed: what runs on this one keeps going (the dock watches it).
   async function loadThread(id) {
-    if (state.chatting || state.busy) return;
     const res = await ask("threadRead", { id });
     if (!res?.ok) { setLine(esc(res?.error || "Could not reopen the edit."), "err"); return; }
+    if (state.thread?._id !== id) handOff();
     state.node = null;
     state.open = true; mount(); root.classList.add("stg-fh-show", "stg-fh-in");
     adoptThread(res.thread, res.runs, false, true);
@@ -747,32 +758,38 @@
   function ensureThread(source) {
     return lookupThread(source).catch(() => {});
   }
+  // The picture's thread, created on its first Run or Ask. It also works for a
+  // picture you already moved away from: the thread is made, just not shown.
   async function threadFor(source) {
-    await state.threadReady;
-    if (state.thread) return state.thread;
-    if (state.creating?.source === source) return state.creating.promise;
-    const promise = (async () => {
+    if (source === state.source) {
+      await state.threadReady;
+      if (state.thread && source === state.source) return state.thread;
+    }
+    if (source.thread) return source.thread;
+    if (source.creating) return source.creating;
+    source.creating = (async () => {
       const upload = source.upload?.r2Key || source.upload?.url ? source.upload : await prepareSource(source);
       if (!source.command) source.command = await readCommand(source);
       source.upload = { ...(source.upload || {}), ...upload };
       const res = await ask("threadCreate", { body: { key: source.key, source: framePayload(source) } });
       if (!res?.ok || !res.thread) throw new Error(res?.error || "Could not save the edit thread.");
-      if (state.source !== source) throw new Error("The picture changed. Try again.");
-      if (!state.thread) {
+      source.thread = res.thread;
+      if (state.source === source && !state.thread) {
         // A thread found by key may already have runs: read them in.
         const full = res.thread.runIds?.length ? await ask("threadRead", { id: res.thread._id }) : null;
-        const pending = state.refs.length > 0;
-        adoptThread(full?.ok ? full.thread : res.thread, full?.ok ? full.runs : state.runs, true, false, pending);
-        // What was set before the thread existed goes in with it.
-        const first = { ...(pending ? { refs: await refsForThread() } : {}), ...(state.thread.galleryEnabled !== state.galleryPref ? { galleryEnabled: state.galleryPref } : {}),
-          ...(state.worldKey && state.thread.world !== state.worldKey ? { world: state.worldKey } : {}) };
-        if (Object.keys(first).length) await saveThread(first, res.thread._id);
+        if (state.source === source && !state.thread) {
+          const pending = state.refs.length > 0;
+          adoptThread(full?.ok ? full.thread : res.thread, full?.ok ? full.runs : state.runs, true, false, pending);
+          // What was set before the thread existed goes in with it.
+          const first = { ...(pending ? { refs: await refsForThread() } : {}), ...(state.thread.galleryEnabled !== state.galleryPref ? { galleryEnabled: state.galleryPref } : {}),
+            ...(state.worldKey && state.thread.world !== state.worldKey ? { world: state.worldKey } : {}) };
+          if (Object.keys(first).length) await saveThread(first, res.thread._id);
+        }
       }
       void loadThreads();
-      return state.thread;
+      return state.thread?._id === res.thread._id ? state.thread : res.thread;
     })();
-    state.creating = { source, promise };
-    try { return await promise; } finally { if (state.creating?.promise === promise) state.creating = null; }
+    try { return await source.creating; } finally { source.creating = null; }
   }
   async function saveThread(patch, id = state.thread?._id) {
     if (!id) return;
@@ -793,44 +810,63 @@
     if (state.chatting) return;
     const text = retryId ? state.thread?.messages.find(message => message.id === retryId)?.text : ui.idea.value.trim(); if (!text) { ui.idea.focus(); return; }
     if (!state.source) { setLine("Open an image first.", "err"); return; }
-    state.chatting = true; paintChat();
-    setLine("<span class='stg-fh-spin'></span><span>The agent is looking…</span>");
+    // Everything the message needs is read now, so you can move to another picture while it works.
+    const source = state.source;
+    const key = pendKey();
+    const here = () => pendKey() === key;
+    const snap = { model: state.model, count: state.count, world: state.worldKey, refs: state.refs.slice(), savesTo: savesTo(), frame: framePayload(source),
+      title: clean(state.thread?.title || source.command || "").slice(0, 80), image: source.upload?.url || source.rendered };
+    const shown = selected();
+    const about = !retryId && shown?.take.status === "done" ? { runId: shown.run._id, index: shown.take.index } : null;
+    pendingBy.set(key, "chat"); paintChat();
+    if (!retryId) ui.idea.value = "";
+    setLine("<span class='stg-fh-spin'></span><span>The agent is looking… You can open another picture meanwhile.</span>");
     let id;
-    try { id = (await threadFor(state.source))._id; } catch (error) { state.chatting = false; paintChat(); setLine(esc(error?.message || error), "err"); return; }
-    clearTimeout(draftTimer); clearTimeout(refsTimer);
+    try { id = (await threadFor(source))._id; } catch (error) {
+      pendingBy.delete(key); if (!retryId && here() && !ui.idea.value) ui.idea.value = text;
+      if (here()) { paintChat(); setLine(esc(error?.message || error), "err"); } else showToast(`Edit not sent: ${error?.message || error}`);
+      return;
+    }
+    if (state.thread?._id === id) { clearTimeout(draftTimer); clearTimeout(refsTimer); }
     const messageId = retryId || crypto.randomUUID();
+    tracker.note(id, { key, title: snap.title, image: snap.image, chatting: true });
     try {
       const consent = globalScope.SaveToGalleryEditConsent?.galleryConsent(text);
       if (consent !== undefined) { state.galleryPref = consent; setLocal({ [STORE.gallery]: consent }); }
-      const shown = selected();
-      const about = !retryId && shown?.take.status === "done" ? { runId: shown.run._id, index: shown.take.index } : null;
       if (!retryId) {
-        await saveThread({ draft: "", model: state.model, count: state.count, world: state.worldKey, activeSource: framePayload(state.source), refs: await refsForThread(),
+        await saveThread({ draft: "", model: snap.model, count: snap.count, world: snap.world, activeSource: snap.frame, refs: await refsForThread(snap.refs),
           ...(consent !== undefined ? { galleryEnabled: consent } : {}), message: { id: messageId, role: "michael", text, ...(about ? { take: about } : {}) } }, id);
-        ui.idea.value = "";
       }
-      const res = await ask("chat", { id, messageId, savesTo: savesTo() });
+      const res = await ask("chat", { id, messageId, savesTo: snap.savesTo });
       if (!res?.ok) throw new Error(res?.error || "The writer could not answer.");
-      if (state.thread?._id !== id) return;
+      const started = res.runs?.length ? res.runs : res.ran ? [res.ran] : [];
+      tracker.note(id, { chatting: false, runIds: started.map((ran) => ran.runId), answered: !(state.thread?._id === id && state.open) });
+      if (state.thread?._id !== id) {
+        showToast(started.length ? `The agent started ${started.length} run${started.length > 1 ? "s" : ""} on another picture` : "The agent answered on another picture");
+        return;
+      }
       if (res.thread) state.thread = res.thread;
       const moved = res.moved ? ` Answered by ${esc(res.wrote?.label || "another writer")}: ${esc(res.moved.from)} did not answer.` : "";
       const answer = state.thread?.messages?.find((message) => message.id === `${messageId}:answer`);
-      if (res.ran) {
-        // The agent started a run within its limit: bring it (and the picture it edits) in.
+      if (started.length) {
+        // The agent started runs within its limit: bring them (and the picture they edit) in.
         const full = await ask("threadRead", { id });
         if (full?.ok && state.thread?._id === id) {
           state.thread = full.thread; state.runs = full.runs || []; state.sel = 0;
           if (state.source) bySource.set(state.source.key, state.runs);
           paintAll(); pollSoon(POLL_MS);
         }
-        setLine(`<span class="stg-fh-spin"></span><span>The agent is running it · ${esc(money(res.ran.estimateUsd))}.${moved}</span>`);
+        const total = started.reduce((sum, ran) => sum + (ran.estimateUsd || 0), 0);
+        setLine(`<span class="stg-fh-spin"></span><span>The agent is running ${started.length > 1 ? `${started.length} edits` : "it"} · ${esc(money(total))}.${answer?.skipped ? ` Not run: ${esc(answer.skipped)}` : ""}${moved}</span>`);
       } else if (answer?.skipped) setLine(`<span>Not run by itself: ${esc(answer.skipped)} Press “Run it” under the answer if you want it.${moved}</span>`);
       else setLine(moved ? `<span>${moved.trim()}</span>` : "");
       // "Put it in my queue": the agent's queue offer is added at once when he asked for it.
       (answer?.actions || []).forEach((action, i) => { if (action.type === "queue" && action.now) void queueAction(answer, i, action, null); });
       paintChat();
-    } catch (error) { setLine(`${esc(error?.message || error)}`, "err"); }
-    finally { state.chatting = false; paintChat(); }
+    } catch (error) {
+      tracker.note(id, { chatting: false, failed: String(error?.message || error).slice(0, 200) });
+      if (here()) setLine(`${esc(error?.message || error)}`, "err"); else showToast(`The agent stopped on another picture: ${error?.message || error}`);
+    } finally { pendingBy.delete(key); paintChat(); }
   }
   // Enter: the agent in Agent mode, the model in Direct mode. ⌘↵ is the other one, once.
   function send(other = false) {
@@ -875,6 +911,7 @@
   ui.idea.addEventListener("input", () => ui.go.classList.toggle("stg-fh-go--idle", !modelOf(state.model)?.tool && !clean(ui.idea.value)));
   ui.threads.addEventListener("change", () => {
     const value = ui.threads.value;
+    if (value === "__all") { ui.threads.value = state.thread?._id || ""; void openAll(); return; }
     if (value === "__new") { ui.threads.value = state.thread?._id || ""; newThread(); return; }
     if (value === "__original") { ui.threads.value = state.thread?._id || ""; backToOriginal(); return; }
     if (value === "__forget") { ui.threads.value = state.thread?._id || ""; askForget(); return; }
@@ -905,7 +942,7 @@
   function newThread() {
     if (!state.thread || state.busy || state.chatting) return;
     const source = sourceFromFrame(state.thread.source, `edit:${crypto.randomUUID()}`);
-    state.source = source; state.origin = source; state.thread = null; state.runs = []; state.sel = -1; state.requestKey = null;
+    state.source = source; state.origin = source; state.thread = null; state.runs = []; state.sel = -1;
     ui.idea.value = ""; paintSource(); paintAll(); paintChat(); void loadThreads();
     state.threadReady = Promise.resolve();
     setLine("A fresh edit of the same picture.");
@@ -990,7 +1027,7 @@
     }));
     if (!editModels().some((model) => model.id === state.model)) ui.modelsel.selectedIndex = -1;
     ui.modelsel.title = `${modelOf(state.model)?.name || "Image model"}: ${modelOf(state.model)?.hint || ""}\n1–4 while the line is empty.`;
-    ui.count.replaceChildren(...[1, 2, 3].map((n) => {
+    ui.count.replaceChildren(...[1, 2, 3, 4].map((n) => {
       const button = el("button", `stg-fh-n${n === state.count ? " stg-fh-on" : ""}`, `×${n}`);
       button.type = "button";
       button.title = `${n} take${n > 1 ? "s" : ""} (⇧${n})`;
@@ -1095,7 +1132,15 @@
   const folderKey = () => state.worldKey || "_";
   const folderList = () => folderChoices(state.folders, currentWorld()?.worldId || "");
   const currentFolder = () => folderList().find((folder) => folder.id === state.folderByWorld[folderKey()]) || null;
-  const currentStudio = () => (state.projects?.list || []).find((project) => project.id === state.studio) || null;
+  // Studio: a picked project, "No", or (the default) the project named like the picked world,
+  // so a keep in the NOVEMBER world also lands in Studio's November project.
+  const studioName = (name) => clean(name).toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const worldStudio = () => {
+    const world = currentWorld();
+    return world ? (state.projects?.list || []).find((project) => studioName(project.name) === studioName(world.name)) || null : null;
+  };
+  const currentStudio = () => (state.studio === "__none" ? null : state.studio
+    ? (state.projects?.list || []).find((project) => project.id === state.studio) || null : worldStudio());
   const savesTo = () => savesToText(currentWorld()?.name || "", currentFolder()?.path || "", currentStudio()?.name || "");
   function paintFolders() {
     const world = currentWorld();
@@ -1107,9 +1152,10 @@
     ui.folder.disabled = !list.length;
     ui.section.replaceChildren(...SECTIONS.map(([value, label]) => new Option(label, value, false, value === state.section)));
     const projects = state.projects?.list || [];
-    ui.studio.replaceChildren(new Option(state.projects?.offline ? "Studio is closed" : "No", ""),
-      ...projects.map((project) => new Option(project.name, project.id, false, project.id === state.studio)));
-    ui.studio.value = projects.some((project) => project.id === state.studio) ? state.studio : "";
+    const auto = worldStudio();
+    ui.studio.replaceChildren(new Option(state.projects?.offline ? "Studio is closed" : auto ? `Same as the world · ${auto.name}` : "Same as the world (none yet)", ""),
+      new Option("No", "__none"), ...projects.map((project) => new Option(project.name, project.id, false, project.id === state.studio)));
+    ui.studio.value = state.studio === "__none" || projects.some((project) => project.id === state.studio) ? state.studio : "";
     ui.dest.hidden = !state.destOpen || !state.source;
     paintDestLine();
   }
@@ -1241,6 +1287,7 @@
     hideTag();
     const source = sourceOf(target);
     const same = state.source && state.source.key === source.key;
+    if (!same) handOff();
     state.node = target;
     state.href = location.href;
     if (!same) {
@@ -1272,8 +1319,15 @@
     ui.idea.focus();
   }
 
+  // Runs still going on the picture you leave keep going: the dock watches them.
+  function handOff() {
+    if (!state.thread) return;
+    const live = (state.runs || []).filter((entry) => entry.status === "queued" || entry.status === "running").map((entry) => entry._id);
+    if (live.length) tracker.note(state.thread._id, { key: pendKey(), title: clean(state.thread.title).slice(0, 80), image: state.thread.source?.url, runIds: live });
+  }
   function close() {
     if (!state.open) return;
+    handOff();
     state.open = false;
     state.comparing = false;
     root.classList.remove("stg-fh-in", "stg-fh-show");
@@ -1303,9 +1357,9 @@
 
   // ── Run ──
 
-  async function refPayloads() {
+  async function refPayloads(list = state.refs) {
     const out = [];
-    for (const ref of state.refs) {
+    for (const ref of list) {
       if (ref.upload) { out.push(ref.upload); continue; }
       const res = await ask("upload", { urls: ref.urls });
       if (!res?.ok) throw new Error(res?.error || "Could not read a reference.");
@@ -1321,23 +1375,26 @@
     const model = opts.model || state.model;
     const instruction = clean(opts.instruction != null ? opts.instruction : ui.idea.value);
     if (!instruction && !modelOf(model)?.tool) { setLine("Say what to change, or click a chip."); ui.idea.focus(); return; }
+    // Read now: the run goes on if you open another picture before it starts.
+    const key = pendKey();
     let source = opts.source || state.source;
     if (opts.source) state.source = opts.source;
-    state.busy = true;
+    const count = opts.count || state.count;
+    const refList = state.refs.slice();
+    const world = currentWorld();
+    pendingBy.set(key, "run");
     paintPrice();
     setLine(`<span class="stg-fh-spin"></span><span>${source.upload?.r2Key || source.upload?.url ? "Sending to fal…" : "Reading the frame…"}</span>`);
     try {
-      const thread = await threadFor(state.source);
-      source = opts.source || state.source;
-      if (state.requestThreadId !== thread._id) { state.requestKey = null; state.requestThreadId = thread._id; }
-      await saveThread({ draft: instruction, model, count: opts.count || state.count, activeSource: framePayload(source) });
+      const thread = await threadFor(source);
+      await saveThread({ draft: instruction, model, count, activeSource: framePayload(source) }, thread._id);
       const upload = source.upload?.url ? source.upload : await prepareSource(source);
-      const refs = opts.refs || await refPayloads();
-      const world = currentWorld();
+      const refs = opts.refs || await refPayloads(refList);
+      if (!requestKeys.has(thread._id)) requestKeys.set(thread._id, crypto.randomUUID());
       const res = await ask("start", {
         run: {
-          threadId: thread._id, requestKey: state.requestKey || (state.requestKey = crypto.randomUUID()),
-          model, instruction, count: opts.count || state.count,
+          threadId: thread._id, requestKey: requestKeys.get(thread._id),
+          model, instruction, count,
           source: {
             ...(upload.r2Key ? { r2Key: upload.r2Key } : { url: upload.url }),
             ...(source.tile ? { mjJobId: source.tile.jobId, mjIndex: source.tile.index } : {}),
@@ -1352,9 +1409,11 @@
         },
       });
       if (!res?.ok || !res.run) throw new Error(res?.error || "The gallery did not start it.");
-      state.requestKey = null;
-      if (state.source !== source) return;
-      state.runs = [res.run, ...state.runs];
+      requestKeys.delete(thread._id);
+      tracker.note(thread._id, { key, title: clean(thread.title || source.command || "").slice(0, 80), image: thread.source?.url || source.rendered, runIds: [res.run._id] });
+      bySource.set(source.key, [res.run, ...(bySource.get(source.key) || []).filter((entry) => entry._id !== res.run._id)]);
+      if (state.source !== source) { showToast(`${res.run.modelName} is running on the other picture`); return; }
+      state.runs = [res.run, ...state.runs.filter((entry) => entry._id !== res.run._id)];
       bySource.set(source.key, state.runs);
       state.sel = 0;
       setLine(`<span class="stg-fh-spin"></span><span>${esc(res.run.modelName)} · ${res.run.count} take${res.run.count > 1 ? "s" : ""} · ${esc(priceText(res.estimateUsd / res.run.count, res.run.count))}</span>`);
@@ -1362,9 +1421,9 @@
       pollSoon(POLL_MS);
       root.focus();
     } catch (err) {
-      setLine(esc(err?.message || err), "err");
+      if (pendKey() === key) setLine(esc(err?.message || err), "err"); else showToast(`Run not started: ${err?.message || err}`);
     } finally {
-      state.busy = false;
+      pendingBy.delete(key);
       paintPrice();
       paintChat();
     }
@@ -2181,7 +2240,7 @@
       else close();
       return;
     }
-    if (digit && Number(digit) <= 3 && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !inField) { event.preventDefault(); pickCount(Number(digit)); return; }
+    if (digit && Number(digit) <= 4 && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !inField) { event.preventDefault(); pickCount(Number(digit)); return; }
     if (inField) return;
     if (inIdea) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(event.metaKey || event.ctrlKey); return; }
@@ -2238,6 +2297,13 @@
 
   window.addEventListener("keydown", (event) => {
     if (!alive()) { teardown(); return; }
+    if (event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && event.code === "KeyZ" && !event.repeat) {
+      if (event.target?.closest?.("input, textarea, [contenteditable='true']") && !all.contains(event.target)) return;
+      event.preventDefault(); event.stopPropagation();
+      if (allOpen) closeAll(); else void openAll();
+      return;
+    }
+    if (allOpen && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeAll(); return; }
     if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && ["KeyF", "KeyZ"].includes(event.code)) {
       if (event.target?.closest?.("input, textarea, [contenteditable='true']") || event.isComposing || event.repeat) return;
       event.preventDefault();
@@ -2279,7 +2345,7 @@
   document.addEventListener("mousedown", (event) => {
     if (panelMode) return;
     if (!state.open || !alive()) return;
-    if (event.composedPath().includes(root) || event.composedPath().includes(tag)) return;
+    if (event.composedPath().includes(root) || event.composedPath().includes(tag) || event.composedPath().includes(dock) || event.composedPath().includes(all)) return;
     if (event.shiftKey) {
       const node = mediaAt(event.clientX, event.clientY);
       if (node) { event.preventDefault(); event.stopPropagation(); if (node !== state.node) addRef(node); return; }
@@ -2310,7 +2376,7 @@
     if (stored[STORE.lastPlace] && typeof stored[STORE.lastPlace].world === "string") state.lastPlace = stored[STORE.lastPlace];
     if (typeof stored[STORE.model] === "string") state.model = stored[STORE.model];
     const n = Number(stored[STORE.count]);
-    if (n >= 1 && n <= 3) state.count = n;
+    if (n >= 1 && n <= 4) state.count = n;
     if (SECTIONS.some(([value]) => value === stored[STORE.section])) state.section = stored[STORE.section];
     if (stored[STORE.mode] === "direct") state.mode = "direct";
     if (stored[STORE.folders] && typeof stored[STORE.folders] === "object") state.folderByWorld = stored[STORE.folders];
@@ -2338,6 +2404,165 @@
       });
     } catch { /* reloaded */ }
   }
+
+  // ── Edits in flight on other pictures: the dock, and All edits ──
+  // Give one picture a task, open the next and give it another: each run keeps
+  // going on the gallery, this page watches them (every 4 s while any is live)
+  // and the dock in the corner shows each picture with a spinner, then how many
+  // takes came back. Click one to open it. Kept on this browser for a day.
+  const TRACK_KEY = "stgFhTracked";
+  const tracker = {
+    items: {},
+    note(id, patch) {
+      if (!id) return;
+      const old = this.items[id] || { id, runIds: [], live: [], unseen: 0 };
+      const next = { ...old, ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)), at: Date.now() };
+      if (patch.runIds) {
+        next.live = [...new Set([...(old.live || []), ...patch.runIds])];
+        next.runIds = [...new Set([...(old.runIds || []), ...patch.runIds])].slice(-30);
+      }
+      if (patch.answered) next.unseen = (old.unseen || 0) + (patch.runIds?.length ? 0 : 1);
+      delete next.answered;
+      if (patch.failed === undefined && patch.runIds) next.failed = "";
+      this.items[id] = next;
+      this.save(); paintDock(); kickTracker();
+    },
+    seen(id) {
+      const item = this.items[id];
+      if (!item) return;
+      item.unseen = 0; item.failed = "";
+      if (!item.live.length && !item.chatting) delete this.items[id];
+      this.save(); paintDock();
+    },
+    save() {
+      for (const [id, item] of Object.entries(this.items)) if (Date.now() - (item.at || 0) > 864e5) delete this.items[id];
+      setLocal({ [TRACK_KEY]: this.items });
+    },
+  };
+  let trackTimer = null;
+  function kickTracker(delay = 4000) { if (!trackTimer) trackTimer = setTimeout(trackPoll, delay); }
+  async function trackPoll() {
+    trackTimer = null;
+    if (!alive()) return;
+    const items = Object.values(tracker.items);
+    const ids = [...new Set(items.flatMap((item) => item.live || []))].slice(0, 30);
+    if (!ids.length) return;
+    if (document.hidden) { kickTracker(10000); return; }
+    const res = await ask("runs", { ids });
+    if (res?.ok && Array.isArray(res.runs)) {
+      const byId = new Map(res.runs.map((entry) => [entry._id, entry]));
+      let changed = false;
+      for (const item of Object.values(tracker.items)) {
+        for (const runId of [...(item.live || [])]) {
+          const found = byId.get(runId);
+          if (!found || (found.status !== "done" && found.status !== "error")) continue;
+          item.live = item.live.filter((id) => id !== runId); changed = true;
+          const back = found.takes.filter((take) => take.status === "done");
+          if (!(state.open && state.thread?._id === item.id)) item.unseen = (item.unseen || 0) + back.length;
+          if (back[0]) item.thumb = back[0].thumbUrl || back[0].url;
+          if (!back.length) item.failed = found.error || found.takes.find((take) => take.error)?.error || "Nothing came back.";
+        }
+        if (!item.live.length && !item.chatting && !item.unseen && !item.failed) { delete tracker.items[item.id]; changed = true; }
+      }
+      if (changed) { tracker.save(); paintDock(); if (allOpen) void loadAll(); }
+    }
+    kickTracker();
+  }
+
+  const dock = el("div", "stg-fh-dock");
+  function paintDock() {
+    if (panelMode || !alive()) return;
+    const items = Object.values(tracker.items).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 8);
+    const chips = items.map((item) => {
+      const working = item.chatting || (item.live || []).length > 0;
+      const chip = el("button", `stg-fh-dchip${working ? " stg-fh-dchip--live" : ""}${item.failed ? " stg-fh-dchip--err" : ""}`,
+        `<img alt="" src="${esc(item.thumb || item.image || "")}">${working ? '<span class="stg-fh-spin"></span>' : ""}${item.unseen ? `<em>${item.unseen}</em>` : item.failed ? "<em>!</em>" : ""}`);
+      chip.type = "button";
+      chip.title = `${item.title || "Image edit"} · ${item.chatting ? "the agent is thinking" : working ? `${item.live.length} run${item.live.length > 1 ? "s" : ""} going` : item.failed ? item.failed : `${item.unseen} new`}`;
+      chip.addEventListener("click", () => { tracker.seen(item.id); void loadThread(item.id); });
+      return chip;
+    });
+    const live = items.filter((item) => item.chatting || (item.live || []).length).length;
+    const allButton = el("button", "stg-fh-dall", `All edits${live ? `<span>${live} going</span>` : ""}`); allButton.type = "button";
+    allButton.title = "Every edit with its pictures (⌥⇧Z)";
+    allButton.addEventListener("click", () => void openAll());
+    dock.replaceChildren(...chips, allButton);
+    if (!dock.isConnected) document.documentElement.appendChild(dock);
+  }
+
+  const all = el("div", "stg-fh-all");
+  all.innerHTML = `<div class="stg-fh-all-in" role="dialog" aria-label="All edits"><div class="stg-fh-all-head"><b>All edits</b><span></span><button type="button" class="stg-fh-all-x" title="Close (Esc)">×</button></div><div class="stg-fh-all-list"></div></div>`;
+  let allOpen = false;
+  let allTimer = null;
+  all.addEventListener("mousedown", (event) => { if (event.target === all) closeAll(); });
+  all.querySelector(".stg-fh-all-x").addEventListener("click", () => closeAll());
+  async function openAll() {
+    if (!alive()) return;
+    allOpen = true;
+    if (!all.isConnected) (panelMode ? document.body : document.documentElement).appendChild(all);
+    all.classList.add("stg-fh-all--in");
+    dock.hidden = true;
+    all.querySelector(".stg-fh-all-list").innerHTML = '<p class="stg-fh-all-empty"><span class="stg-fh-spin"></span> Reading your edits…</p>';
+    // World names for the rows, without touching the card's own pick.
+    if (!state.worlds.length) { const res = await ask("worlds"); if (res?.ok && !state.worlds.length) state.worlds = res.worlds || []; }
+    await loadAll();
+  }
+  function closeAll() {
+    allOpen = false; clearTimeout(allTimer);
+    all.classList.remove("stg-fh-all--in");
+    dock.hidden = false;
+  }
+  async function loadAll() {
+    clearTimeout(allTimer);
+    const res = await ask("threadOverview");
+    if (!allOpen) return;
+    const list = all.querySelector(".stg-fh-all-list");
+    if (!res?.ok) { list.innerHTML = `<p class="stg-fh-all-empty">${esc(res?.error || "Could not read your edits.")}</p>`; return; }
+    const threads = res.threads || [];
+    const running = threads.reduce((sum, thread) => sum + thread.running, 0);
+    all.querySelector(".stg-fh-all-head span").textContent = `${threads.length} edits${running ? ` · ${running} running` : ""}`;
+    if (!threads.length) { list.innerHTML = '<p class="stg-fh-all-empty">No edits yet. Press ⌥Z on a picture.</p>'; return; }
+    const worldName = (key) => state.worlds.find((world) => world.key === key)?.name || "";
+    const open = (thread, take) => { closeAll(); void loadThread(thread.id).then(() => { if (take) showTake({ runId: take.runId, index: take.index }); }); };
+    list.replaceChildren(...threads.map((thread) => {
+      const row = el("div", `stg-fh-arow${state.thread?._id === thread.id ? " stg-fh-arow--here" : ""}`);
+      const src = el("button", "stg-fh-asrc", `<img alt="" src="${esc(thread.image)}"><i>Original</i>`); src.type = "button";
+      src.title = "Open this edit";
+      src.addEventListener("click", () => open(thread));
+      const meta = el("button", "stg-fh-ameta"); meta.type = "button";
+      const tracked = tracker.items[thread.id];
+      meta.innerHTML = `<b>${esc(thread.title)}</b><span>${esc([worldName(thread.world), ago(thread.updatedAt), `${thread.runCount} run${thread.runCount === 1 ? "" : "s"}`].filter(Boolean).join(" · "))}</span>`
+        + `<span class="stg-fh-apills">${thread.running || tracked?.chatting ? `<em class="stg-fh-apill stg-fh-apill--live"><span class="stg-fh-spin"></span>${tracked?.chatting && !thread.running ? "Thinking" : `${thread.running} running`}</em>` : ""}${thread.kept ? `<em class="stg-fh-apill stg-fh-apill--kept">${thread.kept} kept</em>` : ""}${tracked?.unseen ? `<em class="stg-fh-apill">${tracked.unseen} new</em>` : ""}</span>`;
+      meta.addEventListener("click", () => open(thread));
+      const strip = el("div", "stg-fh-atakes");
+      strip.append(...thread.takes.map((take) => {
+        const done = take.status === "done";
+        const node = el("button", `stg-fh-atake stg-fh-atake--${take.status === "error" ? "error" : take.review}${done ? "" : " stg-fh-atake--wait"}`,
+          done ? `<img alt="" loading="lazy" src="${esc(take.thumbUrl || take.url || "")}">` : take.status === "error" ? "<i>!</i>" : '<span class="stg-fh-spin"></span>');
+        node.type = "button";
+        if (take.width && take.height) node.style.aspectRatio = String(take.width / take.height);
+        if (take.review === "kept") node.append(el("em", "", "Kept"));
+        node.title = `${take.model}: ${take.instruction}`;
+        node.addEventListener("click", () => open(thread, take));
+        return node;
+      }));
+      if (!thread.takes.length) strip.append(el("span", "stg-fh-all-none", "Nothing run yet"));
+      row.append(src, meta, strip);
+      return row;
+    }));
+    if (running || Object.values(tracker.items).some((item) => item.chatting)) allTimer = setTimeout(() => void loadAll(), 5000);
+  }
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[TRACK_KEY]) return;
+      tracker.items = changes[TRACK_KEY].newValue || {};
+      paintDock(); kickTracker(1000);
+    });
+  } catch { /* reloaded */ }
+  void local([TRACK_KEY]).then((stored) => {
+    if (stored[TRACK_KEY] && typeof stored[TRACK_KEY] === "object") tracker.items = stored[TRACK_KEY];
+    paintDock(); kickTracker(500);
+  });
 
   globalScope.SaveToGalleryFastHelper.open = open;
   globalScope.SaveToGalleryFastHelper.openUrl = openUrl;

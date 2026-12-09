@@ -2537,6 +2537,9 @@ async function fastRequest(message) {
       return writerRequest(message.choice ? { do: "set", ...message.choice } : {});
     case "threadList":
       return describeFetchJson("/api/extension/image-edit", { method: "GET" });
+    // Every edit with its newest takes, for the All edits view.
+    case "threadOverview":
+      return describeFetchJson("/api/extension/image-edit?overview=1", { method: "GET" });
     case "threadHead":
       return describeFetchJson(`/api/extension/image-edit?id=${encodeURIComponent(message.id)}&head=1`, { method: "GET" });
     case "threadRead":
@@ -2554,12 +2557,12 @@ async function fastRequest(message) {
       const hold = {};
       let moved;
       const savesTo = typeof message.savesTo === "string" && message.savesTo ? message.savesTo.slice(0, 200) : undefined;
-      for (let step = 0; step < 4; step++) {
+      for (let step = 0; step < 6; step++) {
         const res = await writerCallAny("/api/extension/image-edit-chat", { id: message.id, messageId: message.messageId, results, ...(savesTo ? { savesTo } : {}) }, hold);
         moved = moved || res?.moved;
         if (!res?.ok || !res.tools?.length) return moved && res?.ok ? { ...res, moved } : res;
         for (const call of res.tools.slice(0, 3)) {
-          if (results.length >= 9) return { ok: false, error: "The writer reached the Gallery reading limit. Ask a more specific question." };
+          if (results.length >= 15) return { ok: false, error: "The writer reached the Gallery reading limit. Ask a more specific question." };
           const read = await describeFetchJson("/api/extension/image-edit-gallery", { method: "POST", body: JSON.stringify({ id: message.id, name: call.name, arguments: call.arguments }) });
           results.push({ name: call.name, result: JSON.stringify(read?.ok ? read.result : { error: read?.error || "Gallery read failed." }).slice(0, 40000) });
         }

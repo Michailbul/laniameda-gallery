@@ -195,3 +195,11 @@ describe("magnific", () => {
     expect(() => magnificGenerateArgs("nope", "x", [])).toThrow();
   });
 });
+
+describe("Nano Banana 3", () => {
+  test("fal edit at 2K with every reference, Pika and Magnific behind it", () => {
+    expect(buildEditInput("google/nano-banana-3/edit", "p", ["https://a", "https://b"], 2944, 1648)).toEqual({ prompt: "p", image_urls: ["https://a", "https://b"], aspect_ratio: "16:9", resolution: "2K", output_format: "png" });
+    expect(estimateEditUsd("google/nano-banana-3/edit")).toBe(0.06);
+    expect(editModelById("nano-3")?.routes.map((r) => r.provider)).toEqual(["fal", "pika", "magnific"]);
+  });
+});

@@ -73,6 +73,16 @@ export const EDIT_MODELS: readonly EditModel[] = [
     ],
   },
   {
+    // Nano Banana 3 (9 Dec 2026): fal first, Pika and Magnific behind it. Never on the Gemini key.
+    id: "nano-3", name: "Nano Banana 3", maxRefs: 13,
+    hint: "Object-level edits that keep the rest of the frame. Strong with many references.",
+    routes: [
+      { provider: "fal", endpoint: "google/nano-banana-3/edit" },
+      { provider: "pika", endpoint: "google/gemini-nano-banana-3/image-to-image" },
+      { provider: "magnific", endpoint: "imagen-nano-banana-3@2k" },
+    ],
+  },
+  {
     id: "kontext-max", name: "Flux Kontext Max", maxRefs: 0,
     hint: "Context edit. Flat price. Takes no references.",
     routes: [{ provider: "fal", endpoint: "fal-ai/flux-pro/kontext/max" }],
@@ -117,6 +127,8 @@ export const MAGNIFIC_SPECS: Record<string, { args: Record<string, unknown>; cre
   "seedream-5-pro": { args: { mode: "seedream-5-pro" }, credits: 100 },
   "gpt-2-mini@flare-high-2k": { args: { mode: "gpt-2-mini", variant: "flare", quality: "high", resolution: "2k" }, credits: 175 },
   "imagen-nano-banana-2-1@2k": { args: { mode: "imagen-nano-banana-2-1", resolution: "2k" }, credits: 65 },
+  // simulate_cost, 8 Dec 2026: 65 credits at 2K, flat with references.
+  "imagen-nano-banana-3@2k": { args: { mode: "imagen-nano-banana-3", resolution: "2k" }, credits: 65 },
 };
 /** Pro plan, about €200 for 300,000 credits (Michael, 2 Nov 2026), in dollars. */
 export const MAGNIFIC_USD_PER_CREDIT = 0.00073;
@@ -153,6 +165,10 @@ const FLAT_USD: Record<string, number> = {
   "bytedance/seedream/v5.5/edit": 0.03,
   // fal bills Nano Banana 2.1 by tokens; about $0.08 a 1K image (an estimate, never a quote).
   "google/nano-banana-2.1/edit": 0.08,
+  // fal bills Nano Banana 3 by tokens: about $0.059 a 2K image (Google itself: $0.0504).
+  "google/nano-banana-3/edit": 0.06,
+  // Pika passes Google's own price through: $0.0504 at 2K.
+  "google/gemini-nano-banana-3/image-to-image": 0.0504,
   // fal, 5 Nov 2026: $0.008 very_low, $0.03 low, $0.06 medium, $0.22 high, any size.
   "ideogram/v4.5/edit": 0.06,
 };
@@ -202,6 +218,13 @@ export function buildEditInput(endpoint: string, prompt: string, urls: string[],
   }
   if (endpoint === "google/nano-banana-2.1/edit") {
     return { prompt, image_urls: urls, aspect_ratio: aspectOf(w, h), resolution: "1K", output_format: "png" };
+  }
+  if (endpoint === "google/nano-banana-3/edit") {
+    // Up to 14 images, the frame first; 2K keeps the detail of a Midjourney frame.
+    return { prompt, image_urls: urls.slice(0, 14), aspect_ratio: aspectOf(w, h), resolution: "2K", output_format: "png" };
+  }
+  if (endpoint === "google/gemini-nano-banana-3/image-to-image") {
+    return { prompt, image_urls: urls.slice(0, 14), aspect_ratio: aspectOf(w, h), resolution: "2K" };
   }
   if (endpoint === "bytedance/seedream-5.0-pro/image-to-image") {
     return { prompt, image_urls: urls, size: "1.5K", aspect_ratio: aspectOf(w, h) };
