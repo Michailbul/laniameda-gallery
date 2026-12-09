@@ -36,11 +36,11 @@ beforeAll(async () => {
 const JOB = "0f3c2a1b-4d5e-6f70-8192-a3b4c5d6e7f8";
 
 describe("models", () => {
-  test("Seedream 5.5 is the default, then Krea 3, GPT Flare and Nano 2.1 on keys 1–4, all on fal", () => {
+  test("Seedream 5.5 is the default, then Krea 3, GPT Flare and Nano Banana 3 on keys 1–4, all on fal", () => {
     expect(DEFAULT_FAST_MODEL.id).toBe("seedream-5.5");
-    expect(FAST_MODELS.filter((model) => !model.tool).map((model) => model.id)).toEqual(["seedream-5.5", "krea-3", "gpt-flare", "nano-21"]);
+    expect(FAST_MODELS.filter((model) => !model.tool).map((model) => model.id)).toEqual(["seedream-5.5", "krea-3", "gpt-flare", "nano-3", "nano-21"]);
     expect(FAST_MODELS.map((model) => model.endpoint)).toEqual([
-      "bytedance/seedream/v5.5/edit", "krea/v3/edit", "openai/gpt-image-2.6/flare/edit", "google/nano-banana-2.1/edit", "fal-ai/seedvr/upscale/image",
+      "bytedance/seedream/v5.5/edit", "krea/v3/edit", "openai/gpt-image-2.6/flare/edit", "google/nano-banana-3/edit", "google/nano-banana-2.1/edit", "fal-ai/seedvr/upscale/image",
     ]);
   });
 
@@ -99,7 +99,7 @@ describe("prices and plans", () => {
     expect(planFastRun({ modelId: "seedream-5.5", instruction: " ", count: 1, refs: 0 })).toEqual({ ok: false, error: "Say what to change." });
     expect(planFastRun({ modelId: "upscale-2k", instruction: "", count: 1, refs: 2 })).toMatchObject({ ok: true, instruction: "SeedVR2 upscale", refs: 0, refsDropped: 2 });
     expect(planFastRun({ modelId: "seedream-5.5", instruction: "x", count: 5, refs: 0 })).toMatchObject({ ok: false });
-    expect(planFastRun({ modelId: "seedream-5.5", instruction: "x", count: 1, refs: 7 })).toMatchObject({ ok: false });
+    expect(planFastRun({ modelId: "seedream-5.5", instruction: "x", count: 1, refs: 13 })).toMatchObject({ ok: false });
     expect(planFastRun({ modelId: "midjourney", instruction: "x", count: 1, refs: 0 })).toMatchObject({ ok: false });
   });
 
@@ -216,9 +216,9 @@ describe("the card's helpers", () => {
   });
 
   test("the agent's limit reads as what it may do; 0 only suggests", () => {
-    expect(page().CAP_CHOICES.map(([usd]) => usd)).toEqual([0, 0.1, 0.2, 0.5, 1]);
+    expect(page().CAP_CHOICES.map(([usd]) => usd)).toEqual([0, 0.2, 0.5, 1, 2, 5, 10]);
     expect(page().CAP_CHOICES[0]![1]).toBe("Nothing: it only suggests");
-    expect(page().CAP_CHOICES[2]![1]).toBe("Up to $0.20 a send");
+    expect(page().CAP_CHOICES[4]![1]).toBe("Up to $2 a send");
   });
 
   test("a reference can be any https picture; the frame to edit stays a Midjourney one", () => {

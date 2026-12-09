@@ -17,7 +17,8 @@ export const editRef = v.object({
   label: v.optional(v.string()),
 });
 export const editAction = v.union(
-  v.object({ type: v.literal("run"), prompt: v.string(), model: v.optional(v.string()), count: v.optional(v.number()), take: v.optional(takeRef) }),
+  v.object({ type: v.literal("run"), prompt: v.string(), model: v.optional(v.string()), count: v.optional(v.number()), take: v.optional(takeRef),
+    original: v.optional(v.boolean()), refs: v.optional(v.array(v.string())), after: v.optional(v.number()), runId: v.optional(v.string()) }),
   v.object({ type: v.literal("queue"), prompt: v.string(), title: v.optional(v.string()), take: v.optional(takeRef),
     profileCodes: v.optional(v.array(v.string())), params: v.optional(v.string()), now: v.optional(v.boolean()) }),
   v.object({ type: v.literal("save"), take: takeRef, section: v.optional(v.string()) }),
@@ -30,6 +31,8 @@ export const editMessage = {
   id: v.string(), role: v.union(v.literal("michael"), v.literal("agent")), text: v.string(), prompt: v.optional(v.string()),
   reads: v.optional(v.array(v.string())), take: v.optional(takeRef), actions: v.optional(v.array(editAction)),
   ran: v.optional(v.object({ runId: v.string(), estimateUsd: v.number() })), skipped: v.optional(v.string()),
+  // Every run one answer started (ran is the first of them).
+  runs: v.optional(v.array(v.object({ runId: v.string(), estimateUsd: v.number() }))),
 };
 export const imageEditFields = {
   ownerUserId: v.string(), key: v.string(), title: v.string(), source: editFrame, activeSource: editFrame,

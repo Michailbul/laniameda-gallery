@@ -1,7 +1,7 @@
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { buildImageEditMessages, editTimeline, parseImageEditAnswer, runNames, takesToShow } from "../lib/mj-image-edit-chat";
 import { agentCapOf, DEFAULT_AGENT_CAP_USD, editThreadTitle, imageEditUpdateSchema } from "../lib/mj-image-edit-contract";
-import { resolveActions } from "../lib/server/image-edit-run";
+import { pictureFor, resolveActions } from "../lib/server/image-edit-run";
 import { withExtensionGalleryReader, requireAgentAuth, requireAgentReader } from "../lib/server/agent-auth";
 import { imageEditGallery } from "../lib/server/image-edit-gallery";
 
@@ -30,8 +30,10 @@ describe("image editing conversation", () => {
     expect(parseImageEditAnswer('```json\n{"reply":"Ready","prompt":"Only warm up the light"}\n```')).toEqual({ reply: "Ready", prompt: "Only warm up the light", tools: [], actions: [] });
     expect(parseImageEditAnswer('{"reply":"Reading the lock","tools":[{"name":"get_story","arguments":{"id":"story:x"}}]}').tools).toHaveLength(1);
     expect(() => parseImageEditAnswer('{"reply":"unfinished')).toThrow();
-    expect(imageEditUpdateSchema.safeParse({ id: "a", count: 4 }).success).toBe(false);
-    expect(imageEditUpdateSchema.safeParse({ id: "a", agentCapUsd: 5 }).success).toBe(false);
+    expect(imageEditUpdateSchema.safeParse({ id: "a", count: 4 }).success).toBe(true);
+    expect(imageEditUpdateSchema.safeParse({ id: "a", count: 5 }).success).toBe(false);
+    expect(imageEditUpdateSchema.safeParse({ id: "a", agentCapUsd: 5 }).success).toBe(true);
+    expect(imageEditUpdateSchema.safeParse({ id: "a", agentCapUsd: 11 }).success).toBe(false);
   });
   test("an edit is named after the first thing asked of it", () => {
     const frame = "a street in Mexico City --ar 16:9 --v 8.2";
@@ -116,5 +118,36 @@ describe("authenticated Gallery delegation", () => {
     expect(tools.some(t => t.name === "open_world" && t.inputSchema)).toBe(true);
     expect(tools.some(t => /^(save|delete|edit_asset|reply)/.test(t.name))).toBe(false);
     await expect(imageEditGallery(request(), { name: "edit_asset", arguments: {} })).rejects.toThrow("only has reading access");
+  });
+});
+
+describe("a free agent: several runs, its own references, chained steps", () => {
+  const runs = [{ _id: "run1", modelName: "Seedream 5.5", instruction: "Add the window", count: 1, status: "done", estimateUsd: 0.03, source: {}, createdAt: 1,
+    takes: [{ index: 0, status: "done", url: "https://x.r2.dev/t1", review: "pending" }] }];
+  test("an answer may carry several runs with count, refs, original and after", () => {
+    const answer = parseImageEditAnswer(JSON.stringify({ reply: "Both", actions: [
+      { type: "run", prompt: "Add a window, sweep the leaves outside", count: 1 },
+      { type: "run", prompt: "The reverse view toward the door", model: "nano-3", count: 2, after: 1, refs: ["original"] },
+      { type: "run", prompt: "Same room, morning", take: "original", count: 4 },
+    ] }));
+    expect(answer.actions).toHaveLength(3);
+    const resolved = resolveActions(answer.actions, runs);
+    expect(resolved[1]).toMatchObject({ type: "run", after: 1, refs: ["original"], model: "nano-3", count: 2 });
+    expect(resolved[2]).toMatchObject({ type: "run", original: true });
+    expect(resolved[2]).not.toHaveProperty("take");
+  });
+  test("the agent names its references", () => {
+    const thread = { _id: "t", model: "seedream-5.5", count: 1, source: { url: "https://x.r2.dev/orig" }, activeSource: { url: "https://x.r2.dev/orig" },
+      refs: [{ url: "https://x.r2.dev/ref2" }] };
+    expect(pictureFor("original", thread, runs)?.url).toBe("https://x.r2.dev/orig");
+    expect(pictureFor("image 2", thread, runs)?.url).toBe("https://x.r2.dev/ref2");
+    expect(pictureFor("r1t1", thread, runs)?.url).toBe("https://x.r2.dev/t1");
+    expect(pictureFor("https://gallery.example/a.png", thread, runs)?.url).toBe("https://gallery.example/a.png");
+    expect(pictureFor("image 7", thread, runs)).toBeUndefined();
+    expect(pictureFor("r9t1", thread, runs)).toBeUndefined();
+  });
+  test("the timeline lists every run an answer started", () => {
+    const timeline = editTimeline([{ role: "agent", text: "Both", createdAt: 1, ran: { runId: "run1", estimateUsd: 0.03 }, runs: [{ runId: "run1", estimateUsd: 0.03 }] }], runs);
+    expect(timeline[0]).toMatchObject({ ran: "r1" });
   });
 });

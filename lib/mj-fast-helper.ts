@@ -20,7 +20,7 @@ export type FastModel = {
   tool?: boolean;
 };
 
-/** fal only. Keys 1–4 in the card pick the first four. */
+/** fal only. Keys 1–4 in the card pick the first four (Seedream, Krea, GPT, Nano Banana 3). */
 export const FAST_MODELS: readonly FastModel[] = [
   {
     id: "seedream-5.5", name: "Seedream 5.5", chip: "Seedream 5.5", endpoint: "bytedance/seedream/v5.5/edit", maxRefs: 9, default: true,
@@ -33,6 +33,10 @@ export const FAST_MODELS: readonly FastModel[] = [
   {
     id: "gpt-flare", name: "GPT Image 2.6 Flare", chip: "GPT 2.6", endpoint: "openai/gpt-image-2.6/flare/edit", maxRefs: 7,
     hint: "Change one thing. Never for composing scenes.",
+  },
+  {
+    id: "nano-3", name: "Nano Banana 3", chip: "Nano 3", endpoint: "google/nano-banana-3/edit", maxRefs: 13,
+    hint: "Object-level edits that keep the rest of the frame. Strong with many references.",
   },
   {
     id: "nano-21", name: "Nano Banana 2.1", chip: "Nano 2.1", endpoint: "google/nano-banana-2.1/edit", maxRefs: 6,
@@ -59,7 +63,7 @@ export const FAST_TEMPLATES: readonly FastTemplate[] = [
   { key: "upscale", label: "Upscale 2K", instruction: "Upscale", model: "upscale-2k" },
 ];
 
-export const FAST_LIMITS = { instruction: 2000, count: 4, refs: 6, url: 2000, prompt: 6000, motion: 1500, recent: 20 } as const;
+export const FAST_LIMITS = { instruction: 2000, count: 4, refs: 12, url: 2000, prompt: 6000, motion: 1500, recent: 20 } as const;
 /** A run at or over this is refused: the helper is for quick takes. */
 export const FAST_MAX_RUN_USD = 5;
 /** A take not back after this long is given up (its request id is kept). */

@@ -4,7 +4,7 @@ import { resolveExtensionOwnerUserId, validateExtensionToken } from "@/lib/serve
 import { clientErrorMessage } from "@/lib/server/route-error";
 import { agentCapOf, imageEditDraftSchema } from "@/lib/mj-image-edit-contract";
 import { imageEditGallery } from "@/lib/server/image-edit-gallery";
-import { resolveActions, runForAgent, threadRuns } from "@/lib/server/image-edit-run";
+import { resolveActions, runAllForAgent, threadRuns } from "@/lib/server/image-edit-run";
 
 const read = makeFunctionReference<"query">("mjImageEdits:read");
 const update = makeFunctionReference<"mutation">("mjImageEdits:update");
@@ -28,16 +28,13 @@ export async function POST(request: Request) {
       results: thread.galleryEnabled ? input.results : [], model: input.model, provider: input.provider, rules: input.rules, local: input.local });
     if (result.tools?.length && !thread.galleryEnabled) throw new Error("Gallery access is off. Enable it to read the gallery.");
     if (!result.local && !result.tools?.length) {
-      const actions = resolveActions(result.actions || [], runs);
-      // One run per answer starts by itself when it fits the limit; the rest wait for a click.
-      const firstRun = actions.find(a => a.type === "run");
-      const started = firstRun?.type === "run"
-        ? await runForAgent(client, ownerUserId, thread, runs, firstRun, `agent:${input.messageId.slice(0, 90)}`) : undefined;
+      // Every run of the answer starts by itself while it fits the limit; the rest wait for a click.
+      const { actions, started, skipped } = await runAllForAgent(client, ownerUserId, thread, runs, resolveActions(result.actions || [], runs), `agent:${input.messageId.slice(0, 88)}`);
       const saved = await client.mutation(update, { ownerUserId, id: input.id,
         message: { id: `${input.messageId}:answer`, role: "agent", text: result.reply, ...(result.prompt ? { prompt: result.prompt } : {}),
           reads: input.results.map(r => r.name), ...(actions.length ? { actions } : {}),
-          ...(started && "runId" in started ? { ran: started } : {}), ...(started && "skipped" in started ? { skipped: started.skipped } : {}) } });
-      return Response.json({ ok: true, ...result, actions, thread: saved, ...(started && "runId" in started ? { ran: started } : {}) }, { headers });
+          ...(started.length ? { ran: started[0], runs: started } : {}), ...(skipped ? { skipped } : {}) } });
+      return Response.json({ ok: true, ...result, actions, thread: saved, ...(started.length ? { ran: started[0], runs: started } : {}) }, { headers });
     }
     return Response.json({ ok: true, ...result }, { headers });
   } catch (error) { return Response.json({ error: clientErrorMessage(error, "The edit writer could not answer.") }, { status: 400, headers }); }

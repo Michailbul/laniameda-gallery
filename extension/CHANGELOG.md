@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.52.0 (9 Dec 2026)
+
+- Image agent works on several pictures at once. Give one picture a task,
+  open the next with ⌥Z and give it another: the first keeps running. Each
+  picture is busy only for itself, and the box clears as soon as you send.
+- A dock in the bottom-right corner of midjourney.com shows every picture
+  with something going: a spinner while the agent thinks or a run works,
+  then a coral count of the takes that came back. Click one to open it.
+- All edits (⌥⇧Z, the dock's ALL EDITS button, or "All edits with their
+  pictures" in the card's menu): every edit with its original, what is
+  running, what was kept and its newest takes. Click an edit or a take to
+  open it there.
+- Nano Banana 3 is an edit model (key 4 in the card; Nano 2.1 moves to the
+  list). It runs on fal at about $0.06 a take, 2K.
+- The agent decides the work itself: as many runs as the request needs (up
+  to six per answer), 1–4 takes each, the model per run, which picture each
+  run edits and which references it gets (the original, any take, the
+  edit's references, or pictures it read in the gallery). A step can wait
+  for another ("fix the window, then the reverse view of the fixed room").
+  The default limit is $2 a send (up to $10), all of it run by itself.
+- Keeps also land in the Laniameda Studio project named like the picked
+  world (the NOVEMBER world → Studio's November), unless you pick another
+  project or No under "Keeps go to".
+- Up to 4 takes a run (⇧1–⇧4).
+
+
 ## 0.51.8 (7 Dec 2026)
 
 - Fixed: the dock under Midjourney's prompt (worlds, profiles, Save preset,
