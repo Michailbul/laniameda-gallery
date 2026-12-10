@@ -768,7 +768,7 @@ every swipe writes to the gallery; nothing is published by an agent.
   `styleId` of a `worldStyles` row, `label` the director reads, `hidden`),
   `currentVersionId`, `draftVersionId`, `feedbackSeenAt` (Michael's "read up to
   here" mark). Indexes `by_slug`, `by_owner`.
-- `reviewFolders`: `projectId`, `section` locations | characters | scenes,
+- `reviewFolders`: `projectId`, `section` locations | characters | scenes | fantasies,
   `area` (nav group), `name`, `slug` (fixed at creation, unique per section),
   `note`, `scenes` (script scene numbers), `order`, `archivedAt`. Index
   `by_project_section_order`.
