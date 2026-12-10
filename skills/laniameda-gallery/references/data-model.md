@@ -767,7 +767,9 @@ every swipe writes to the gallery; nothing is published by an agent.
   act as the owner on the public address), `styles` (carousel order:
   `styleId` of a `worldStyles` row, `label` the director reads, `hidden`),
   `currentVersionId`, `draftVersionId`, `feedbackSeenAt` (Michael's "read up to
-  here" mark). Indexes `by_slug`, `by_owner`.
+  here" mark), `referencesHidden` (true: references and compositions, the
+  `concept` frames, are on Michael's page only; `review.setReferencesHidden`).
+  Indexes `by_slug`, `by_owner`.
 - `reviewFolders`: `projectId`, `section` locations | characters | scenes | fantasies,
   `area` (nav group), `name`, `slug` (fixed at creation, unique per section),
   `note`, `scenes` (script scene numbers), `order`, `archivedAt`. Index
@@ -780,7 +782,9 @@ every swipe writes to the gallery; nothing is published by an agent.
   oldest first), `held` (waiting for Michael's approval: draft only, never
   on a reviewer's page; his Approve sets it false; publishing leaves held and
   archived frames out and carries them, held, into the next draft;
-  `review.setApproved` is the page's Approve), `addedAt`. A
+  `review.setApproved` is the page's Approve), `stage` concept | final (set
+  by hand; left out, the asset's model decides: Seedream = concept, Midjourney
+  and Niji = final), `addedAt`. A
   draft starts as a copy of a round's items, so
   published rounds never change. Indexes `by_version_order`,
   `by_version_asset`, `by_project_asset`.
