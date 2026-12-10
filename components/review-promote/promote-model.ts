@@ -6,7 +6,7 @@ export type PromoteFrame = { id: string; thumb?: string; name?: string };
 
 export type PromoteFolder = {
   id: string;
-  section: "locations" | "characters" | "scenes";
+  section: "locations" | "characters" | "scenes" | "fantasies";
   area?: string;
   name: string;
   slug: string;

@@ -44,12 +44,14 @@ export const SECTION_LABEL: Record<ReviewSection, string> = {
   locations: "Locations",
   characters: "Characters",
   scenes: "Scenes",
+  fantasies: "Fantasies",
 };
 
 export const SECTION_SINGULAR: Record<ReviewSection, string> = {
   locations: "Location",
   characters: "Character",
   scenes: "Scene",
+  fantasies: "Fantasy",
 };
 
 export const slugOf = (value: string) =>
@@ -82,7 +84,7 @@ export type ViewState = {
 
 const FILTERS: FeedbackFilter[] = ["all", "liked", "disliked", "commented", "todo", "new", "feedback", "archived", "approved", "waiting"];
 const SIZES: GridSize[] = ["s", "m", "l"];
-const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes"];
+const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes", "fantasies"];
 
 export const readViewState = (search: string, fallbackSize: GridSize): Partial<ViewState> & { size: GridSize } => {
   const params = new URLSearchParams(search);

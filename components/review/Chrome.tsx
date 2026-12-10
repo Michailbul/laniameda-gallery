@@ -47,7 +47,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       </div>
 
       {sections.length > 1 ? (
-        <div className="rv-seg" role="group" aria-label="Section">
+        <div className="rv-seg" role="group" aria-label="Section" data-count={sections.length}>
           {sections.map((value) => (
             <button key={value} type="button" aria-pressed={value === section} onClick={() => onSection(value)}>
               {SECTION_LABEL[value]}

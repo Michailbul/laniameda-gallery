@@ -86,8 +86,8 @@ export function ReviewApp(props: Props) {
 
 // ------------------------------------------------------------ helpers
 
-const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes"];
-const SECTION_ORDER: Record<ReviewSection, number> = { locations: 0, characters: 1, scenes: 2 };
+const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes", "fantasies"];
+const SECTION_ORDER: Record<ReviewSection, number> = { locations: 0, characters: 1, scenes: 2, fantasies: 3 };
 const EMPTY_FEEDBACK: ReviewFeedback = { people: [], verdicts: [], styleVerdicts: [], comments: [], styleComments: [], reviewers: [], openSignIn: undefined };
 const FILTER_KEYS: FeedbackFilter[] = ["all", "liked", "disliked", "commented", "todo", "new", "feedback", "archived", "approved", "waiting"];
 
@@ -109,9 +109,9 @@ function buildIndex(page: ReviewPage) {
   }
   const rank = (item: ReviewItem) => styleOrder.get(item.styleId ?? "") ?? 999;
   for (const list of itemsByFolder.values()) list.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
-  const sectionCounts: Record<ReviewSection, number> = { locations: 0, characters: 0, scenes: 0 };
+  const sectionCounts: Record<ReviewSection, number> = { locations: 0, characters: 0, scenes: 0, fantasies: 0 };
   const folderCounts = new Map<string, number>();
-  const areas: Record<ReviewSection, AreaGroup[]> = { locations: [], characters: [], scenes: [] };
+  const areas: Record<ReviewSection, AreaGroup[]> = { locations: [], characters: [], scenes: [], fantasies: [] };
   for (const folder of folders) {
     const count = itemsByFolder.get(folder.id)?.length ?? 0;
     folderCounts.set(folder.id, count);

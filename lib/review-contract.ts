@@ -4,13 +4,13 @@ import { REVIEW_STAGES } from "./review-stage";
 // Agent input for director review, shared by /api/agent/review and the
 // review_* MCP tools. A review project (CASSANDRA) shows frames to an outside
 // director in rounds (v0.1, v0.2 …) at its own address. Frames sit in folders
-// (locations, characters, later scenes) and in styles (world styles the
+// (locations, characters, scenes, fantasies) and in styles (world styles the
 // director sees as a label and a cover). Promotes land in the draft round;
 // publishing makes it the round the director sees.
 
 export const REVIEW_LIMITS = { frames: 500, folders: 100, comment: 4000, feedback: 1000 } as const;
 
-export const REVIEW_SECTIONS = ["locations", "characters", "scenes"] as const;
+export const REVIEW_SECTIONS = ["locations", "characters", "scenes", "fantasies"] as const;
 
 export { REVIEW_STAGES, stageOfModel, type ReviewStage } from "./review-stage";
 
@@ -104,7 +104,7 @@ export const reviewProjectSchema = z.object({
 
 export const reviewFolderEntrySchema = z.object({
   folder: folderRef.optional().describe("An existing folder to change. Omit to create one (a repeat with the same name updates it)."),
-  section: section.optional().describe("Required on create: locations, characters or scenes."),
+  section: section.optional().describe("Required on create: locations, characters, scenes or fantasies. On a change it moves the folder, with its frames in every round, to that section."),
   name: z.string().trim().max(120).optional().describe("Required on create. What the director reads in the left nav."),
   slug: z.string().trim().max(80).optional().describe("On create only; default from the name. It never changes after."),
   area: z.string().trim().max(120).optional().describe("Group label in the nav (San Pancho, Mexico City, Main cast). Empty clears it."),

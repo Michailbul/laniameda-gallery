@@ -189,7 +189,7 @@ const itemsOf = async (ctx: Ctx, versionId: Id<"reviewVersions">) =>
 
 const foldersOf = async (ctx: Ctx, projectId: Id<"reviewProjects">) => {
   const rows: Doc<"reviewFolders">[] = [];
-  for (const section of ["locations", "characters", "scenes"] as const) {
+  for (const section of ["locations", "characters", "scenes", "fantasies"] as const) {
     rows.push(...(await ctx.db
       .query("reviewFolders")
       .withIndex("by_project_section_order", (q) => q.eq("projectId", projectId).eq("section", section))

@@ -30,8 +30,16 @@ rolling back and choosing who may look stay Michael's calls.
   `ownerEmails`. "Reset sign-in" in Who can open it (`resetSignIn`) unlocks a
   person; "Unlink" removes one account. Personal links come from Michael's
   "Copy invite link" or `review_setup invite`; he sends them himself.
-- **Folder**: where frames sit in the left nav, in one of three sections:
-  `locations`, `characters`, later `scenes`. A folder has a name, a slug, an
+- **Folder**: where frames sit in the left nav, in one of four sections:
+  `locations`, `characters`, `scenes` and `fantasies`. Fantasies are a film's
+  imagined worlds (CASSANDRA's robbery, pirate crabs, Lorenzo & Jade, sea cave,
+  mermaid, magic forest, bored stars): they are their own tab, never inside the
+  real places, and carry their own looks (Michael, 10 Dec 2026: "the fantasies
+  I need it to be a separate tab in the left, because they are separate").
+  The styles a tab shows are the ones with frames in it, so fantasy-only looks
+  appear in Fantasies and nowhere else. `review_setup {op: "folders",
+  folders: [{folder, section}]}` moves a folder, with its frames in every
+  round, to another section. A folder has a name, a slug, an
   area that groups it ("San Pancho", "Mexico City", "Main cast"), one plain
   note for the director and the script scene numbers it appears in. Archiving
   hides a folder; only a folder with no frames in any round can be deleted.

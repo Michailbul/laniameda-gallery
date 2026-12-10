@@ -3,7 +3,7 @@ import { v } from "convex/values";
 // Director review: a project (CASSANDRA) that an outside director opens at a
 // public address (mishabuloichyk.com/cassandra), signs in with Google, and
 // likes, dislikes and comments on frames. Frames sit in folders (locations,
-// characters, later scenes) and in styles (world styles; the director sees
+// characters, scenes, fantasies) and in styles (world styles; the director sees
 // only a label and a cover). Each round is a version: items belong to one
 // version, so earlier rounds stay exactly as they were shown. Feedback is
 // keyed by asset, so a like on a frame carries into the next round.
@@ -12,6 +12,9 @@ export const reviewSectionValidator = v.union(
   v.literal("locations"),
   v.literal("characters"),
   v.literal("scenes"),
+  // A film's imagined worlds (CASSANDRA's fantasies) are their own tab, apart
+  // from the real places, with their own looks (Michael, 10 Dec 2026).
+  v.literal("fantasies"),
 );
 
 // concept (Seedream composition) or final (Midjourney look); see lib/review-contract.ts.

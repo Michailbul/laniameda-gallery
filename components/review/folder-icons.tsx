@@ -1,6 +1,6 @@
 import {
   Building2, Bus, Car, Church, Clapperboard, DoorOpen, Drama, House, LayoutGrid, MapPin, MoonStar, Sailboat,
-  School, Store, TentTree, Telescope, TreePalm, Trees, UserRound, Waves, type LucideIcon,
+  School, Sparkles, Store, TentTree, Telescope, TreePalm, Trees, UserRound, Waves, type LucideIcon,
 } from "lucide-react";
 import type { ReviewSection } from "@/lib/review-client";
 
@@ -9,6 +9,7 @@ import type { ReviewSection } from "@/lib/review-client";
 const ICONS: Record<string, LucideIcon> = {
   "tree-palm": TreePalm,
   waves: Waves,
+  sparkles: Sparkles,
   house: House,
   car: Car,
   church: Church,
@@ -30,6 +31,7 @@ const FALLBACK: Record<ReviewSection, LucideIcon> = {
   locations: MapPin,
   characters: UserRound,
   scenes: Clapperboard,
+  fantasies: Sparkles,
 };
 
 export function FolderIcon({ name, section }: { name?: string; section: ReviewSection }) {

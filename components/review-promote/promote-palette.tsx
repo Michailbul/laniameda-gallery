@@ -26,6 +26,7 @@ const SECTION_LABEL: Record<PromoteFolder["section"], string> = {
   locations: "Locations",
   characters: "Characters",
   scenes: "Scenes",
+  fantasies: "Fantasies",
 };
 const STRIP_MAX = 7;
 

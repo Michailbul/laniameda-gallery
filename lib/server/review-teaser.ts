@@ -14,7 +14,7 @@ export type ReviewTeaser = {
   title: string;
   subtitle?: string;
   round?: { label: string; title?: string; publishedAt?: number };
-  folders: Array<{ section: "locations" | "characters" | "scenes"; area?: string; name: string; icon?: string; count: number }>;
+  folders: Array<{ section: "locations" | "characters" | "scenes" | "fantasies"; area?: string; name: string; icon?: string; count: number }>;
   styles: Array<{ label: string; count: number }>;
   // Data URLs (about 48 px wide, already blurred) with the frame's real ratio.
   frames: Array<{ src: string; w: number; h: number; folder: string; style?: string }>;

@@ -123,6 +123,15 @@ const findFolder = (overview: Overview, ref: string, section?: Section): Folder 
   return fail(`No folder "${ref}" in ${overview.project.slug}. Folders: ${listOf(overview.folders.filter((row) => !row.archived).map((row) => row.slug))}.`);
 };
 
+const findFolderToChange = (overview: Overview, ref: string, section?: Section): Folder => {
+  if (!section) return findFolder(overview, ref);
+  try {
+    return findFolder(overview, ref, section);
+  } catch {
+    return findFolder(overview, ref);
+  }
+};
+
 const findProjectStyle = (overview: Overview, ref: string): Style | undefined => {
   const id = bare(ref);
   const lower = ref.trim().toLowerCase();
@@ -493,7 +502,9 @@ export async function POST(request: Request) {
       const overview = await overviewOf(input.project);
       const results = [];
       for (const entry of input.folders) {
-        const existing = entry.folder ? findFolder(overview, entry.folder, entry.section) : undefined;
+        // A change that names a section moves the folder there, so look it up
+        // in its own section first, then anywhere.
+        const existing = entry.folder ? findFolderToChange(overview, entry.folder, entry.section) : undefined;
         if (!existing && (!entry.section || !entry.name)) fail("A new folder needs a section and a name (or give folder to change one).");
         const result = await client.mutation(api.review.upsertFolder, {
           ownerUserId, slug: input.project,
