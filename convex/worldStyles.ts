@@ -1,4 +1,4 @@
-import { ConvexError, v, type Infer } from "convex/values";
+import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -564,8 +564,7 @@ const resolveShelfRef = (root: Folder, children: Folder[], ref: string) => {
   return hit;
 };
 
-export const saveStyle = ownerMutation({
-  args: {
+const saveStyleArgs = {
     ownerUserId: v.string(), world: v.string(),
     // Omit to create; give style:<id> or its name to change it.
     style: v.optional(v.string()),
@@ -587,12 +586,14 @@ export const saveStyle = ownerMutation({
     sortOrder: v.optional(v.union(v.number(), v.null())),
     expectedRevision: v.optional(v.number()),
     ...journalArgs,
-  },
-  returns: v.object({
-    styleId: v.id("worldStyles"), created: v.boolean(), changed: v.boolean(), revision: v.number(),
-    shelfId: v.optional(v.id("folders")), shelfCreated: v.boolean(), changeId: v.union(v.null(), v.id("worldChanges")),
-  }),
-  handler: async (ctx, args) => {
+};
+
+/**
+ * Create or change a style (saveStyle's body). Exported so the director
+ * review can make a style for its world from the review page, where Michael
+ * signs in with Google rather than a gallery session.
+ */
+export const saveStyleCore = async (ctx: MutationCtx, args: ObjectType<typeof saveStyleArgs>) => {
     const owner = args.ownerUserId;
     const root = await resolveWorld(ctx, owner, args.world);
     const children = (await childrenOf(ctx, root._id)).filter((child) => owned(owner, child));
@@ -722,7 +723,15 @@ export const saveStyle = ownerMutation({
       summary: `Created style "${name}"`, before: null, after, ...meta(args),
     });
     return { styleId, created: true, changed: true, revision: 1, shelfId, shelfCreated, changeId };
-  },
+};
+
+export const saveStyle = ownerMutation({
+  args: saveStyleArgs,
+  returns: v.object({
+    styleId: v.id("worldStyles"), created: v.boolean(), changed: v.boolean(), revision: v.number(),
+    shelfId: v.optional(v.id("folders")), shelfCreated: v.boolean(), changeId: v.union(v.null(), v.id("worldChanges")),
+  }),
+  handler: saveStyleCore,
 });
 
 /**

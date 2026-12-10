@@ -17,7 +17,9 @@ export const reviewSectionValidator = v.union(
   v.literal("fantasies"),
 );
 
-// concept (Seedream composition) or final (Midjourney look); see lib/review-contract.ts.
+// concept (Seedream: references, compositions, details) or final (Midjourney /
+// Niji: the stylistic look); see lib/review-stage.ts. The page names them
+// "References" and "Stylistic" (Michael, 10 Dec 2026).
 export const reviewStageValidator = v.union(v.literal("concept"), v.literal("final"));
 
 export const reviewVerdictValidator = v.union(v.literal("like"), v.literal("dislike"));
@@ -89,6 +91,10 @@ export const reviewProjectFields = {
   // Anyone with the link may look as a guest, without signing in.
   // Unset = open; false = invited people only.
   openSignIn: v.optional(v.boolean()),
+  // References and compositions (the Seedream concept frames) hidden from
+  // everyone but the art director: producers and the director see only the
+  // stylistic frames until he turns them back on (Michael, 10 Dec 2026).
+  referencesHidden: v.optional(v.boolean()),
   createdAt: v.number(),
   updatedAt: v.number(),
 };
