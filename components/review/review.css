@@ -1607,3 +1607,686 @@ button.rv-bk-round:hover, .rv-bk-round[aria-expanded="true"] { color: var(--text
 .rv-band[data-stage="final"] .rv-band-h .t { background: var(--text); color: var(--bg, #0A0805); border-color: var(--text); }
 .rv-band-h .l { font: 400 12px/1.3 var(--sans); color: var(--muted); }
 .rv-band-h .n { font: 500 10.5px/1 var(--mono); color: var(--faint); }
+
+
+/* ============================================================================
+   FANTASIES · ANTHOLOGY STUDIO (Michael, 10 Dec 2026)
+   Dedicated glowing purplish Cassandra imagination realm: standalone portal
+   tab in the left rail, fantasy-first world segregation, per-fantasy
+   Locations / Characters / Scenes layers, and multi-style suggestion cards.
+   ============================================================================ */
+
+body:has([data-realm="fantasies"]) {
+  background: #0c0818;
+}
+
+.rv[data-realm="fantasies"] {
+  --bg: #0c0818;
+  --panel: #130d24;
+  --surface: #1b1332;
+  --surface-2: #251b44;
+  --ink: 246, 238, 255;
+  --ground: 12, 8, 24;
+  --raised: 24, 17, 44;
+  --night: 76, 44, 134;
+  --like: #6ee7d8;
+  --dislike: #f08da2;
+  --accent: #b87dff;
+  --on-accent: #0c0818;
+  --glow: #f2c15a;
+  --fan-violet: #a855f7;
+  --fan-orchid: #d8b4fe;
+  --fan-magenta: #e879f9;
+  --line: rgba(216, 180, 254, 0.13);
+  --line-2: rgba(216, 180, 254, 0.24);
+  --sel: rgba(168, 85, 247, 0.16);
+  --hover: rgba(168, 85, 247, 0.08);
+  background:
+    radial-gradient(ellipse 75% 42% at 62% -8%, rgba(168, 85, 247, 0.22), transparent 68%),
+    radial-gradient(ellipse 46% 32% at 18% 0%, rgba(124, 58, 237, 0.16), transparent 72%),
+    var(--bg);
+}
+
+.rv[data-realm="fantasies"] .rv-side {
+  background:
+    radial-gradient(ellipse 130% 42% at 50% 0%, rgba(168, 85, 247, 0.18), transparent 65%),
+    var(--panel);
+  border-right: 1px solid rgba(216, 180, 254, 0.12);
+}
+
+.rv[data-realm="fantasies"] .rv-brand p {
+  color: rgba(216, 180, 254, 0.72);
+}
+
+.rv[data-realm="fantasies"] .rv-top {
+  background: rgba(12, 8, 24, 0.78);
+  border-bottom: 1px solid rgba(216, 180, 254, 0.11);
+}
+
+.rv[data-realm="fantasies"] .rv-style[aria-pressed="true"] {
+  border-color: rgba(192, 132, 252, 0.75);
+  box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.45), 0 0 22px rgba(168, 85, 247, 0.28);
+}
+
+/* --- Standalone glowing FANTASIES portal button in the left sidebar --- */
+.rv-fan-portal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  margin-top: -8px;
+  border-radius: 12px;
+  text-align: left;
+  overflow: hidden;
+  border: 1px solid rgba(192, 132, 252, 0.36);
+  background:
+    linear-gradient(135deg, rgba(124, 58, 237, 0.24) 0%, rgba(168, 85, 247, 0.18) 52%, rgba(232, 121, 249, 0.12) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(246, 238, 255, 0.16),
+    0 4px 20px rgba(124, 58, 237, 0.18),
+    0 0 18px rgba(168, 85, 247, 0.14);
+  transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.22s ease, background 0.22s ease;
+}
+
+.rv-fan-portal-glow {
+  position: absolute;
+  inset: -40% -20%;
+  background: radial-gradient(circle at 22% 50%, rgba(216, 180, 254, 0.28), transparent 55%),
+              radial-gradient(circle at 85% 30%, rgba(242, 193, 90, 0.16), transparent 45%);
+  opacity: 0.75;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.rv-fan-portal:hover {
+  border-color: rgba(216, 180, 254, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 26px rgba(139, 92, 246, 0.34),
+    0 0 28px rgba(192, 132, 252, 0.26);
+  transform: translateY(-1px);
+}
+
+.rv-fan-portal[aria-pressed="true"] {
+  border-color: rgba(232, 180, 254, 0.85);
+  background:
+    linear-gradient(135deg, rgba(139, 92, 246, 0.48) 0%, rgba(168, 85, 247, 0.36) 58%, rgba(232, 121, 249, 0.24) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 0 0 1px rgba(216, 180, 254, 0.4),
+    0 8px 30px rgba(139, 92, 246, 0.42),
+    0 0 32px rgba(192, 132, 252, 0.32);
+}
+
+.rv-fan-portal-ic {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #f6eeff;
+  background: linear-gradient(145deg, rgba(192, 132, 252, 0.45), rgba(124, 58, 237, 0.55));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 14px rgba(192, 132, 252, 0.48);
+}
+
+.rv-fan-portal-tx {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rv-fan-portal-tx strong {
+  font: 800 11.5px/1.1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f9f5ff;
+}
+
+.rv-fan-portal-tx small {
+  font: 500 10px/1.2 var(--mono);
+  letter-spacing: 0.04em;
+  color: rgba(233, 213, 255, 0.78);
+}
+
+.rv-fan-portal-cnt {
+  position: relative;
+  z-index: 1;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font: 600 10.5px/1 var(--mono);
+  color: #f9f5ff;
+  background: rgba(12, 8, 24, 0.45);
+  border: 1px solid rgba(216, 180, 254, 0.32);
+}
+
+.rv-fan-portal[aria-pressed="true"] .rv-fan-portal-cnt {
+  background: #f6eeff;
+  color: #160c2e;
+  border-color: transparent;
+}
+
+/* --- Fantasy-segregated sidebar navigator --- */
+.rv-fan-nav {
+  gap: 6px;
+}
+
+.rv-fan-all[aria-current="true"] {
+  background: rgba(168, 85, 247, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(216, 180, 254, 0.34);
+  color: #faf5ff;
+}
+
+.rv-fan-group {
+  border-radius: 10px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.015);
+  border: 1px solid rgba(216, 180, 254, 0.08);
+  transition: background 0.16s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.rv-fan-group[data-open] {
+  background: rgba(139, 92, 246, 0.1);
+  border-color: rgba(192, 132, 252, 0.3);
+  box-shadow: 0 4px 18px rgba(124, 58, 237, 0.14);
+}
+
+.rv-fan-wbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 7px;
+  text-align: left;
+  font: 700 12.5px/1.25 var(--sans);
+  letter-spacing: 0.01em;
+  color: rgba(246, 238, 255, 0.86);
+  transition: background 0.12s, color 0.12s;
+}
+
+.rv-fan-wbtn:hover {
+  background: rgba(192, 132, 252, 0.12);
+  color: #ffffff;
+}
+
+.rv-fan-wbtn[aria-current="true"] {
+  background: rgba(168, 85, 247, 0.26);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(216, 180, 254, 0.42);
+}
+
+.rv-fan-wdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: linear-gradient(135deg, #d8b4fe, #a855f7);
+  box-shadow: 0 0 10px rgba(192, 132, 252, 0.72);
+}
+
+.rv-fan-wbtn .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-fan-wbtn .n {
+  margin-left: auto;
+  font: 600 10px/1 var(--mono);
+  color: rgba(216, 180, 254, 0.65);
+}
+
+.rv-fan-wbtn[aria-current="true"] .n {
+  color: #f6eeff;
+}
+
+.rv-fan-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 2px 10px;
+}
+
+.rv-fan-sub {
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.rv-fan-sub[aria-current="true"] {
+  background: rgba(192, 132, 252, 0.22);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(216, 180, 254, 0.36);
+}
+
+/* --- Anthology Hub ("All Fantasies") --- */
+.rv-fan-hub {
+  margin: 4px 0 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.rv-fan-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 26px 28px 24px;
+  border-radius: 18px;
+  border: 1px solid rgba(216, 180, 254, 0.26);
+  background:
+    radial-gradient(ellipse 70% 100% at 88% 0%, rgba(232, 121, 249, 0.2), transparent 60%),
+    radial-gradient(ellipse 60% 90% at 10% 100%, rgba(124, 58, 237, 0.28), transparent 65%),
+    linear-gradient(135deg, rgba(31, 21, 58, 0.92), rgba(18, 12, 36, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 14px 44px rgba(10, 4, 24, 0.55),
+    0 0 42px rgba(168, 85, 247, 0.14);
+}
+
+.rv-fan-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f3e8ff;
+  background: rgba(168, 85, 247, 0.22);
+  border: 1px solid rgba(216, 180, 254, 0.36);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.28);
+}
+
+.rv-fan-hero-title {
+  margin: 14px 0 8px;
+  font: 800 clamp(24px, 2.8vw, 36px)/1.05 var(--sans);
+  letter-spacing: -0.02em;
+  background: linear-gradient(100deg, #ffffff 10%, #e9d5ff 58%, #f2c15a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rv-fan-hero-copy {
+  margin: 0;
+  max-width: 72ch;
+  font: 400 14px/1.55 var(--sans);
+  color: rgba(240, 228, 255, 0.78);
+}
+
+.rv-fan-hero-stats {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(216, 180, 254, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  font: 500 11px/1.2 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(216, 180, 254, 0.68);
+}
+
+.rv-fan-hero-stats b {
+  color: #faf5ff;
+  font-weight: 700;
+  margin-right: 5px;
+}
+
+/* Fantasy World Cards Grid */
+.rv-fan-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+}
+
+.rv-fan-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(216, 180, 254, 0.18);
+  background: linear-gradient(180deg, rgba(30, 21, 56, 0.88), rgba(18, 12, 34, 0.94));
+  box-shadow: 0 8px 28px rgba(8, 4, 20, 0.45);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
+}
+
+.rv-fan-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(216, 180, 254, 0.48);
+  box-shadow: 0 14px 36px rgba(10, 4, 24, 0.6), 0 0 28px rgba(168, 85, 247, 0.22);
+}
+
+.rv-fan-card-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  text-align: left;
+  width: 100%;
+}
+
+.rv-fan-collage {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  height: 172px;
+  background: #0a0614;
+  overflow: hidden;
+}
+
+.rv-fan-collage[data-n="1"] {
+  grid-template-columns: 1fr;
+}
+
+.rv-fan-collage[data-n="2"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.rv-fan-collage[data-n="3"] {
+  grid-template-columns: 1.55fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.rv-fan-collage[data-n="3"] img:first-child {
+  grid-row: 1 / span 2;
+}
+
+.rv-fan-collage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rv-fan-card:hover .rv-fan-collage img {
+  transform: scale(1.03);
+}
+
+.rv-fan-collage-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: rgba(216, 180, 254, 0.35);
+  background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.16), transparent 70%);
+}
+
+.rv-fan-card-idx {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font: 700 10px/1 var(--mono);
+  letter-spacing: 0.08em;
+  color: #faf5ff;
+  background: rgba(12, 8, 24, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(216, 180, 254, 0.28);
+}
+
+.rv-fan-card-tot {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font: 600 10px/1 var(--mono);
+  color: #faf5ff;
+  background: rgba(12, 8, 24, 0.76);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(216, 180, 254, 0.26);
+}
+
+.rv-fan-card-dot {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--glow);
+  box-shadow: 0 0 12px rgba(242, 193, 90, 0.85);
+}
+
+.rv-fan-card-body {
+  padding: 15px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.rv-fan-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rv-fan-card-top h3 {
+  margin: 0;
+  font: 800 16px/1.2 var(--sans);
+  letter-spacing: -0.01em;
+  color: #faf5ff;
+}
+
+.rv-fan-style-cnt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.22);
+  border: 1px solid rgba(216, 180, 254, 0.28);
+}
+
+.rv-fan-card-note {
+  margin: 0;
+  font: 400 12.5px/1.45 var(--sans);
+  color: rgba(233, 213, 255, 0.7);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rv-fan-style-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.rv-fan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 500 10px/1.2 var(--mono);
+  color: rgba(245, 238, 255, 0.85);
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(216, 180, 254, 0.18);
+}
+
+.rv-fan-pill i {
+  font-style: normal;
+  color: rgba(216, 180, 254, 0.65);
+}
+
+.rv-fan-pill.more {
+  background: transparent;
+  color: rgba(216, 180, 254, 0.72);
+  border-style: dashed;
+}
+
+.rv-fan-card-facets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(216, 180, 254, 0.11);
+  background: rgba(12, 8, 24, 0.38);
+}
+
+.rv-fan-facet-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font: 600 10.5px/1 var(--sans);
+  color: rgba(245, 238, 255, 0.88);
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(216, 180, 254, 0.16);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.rv-fan-facet-chip:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.28);
+  border-color: rgba(216, 180, 254, 0.48);
+  color: #ffffff;
+}
+
+.rv-fan-facet-chip b {
+  font: 600 10px/1 var(--mono);
+  color: rgba(216, 180, 254, 0.78);
+}
+
+.rv-fan-facet-chip[data-empty],
+.rv-fan-facet-chip:disabled {
+  opacity: 0.42;
+}
+
+/* --- Single Fantasy World Header + Facet Switcher --- */
+.rv-fan-whead {
+  margin: 0 0 22px;
+  padding: 16px 20px;
+  border-radius: 15px;
+  border: 1px solid rgba(216, 180, 254, 0.22);
+  background:
+    radial-gradient(ellipse 65% 110% at 95% 0%, rgba(192, 132, 252, 0.16), transparent 65%),
+    linear-gradient(135deg, rgba(28, 19, 52, 0.88), rgba(17, 11, 34, 0.94));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rv-fan-whead-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rv-fan-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 11px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(233, 213, 255, 0.85);
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 180, 254, 0.24);
+  background: rgba(168, 85, 247, 0.12);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.rv-fan-back:hover {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: rgba(216, 180, 254, 0.55);
+  color: #ffffff;
+}
+
+.rv-fan-whead-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 10.5px/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #e9d5ff;
+}
+
+.rv-fan-whead-note {
+  margin: 0;
+  max-width: 78ch;
+  font: 400 13.5px/1.5 var(--sans);
+  color: rgba(240, 228, 255, 0.78);
+}
+
+.rv-fan-facetbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rv-fan-ftab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: 600 12px/1 var(--sans);
+  color: rgba(233, 213, 255, 0.82);
+  background: rgba(12, 8, 24, 0.45);
+  border: 1px solid rgba(216, 180, 254, 0.2);
+  transition: background 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.2s;
+}
+
+.rv-fan-ftab:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(216, 180, 254, 0.48);
+  color: #ffffff;
+}
+
+.rv-fan-ftab[aria-selected="true"] {
+  background: linear-gradient(135deg, #c084fc, #a855f7);
+  border-color: rgba(243, 232, 255, 0.65);
+  color: #0e071d;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.48);
+}
+
+.rv-fan-ftab b {
+  font: 600 10.5px/1 var(--mono);
+  opacity: 0.78;
+}
+
+.rv-fan-ftab[aria-selected="true"] b {
+  opacity: 0.9;
+}
+
+.rv-fan-ftab[data-empty],
+.rv-fan-ftab:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 680px) {
+  .rv-fan-hero { padding: 20px 18px; }
+  .rv-fan-cards { grid-template-columns: 1fr; }
+  .rv-fan-card-facets { gap: 4px; padding: 8px; }
+  .rv-fan-facet-chip { font-size: 10px; padding: 0 5px; }
+}

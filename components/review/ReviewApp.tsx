@@ -24,6 +24,14 @@ import type { Audience } from "./OwnerTools";
 import { StyleTalkContext, type StyleTalkInfo } from "./StyleTalk";
 import { Tour, markTourSeen, tourSeen, type TourStep } from "./Tour";
 import { BookPdf } from "./BookPdf";
+import {
+  FANTASY_FACET_LABEL,
+  FantasiesAnthologyHub,
+  FantasyWorldHeader,
+  buildFantasyWorlds,
+  fantasyFacetOf,
+  fantasyWorldNameOf,
+} from "./FantasiesStudio";
 
 // The review page's client app. The server hands it the first round and the
 // feedback (so the first paint has every frame); from then on it subscribes
@@ -161,13 +169,15 @@ function initialView(search: string, page: ReviewPage): ViewState {
   const firstFull = landingFolder(index, section);
   const mode = parsed.mode ?? "styles";
   let folder = parsed.folder;
-  // Styles (the default) opens on every place; Locations on the first full folder.
-  if (folder === undefined) folder = mode === "styles" ? "" : firstFull?.slug ?? "";
-  else if (folder && !inSection.some((row) => row.slug === folder)) folder = firstFull?.slug ?? "";
+  // Styles (the default) opens on every place; Fantasies opens on the Anthology Hub; Locations on the first full folder.
+  if (folder === undefined) folder = section === "fantasies" || mode === "styles" ? "" : firstFull?.slug ?? "";
+  else if (folder && !inSection.some((row) => row.slug === folder)) folder = section === "fantasies" ? "" : firstFull?.slug ?? "";
+  const world = section === "fantasies" ? (parsed.world ?? "") : "";
   const style = parsed.style && index.styleBySlug.has(parsed.style) ? parsed.style : "";
   return {
     section,
     folder,
+    world,
     style,
     filter: parsed.filter ?? "all",
     size: parsed.size,
@@ -404,15 +414,40 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     const onPop = () => {
       pushedOpen.current = false;
       const parsed = readViewState(window.location.search, "m");
-      setView((current) => ({ ...current, open: parsed.open ?? "", mode: parsed.mode ?? "styles" }));
+      setView((current) => ({
+        ...current,
+        section: parsed.section ?? current.section,
+        folder: parsed.folder ?? "",
+        world: parsed.world ?? "",
+        open: parsed.open ?? "",
+        mode: parsed.mode ?? "styles",
+      }));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  const freshFolders = useMemo(() => {
+    const set = new Set<string>();
+    if (!isOwner) return set;
+    for (const item of page.items) if (fb.fresh.has(item.assetId)) set.add(item.folderId);
+    return set;
+  }, [isOwner, page.items, fb.fresh]);
+
+  const fantasyWorlds = useMemo(
+    () => buildFantasyWorlds(index.folders, index.itemsByFolder, page.styles, freshFolders),
+    [index.folders, index.itemsByFolder, page.styles, freshFolders],
+  );
+
   const folder: ReviewFolder | null = view.folder
     ? index.folders.find((row) => row.section === view.section && row.slug === view.folder) ?? null
     : null;
+  const activeFantasyWorld = useMemo(() => {
+    if (view.section !== "fantasies") return null;
+    if (folder) return fantasyWorlds.find((w) => w.folders.some((row) => row.id === folder.id)) ?? null;
+    if (view.world) return fantasyWorlds.find((w) => w.slug === view.world) ?? null;
+    return null;
+  }, [view.section, view.world, folder, fantasyWorlds]);
   const styleRow = view.style ? index.styleBySlug.get(view.style) ?? null : null;
   // Owner only: each style's Midjourney recipe, copy-ready (the backend answers null to anyone else).
   const recipeRows = useQuery(api.styleRecipes.reviewStyleRecipes, isOwner ? { slug } : "skip");
@@ -428,8 +463,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const scope = useMemo(() => {
     if (listView) return page.items.filter((item) => listSet.has(item.assetId));
     if (folder) return index.itemsByFolder.get(folder.id) ?? [];
+    if (activeFantasyWorld) return activeFantasyWorld.folders.flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
     return index.folders.filter((row) => row.section === view.section).flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
-  }, [index, folder, view.section, listView, listSet, page.items]);
+  }, [index, folder, activeFantasyWorld, view.section, listView, listSet, page.items]);
 
   // A style is a filter only while it has frames in what is open: none left in the
   // shown round, or none in this folder (Michael, 8 Dec 2026: the storyboard folders
@@ -543,26 +579,47 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       if (loose.length) out.push({ key: "none", title: page.styles.length ? "Other" : undefined, items: loose });
       return out;
     }
+    if (!folder && activeFantasyWorld) {
+      return activeFantasyWorld.folders
+        .map((row) => ({
+          key: row.id as string,
+          title: FANTASY_FACET_LABEL[fantasyFacetOf(row)],
+          kicker: activeFantasyWorld.name,
+          items: visible.filter((item) => item.folderId === row.id),
+        }))
+        .filter((group) => group.items.length > 0);
+    }
     if (!folder) {
       return index.folders
         .filter((row) => row.section === view.section)
-        .map((row) => ({ key: row.id as string, title: row.name, kicker: row.area, items: visible.filter((item) => item.folderId === row.id) }))
+        .map((row) => ({
+          key: row.id as string,
+          title: view.section === "fantasies" ? `${fantasyWorldNameOf(row)} · ${FANTASY_FACET_LABEL[fantasyFacetOf(row)]}` : row.name,
+          kicker: row.area,
+          items: visible.filter((item) => item.folderId === row.id),
+        }))
         .filter((group) => group.items.length > 0);
     }
     return [{ key: "frames", items: visible }];
-  }, [byStyleView, listView, folder, style, visible, page.styles, index, view.section, isOwner, recipeByStyle]);
+  }, [byStyleView, listView, folder, activeFantasyWorld, style, visible, page.styles, index, view.section, isOwner, recipeByStyle]);
 
   // Locations split into Concept (Seedream composition) and Final (Midjourney
-  // look) inside every group (Michael, 8 Dec 2026). The order is stable inside
-  // a stage, so the open view and the keys step through the same bands.
+  // look) inside every group (Michael, 8 Dec 2026). In Fantasies, split any
+  // group that mixes Concept and Final frames so Seedream shots sit cleanly apart.
   const groups = useMemo<GridGroup[]>(() => {
-    if (view.section !== "locations" || listView) return baseGroups;
+    if ((view.section !== "locations" && view.section !== "fantasies") || listView) return baseGroups;
     const rank = (item: ReviewItem) => (item.stage === "concept" ? 0 : item.stage === "final" ? 1 : 2);
-    return baseGroups.map((group) => ({
-      ...group,
-      stages: true,
-      items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
-    }));
+    return baseGroups.map((group) => {
+      const hasConcept = group.items.some((item) => item.stage === "concept");
+      const hasFinal = group.items.some((item) => item.stage === "final");
+      const useStages = view.section === "locations" || (hasConcept && hasFinal);
+      if (!useStages) return group;
+      return {
+        ...group,
+        stages: true,
+        items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
+      };
+    });
   }, [baseGroups, view.section, listView]);
 
   // The open view steps through the style a frame was opened in.
@@ -805,17 +862,35 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [clearSelection]);
 
   const onSection = useCallback((section: ReviewSection) => {
-    const first = landingFolder(index, section);
     setViewingList(null);
-    changeView({ section, folder: first?.slug ?? "" }, { clear: true });
+    if (section === "fantasies") {
+      changeView({ section, folder: "", world: "", style: "" }, { clear: true });
+    } else {
+      const first = landingFolder(index, section);
+      changeView({ section, folder: first?.slug ?? "", world: "" }, { clear: true });
+    }
+    setNavOpen(false);
     window.scrollTo({ top: 0 });
   }, [index, changeView]);
-  const onFolder = useCallback((slugValue: string) => {
+  const onFantasyWorld = useCallback((worldSlug: string) => {
     setViewingList(null);
-    changeView({ folder: slugValue }, { clear: true });
+    changeView({ section: "fantasies", world: worldSlug, folder: "", style: "" }, { clear: true });
     setNavOpen(false);
     window.scrollTo({ top: 0 });
   }, [changeView]);
+  const onFolder = useCallback((slugValue: string) => {
+    setViewingList(null);
+    const matched = slugValue ? index.folders.find((row) => row.slug === slugValue) : undefined;
+    const nextWorld =
+      matched && matched.section === "fantasies"
+        ? slugOf(fantasyWorldNameOf(matched))
+        : view.section === "fantasies"
+          ? ""
+          : view.world;
+    changeView({ folder: slugValue, world: nextWorld }, { clear: true });
+    setNavOpen(false);
+    window.scrollTo({ top: 0 });
+  }, [changeView, index.folders, view.section, view.world]);
   const onStyle = useCallback((slugValue: string) => {
     changeView({ style: slugValue });
     window.scrollTo({ top: 0 });
@@ -1237,12 +1312,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
   // ---------------------------------------------------------- owner
   const markSeen = useMutation(api.review.markFeedbackSeen);
-  const freshFolders = useMemo(() => {
-    const set = new Set<string>();
-    if (!isOwner) return set;
-    for (const item of page.items) if (fb.fresh.has(item.assetId)) set.add(item.folderId);
-    return set;
-  }, [isOwner, page.items, fb.fresh]);
 
   // The reviewers' feedback on the shown round, in numbers.
   const stats = useMemo(() => {
@@ -1348,24 +1417,37 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   // 2026: "when we click the location/styles badge we should also change
   // the name, from All locations to All styles"). Styles: "All styles", a
   // place in every style, or one style; Locations: as before.
+  const inFantasies = view.section === "fantasies";
+  const showFantasyHub = inFantasies && !activeFantasyWorld && !folder && !listView;
+  const activeFacet = folder && inFantasies ? fantasyFacetOf(folder) : "all";
   const looks = groups.filter((group) => group.styleId).length;
   const looksLabel = `${looks} ${looks === 1 ? "look" : "looks"}`;
   const headKick = listView
     ? "Your list"
-    : byStyleView
-      ? style
-        ? `Style · ${folder ? folder.name : `every ${SECTION_SINGULAR[view.section].toLowerCase()}`}`
+    : inFantasies && activeFantasyWorld
+      ? byStyleView
+        ? style
+          ? `${activeFantasyWorld.name} · Style suggestion`
+          : `${activeFantasyWorld.name} · ${looksLabel} · ${activeFacet === "all" ? "Locations · Characters · Scenes" : FANTASY_FACET_LABEL[activeFacet]}`
+        : `${activeFantasyWorld.name} · ${activeFacet === "all" ? "Fantasy world" : FANTASY_FACET_LABEL[activeFacet]}`
+      : byStyleView
+        ? style
+          ? `Style · ${folder ? folder.name : `every ${SECTION_SINGULAR[view.section].toLowerCase()}`}`
+          : folder
+            ? `All styles · ${looksLabel}`
+            : `By style · ${looksLabel}${view.section === "locations" ? "" : ` · ${sectionLabel.toLowerCase()}`}`
         : folder
-          ? `All styles · ${looksLabel}`
-          : `By style · ${looksLabel}${view.section === "locations" ? "" : ` · ${sectionLabel.toLowerCase()}`}`
-      : folder
-        ? `${folder.area ? `${folder.area} · ` : ""}${SECTION_SINGULAR[view.section]}`
-        : sectionLabel;
+          ? `${folder.area ? `${folder.area} · ` : ""}${SECTION_SINGULAR[view.section]}`
+          : sectionLabel;
   const headTitle = listView
     ? lists.names[listView]
-    : byStyleView
-      ? style ? style.label : folder ? folder.name : "All styles"
-      : folder ? folder.name : `All ${sectionLabel.toLowerCase()}`;
+    : inFantasies && activeFantasyWorld
+      ? style && byStyleView
+        ? style.label
+        : activeFantasyWorld.name
+      : byStyleView
+        ? style ? style.label : folder ? folder.name : "All styles"
+        : folder ? folder.name : `All ${sectionLabel.toLowerCase()}`;
   // The PDF of the Locations view: its sections, in the order on screen.
   const viewPdfGroups = groups.map((group) => ({
     key: group.key,
@@ -1374,12 +1456,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     line: group.line,
     items: group.items,
   }));
-  const modeSwitch = useMemo(() => <ModeSwitch mode={view.mode} folderLabel={sectionLabel} onMode={onMode} />, [view.mode, sectionLabel, onMode]);
+  const modeFolderLabel = inFantasies ? (activeFantasyWorld ? "Layers" : "Worlds") : sectionLabel;
+  const modeSwitch = useMemo(() => <ModeSwitch mode={view.mode} folderLabel={modeFolderLabel} onMode={onMode} />, [view.mode, modeFolderLabel, onMode]);
 
   return (
     <div
       className="rv"
       data-theme={reviewTheme(slug)}
+      data-realm={inFantasies ? "fantasies" : undefined}
       data-size={view.size}
       data-nav={navOpen ? "" : undefined}
     >
@@ -1395,8 +1479,11 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         folder={listView ? null : folder}
         folderCounts={index.folderCounts}
         freshFolders={freshFolders}
+        fantasyWorlds={fantasyWorlds}
+        activeFantasyWorld={activeFantasyWorld?.slug ?? ""}
         onSection={onSection}
         onFolder={onFolder}
+        onFantasyWorld={onFantasyWorld}
         footer={footer}
       />
       {navOpen ? <div className="rv-scrim" onClick={() => setNavOpen(false)} /> : null}
@@ -1479,6 +1566,27 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
             </div>
             {isOwner && style && recipeByStyle.get(style.id) ? (
               <ReviewRecipe name={style.label} line={style.line} recipes={recipeByStyle.get(style.id)!.recipes} />
+            ) : null}
+
+            {showFantasyHub && !style && view.filter === "all" ? (
+              <FantasiesAnthologyHub
+                worlds={fantasyWorlds}
+                totalFrames={index.sectionCounts.fantasies}
+                totalStyles={styleChips.length}
+                mediaBase={page.mediaBase}
+                onSelectWorld={onFantasyWorld}
+                onSelectFolder={onFolder}
+              />
+            ) : null}
+
+            {inFantasies && activeFantasyWorld && !listView ? (
+              <FantasyWorldHeader
+                world={activeFantasyWorld}
+                activeFacet={activeFacet}
+                onBackAll={() => onFantasyWorld("")}
+                onSelectAll={() => onFantasyWorld(activeFantasyWorld.slug)}
+                onSelectFacet={onFolder}
+              />
             ) : null}
 
             {visible.length === 0 ? (
