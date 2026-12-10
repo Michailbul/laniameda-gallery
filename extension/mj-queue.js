@@ -203,6 +203,21 @@
     return { items: open, count: open.length, value, mixed: tally.size > 1 };
   }
 
+  // Sent prompts to requeue in one click: deduplicated by root prompt so a
+  // thread that was already requeued (or had one item requeued by hand) queues
+  // one clean copy per prompt in original order, using the latest sent version.
+  function requeueTargets(items) {
+    const order = [];
+    const byRoot = new Map();
+    for (const item of items || []) {
+      if (item.status !== "sent") continue;
+      const root = item.requeuedFrom || item.id;
+      if (!byRoot.has(root)) order.push(root);
+      byRoot.set(root, item);
+    }
+    return order.map((root) => byRoot.get(root));
+  }
+
   function filterCounts(items) {
     const counts = { open: 0, sent: 0, skipped: 0, all: 0 };
     for (const item of items || []) {
@@ -643,7 +658,7 @@
     PACING, pacing, rateFromHistory,
     recount,
     nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines, adoptScore,
-    threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, worldLabel,
+    threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, requeueTargets, worldLabel,
     stylizeOf, withStylize, threadStylize,
     paramOf, withParam, isRaw, withRaw, cleanParamValue, threadParams, applyThreadParams,
     parseBarCommand, belongsToItem, sendKeyAllowed, SEND_GUARD_MS, sendButtonScore,

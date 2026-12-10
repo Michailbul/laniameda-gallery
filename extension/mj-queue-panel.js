@@ -278,8 +278,8 @@
   }
 
   // Sent prompts queued again: each comes back as a new copy at the end of the
-  // thread (same words, codes and seed), so a round can be rerun at another
-  // stylize. The sent original keeps its job and frames.
+  // thread (same words, codes and seed), so a round can be rerun in one click.
+  // The sent original keeps its job and frames.
   async function requeue(items) {
     if (!items.length || state.requeuing) return;
     state.requeuing = true;
@@ -287,18 +287,30 @@
     render();
     let added = 0;
     let failed = "";
+    const created = [];
     for (let at = 0; at < items.length; at += 50) {
       const res = await call({ method: "POST", body: { action: "requeue", itemIds: items.slice(at, at + 50).map((item) => item.id) } });
       if (!res.ok) { failed = String(res.error || "").slice(0, 120); break; }
-      added += (res.items || []).length;
-      state.items = state.items.concat(res.items || []);
+      const batch = res.items || [];
+      added += batch.length;
+      created.push(...batch);
+      state.items = state.items.concat(batch);
     }
     state.batches = H().recount(state.batches, state.items);
     state.requeuing = false;
+    state.rerun = null;
+    if (added) {
+      const active = activeItem();
+      if (active && active.status !== "queued" && active.status !== "injected") state.activeId = "";
+      if (runFilterOf() != null) {
+        const runs = new Set(created.map(runOfItem));
+        state.runFilter = { ...state.runFilter, [state.batchKey]: runs.size === 1 ? [...runs][0] : null };
+      }
+    }
     state.filter = "open";
     state.message = failed
       ? `${added} queued again; the rest not saved. ${failed}`
-      : `${added} queued again at the end of this thread. Set the stylize, then Next · Send.`;
+      : `${added} queued again at the end of this thread. Ready for Next · Send.`;
     render();
     void refresh({ quiet: true });
   }
@@ -2287,12 +2299,25 @@
       tabs.appendChild(tab);
     }
     box.appendChild(tabs);
-    if (state.filter === "sent" && counts.sent && !state.rerun) {
+    const requeueList = H().requeueTargets(runItems);
+    const showQuickRequeue = !state.rerun && requeueList.length > 0 && (state.filter === "sent" || (state.filter === "open" && counts.open === 0));
+    if (showQuickRequeue) {
       const bulk = el("div", "mjq-requeue");
-      const all = button("Run again…", "mjq-btn--primary", () => { state.rerun = rerunDraft(items); render(); },
-        "Run this round again as the next run, with other profiles, styles or settings. The sent ones stay as they are, with their jobs and frames.");
-      all.disabled = state.rerunning;
-      bulk.append(all, el("span", "mjq-requeue-meta", "A new run with the same words: change the look or the stylize."));
+      const label = state.requeuing
+        ? "Queueing…"
+        : state.filter === "open"
+          ? `Requeue all ${requeueList.length} sent`
+          : `Requeue all ${requeueList.length}`;
+      const quick = button(label, "mjq-btn--primary", () => requeue(requeueList),
+        "Queue a fresh copy of every sent prompt at the end of this thread in one click (same words, references, codes and params). Sent ones keep their jobs and frames.");
+      quick.disabled = state.requeuing || state.rerunning;
+      const customize = button("Change look…", "mjq-btn--small", () => {
+        state.rerun = rerunDraft(items);
+        render();
+        setTimeout(() => root.querySelector(".mjq-rr")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+      }, "Open the rerun form to change moodboards, profiles, stylize or aspect before queueing.");
+      customize.disabled = state.requeuing || state.rerunning;
+      bulk.append(quick, customize, el("span", "mjq-requeue-meta", "One click to run the same queue again; sent jobs stay as they are."));
       box.appendChild(bulk);
     }
     if (state.message) box.appendChild(el("p", "mjq-message", state.message));
