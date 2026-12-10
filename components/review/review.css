@@ -1607,3 +1607,7 @@ button.rv-bk-round:hover, .rv-bk-round[aria-expanded="true"] { color: var(--text
 .rv-band[data-stage="final"] .rv-band-h .t { background: var(--text); color: var(--bg, #0A0805); border-color: var(--text); }
 .rv-band-h .l { font: 400 12px/1.3 var(--sans); color: var(--muted); }
 .rv-band-h .n { font: 500 10.5px/1 var(--mono); color: var(--faint); }
+
+/* Owner: the frame's Midjourney job, one click (or M) away */
+.rv-made-foot a.mj { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.rv-made-foot a.mj kbd { min-width: 13px; height: 13px; padding: 0 3px; border-radius: 3px; font-size: 8px; border-color: rgba(var(--ink), 0.3); background: transparent; color: var(--muted); }

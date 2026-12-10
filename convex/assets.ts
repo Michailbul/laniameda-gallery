@@ -60,6 +60,7 @@ import { detachAssetFromEditJobs } from "./editJobs";
 import { stripAssetFromTasks } from "./tasks";
 import { galleryAssetSearchText } from "../lib/gallery-search";
 import { isModelTag } from "../lib/tag-hygiene";
+import { midjourneyJobUrl } from "../lib/midjourney-job";
 
 const pillarValidator = optionalPillarValidator;
 // Perceptual hash for Group similar; a minute after ingest, when the card
@@ -715,11 +716,17 @@ const createAssetDefinition = {
     /** True when identical BYTES were already in the vault. */
     duplicate: v.optional(v.boolean()),
   }),
-  handler: async (ctx: MutationCtx, args: ObjectType<typeof createAssetArgs>) => {
-    const ownerUserId = args.ownerUserId.trim();
+  handler: async (ctx: MutationCtx, input: ObjectType<typeof createAssetArgs>) => {
+    const ownerUserId = input.ownerUserId.trim();
     if (!ownerUserId) {
       throw new ConvexError("ownerUserId is required.");
     }
+    // A Midjourney frame saved without its job page (a zip import keeps only
+    // the file name, which holds the job id and tile) gets it back here, so
+    // the review's "Open in Midjourney" and find_assets work for it. Only when
+    // the media itself is stored: a bare sourceUrl doubles as the media URL.
+    const jobUrl = input.sourceUrl?.trim() || !(input.storageId || input.r2Key) ? undefined : midjourneyJobUrl(input);
+    const args = jobUrl ? { ...input, sourceUrl: jobUrl } : input;
     await ensureFolderOwnership(ctx, ownerUserId, args.folderId);
 
     if (args.ingestKey) {

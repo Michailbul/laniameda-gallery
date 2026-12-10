@@ -226,9 +226,9 @@ export default function Lightbox(props: Props) {
   };
 
   // ----------------------------------------------------------- keys
-  const keyState = useRef<{ onNav: typeof onNav; onClose: typeof onClose; onVerdict: typeof onVerdict; onList: typeof onList; onArchive?: () => void; onApprove?: () => void; toggle: () => void }>({ onNav, onClose, onVerdict, onList, onArchive, onApprove, toggle: () => {} });
+  const keyState = useRef<{ onNav: typeof onNav; onClose: typeof onClose; onVerdict: typeof onVerdict; onList: typeof onList; onArchive?: () => void; onApprove?: () => void; toggle: () => void; midjourneyUrl?: string }>({ onNav, onClose, onVerdict, onList, onArchive, onApprove, toggle: () => {} });
   useEffect(() => {
-    keyState.current = { onNav, onClose, onVerdict, onList, onArchive, onApprove, toggle: () => toggleZoom() };
+    keyState.current = { onNav, onClose, onVerdict, onList, onArchive, onApprove, toggle: () => toggleZoom(), midjourneyUrl: detail?.midjourneyUrl };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -261,6 +261,8 @@ export default function Lightbox(props: Props) {
         areaRef.current?.focus();
       } else if (key === "z") {
         keys.toggle();
+      } else if (key === "m" && keys.midjourneyUrl) {
+        window.open(keys.midjourneyUrl, "_blank", "noopener,noreferrer");
       } else if (keys.onList && key >= "3" && key <= "9") {
         keys.onList(LIST_KEYS[Number(key) - 3]!);
       }
@@ -470,6 +472,7 @@ type Detail = {
   prompt?: string;
   modelName?: string;
   galleryUrl?: string;
+  midjourneyUrl?: string;
   codeNames?: Array<{ code: string; name: string; type: "moodboard" | "profile" }>;
   midjourney?: {
     personalization?: Array<{ code: string; type?: string; name?: string }>;
@@ -496,7 +499,7 @@ function MadeWith({ detail, onToast }: { detail: Detail; onToast: (text: string,
     const ok = await copyText(text);
     onToast(ok ? `Copied ${label}` : "Could not copy.", !ok);
   };
-  if (chips.length === 0 && !detail.prompt) return null;
+  if (chips.length === 0 && !detail.prompt && !detail.midjourneyUrl) return null;
   return (
     <div className="rv-made">
       <div className="rv-lb-h">
@@ -535,9 +538,14 @@ function MadeWith({ detail, onToast }: { detail: Detail; onToast: (text: string,
           </button>
         </div>
       ) : null}
-      {detail.galleryUrl || detail.modelName ? (
+      {detail.galleryUrl || detail.modelName || detail.midjourneyUrl ? (
         <div className="rv-made-foot">
           {detail.modelName ? <span>{detail.modelName}</span> : null}
+          {detail.midjourneyUrl ? (
+            <a className="mj" href={detail.midjourneyUrl} target="_blank" rel="noopener noreferrer" title="Open its Midjourney job (M)">
+              Open in Midjourney ↗ <kbd>M</kbd>
+            </a>
+          ) : null}
           {detail.galleryUrl ? <a href={detail.galleryUrl} target="_blank" rel="noreferrer">Open in gallery ↗</a> : null}
         </div>
       ) : null}

@@ -13,6 +13,7 @@ import {
   reviewStageValidator, reviewVerdictValidator, reviewVersionStatusValidator,
 } from "./reviewValidators";
 import { stageOfModel, type ReviewStage } from "../lib/review-stage";
+import { midjourneyJobUrl } from "../lib/midjourney-job";
 
 // Director review. Two kinds of caller:
 //   - the owner: a gallery session or agent token (sub = ownerUserId), or a
@@ -1804,6 +1805,7 @@ export const itemDetail = query({
       fileName: asset.fileName,
       modelName: asset.modelName,
       sourceUrl: asset.sourceUrl,
+      midjourneyUrl: midjourneyJobUrl(asset),
       description: asset.agentDescription ?? asset.description,
       prompt: prompt?.text,
       midjourney: asset.midjourneyMetadata,
@@ -1811,6 +1813,23 @@ export const itemDetail = query({
       style: style ? { id: style._id, name: style.name, line: style.line, recipes: await styleRecipeSummary(ctx, style) } : null,
       galleryUrl: `https://gallery.laniameda.com/?asset=${asset._id}`,
     };
+  },
+});
+
+/**
+ * Owner: the Midjourney job page a frame came from, for the grid's M key
+ * (the lightbox reads it from itemDetail). Null for anyone else and for
+ * frames that never came from Midjourney.
+ */
+export const midjourneyJob = query({
+  args: { slug: v.string(), assetId: v.id("assets") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const { project, viewer } = await requireViewer(ctx, args.slug);
+    if (viewer.role !== "owner") return null;
+    const asset = await ctx.db.get(args.assetId);
+    if (!asset || !canActorAccessOwnerUserId(project.ownerUserId, asset.ownerUserId)) return null;
+    return midjourneyJobUrl(asset) ?? null;
   },
 });
 
