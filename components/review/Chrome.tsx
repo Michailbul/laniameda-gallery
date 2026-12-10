@@ -3,12 +3,12 @@
 
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  SECTION_LABEL, mediaUrl,
-  type FeedbackFilter, type GridSize, type ReviewFolder, type ReviewMode, type ReviewSection, type ReviewStyle, type ReviewVersion, type Verdict,
+  KIND_LABEL, SECTION_LABEL, SECTION_SINGULAR, mediaUrl,
+  type FeedbackFilter, type FrameKind, type GridSize, type ReviewFolder, type ReviewMode, type ReviewSection, type ReviewStyle, type ReviewVersion, type Verdict,
 } from "@/lib/review-client";
 import { Faces, type Person } from "./people";
 import type { StyleMark } from "./Grid";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Menu } from "./icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Menu, Plus } from "./icons";
 import { Sparkles } from "lucide-react";
 import { AllFoldersIcon, FolderIcon } from "./folder-icons";
 import { Floating, usePopover } from "./Floating";
@@ -44,7 +44,14 @@ type SidebarProps = {
   onFolder: (slug: string) => void;
   onFantasyWorld: (worldSlug: string) => void;
   footer: ReactNode;
+  /** Owner only: frames dragged from the grid land in this folder. */
+  onDropFrames?: (folderId: string) => void;
+  /** Owner only: "+ New location" at the end of the list. */
+  onNewFolder?: () => void;
 };
+
+/** The drag type of frames dragged from the grid (owner). */
+export const FRAMES_DRAG = "application/x-rv-frames";
 
 export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const {
@@ -63,13 +70,37 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     onFolder,
     onFantasyWorld,
     footer,
+    onDropFrames,
+    onNewFolder,
   } = props;
   const sectionTotal = sectionCounts[section] ?? 0;
   const hasFantasies = sections.includes("fantasies");
   const coreSections = hasFantasies ? sections.filter((value) => value !== "fantasies") : sections;
   const inFantasies = section === "fantasies";
   const fantasiesTotal = sectionCounts.fantasies ?? 0;
-
+  // The folder a drag is over: it lights up as the drop target.
+  const [dropOver, setDropOver] = useState<string | null>(null);
+  const dropProps = (folderId: string) =>
+    onDropFrames
+      ? {
+          "data-drop": dropOver === folderId ? "" : undefined,
+          onDragOver: (event: React.DragEvent) => {
+            if (!event.dataTransfer.types.includes(FRAMES_DRAG)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            if (dropOver !== folderId) setDropOver(folderId);
+          },
+          onDragLeave: (event: React.DragEvent) => {
+            if (!(event.currentTarget as Element).contains(event.relatedTarget as Node | null)) setDropOver((current) => (current === folderId ? null : current));
+          },
+          onDrop: (event: React.DragEvent) => {
+            if (!event.dataTransfer.types.includes(FRAMES_DRAG)) return;
+            event.preventDefault();
+            setDropOver(null);
+            onDropFrames(folderId);
+          },
+        }
+      : {};
   return (
     <aside className="rv-side" aria-label="Folders">
       <div className="rv-brand">
@@ -157,6 +188,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
                         aria-current={current}
                         data-empty={count === 0 ? "" : undefined}
                         onClick={() => onFolder(row.slug)}
+                        {...dropProps(row.id)}
                       >
                         <FacetIcon facet={facet} size={13} />
                         <span className="nm">{FANTASY_FACET_LABEL[facet]}</span>
@@ -169,6 +201,12 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
               </div>
             );
           })}
+          {onNewFolder ? (
+            <button type="button" className="rv-folder rv-folder-new" onClick={onNewFolder}>
+              <Plus size={14} className="ic" />
+              New fantasy folder
+            </button>
+          ) : null}
         </nav>
       ) : (
         <nav className="rv-nav">
@@ -197,6 +235,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
                       aria-current={current}
                       data-empty={count === 0 ? "" : undefined}
                       onClick={() => onFolder(row.slug)}
+                      {...dropProps(row.id)}
                     >
                       <FolderIcon name={row.icon} section={row.section} />
                       <span className="nm">{row.name}</span>
@@ -214,6 +253,12 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
               })}
             </div>
           ))}
+          {onNewFolder ? (
+            <button type="button" className="rv-folder rv-folder-new" onClick={onNewFolder}>
+              <Plus size={14} className="ic" />
+              New {SECTION_SINGULAR[section].toLowerCase()}
+            </button>
+          ) : null}
         </nav>
       )}
 
@@ -234,6 +279,45 @@ export function ModeSwitch({ mode, folderLabel, onMode }: { mode: ReviewMode; fo
   );
 }
 
+
+/**
+ * "All · Stylistic · References": which kind of frame is on screen (Michael,
+ * 10 Dec 2026). The art director also gets the eye: references hidden from
+ * everyone else, or shown, kept on the project.
+ */
+export function KindSwitch({ kind, counts, onKind, hidden, onHidden }: {
+  kind: FrameKind;
+  counts: Record<FrameKind, number>;
+  onKind: (kind: FrameKind) => void;
+  /** Owner only: references are hidden from producers and the director. */
+  hidden?: boolean;
+  onHidden?: (hidden: boolean) => void;
+}) {
+  return (
+    <div className="rv-mode rv-kind" role="group" aria-label="Kind of frame" data-tour="kind">
+      <button type="button" aria-pressed={kind === "all"} onClick={() => onKind("all")}>All</button>
+      <button type="button" aria-pressed={kind === "stylistic"} onClick={() => onKind("stylistic")} title="The looks · Midjourney and Niji">
+        {KIND_LABEL.final}<span className="c">{counts.stylistic}</span>
+      </button>
+      <button type="button" aria-pressed={kind === "references"} onClick={() => onKind("references")} title="Compositions, angles and details · Seedream">
+        {KIND_LABEL.concept}<span className="c">{counts.references}</span>
+      </button>
+      {onHidden ? (
+        <button
+          type="button"
+          className="eye"
+          data-off={hidden ? "" : undefined}
+          aria-pressed={Boolean(hidden)}
+          aria-label={hidden ? "References are hidden from producers. Show them." : "Producers see references. Hide them."}
+          title={hidden ? "Only you see references · click to show them to producers" : "Producers see references · click to hide them"}
+          onClick={() => onHidden(!hidden)}
+        >
+          {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 export const FILTER_SHORT: Record<FeedbackFilter, string> = {
   all: "All",
@@ -305,6 +389,10 @@ type TopBarProps = {
   bell?: ReactNode;
   // "Locations · Styles": the folder view or the style book.
   modeSwitch?: ReactNode;
+  // "All · Stylistic · References".
+  kindSwitch?: ReactNode;
+  /** Owner only: "+ New style" at the end of the carousel. */
+  onNewStyle?: () => void;
   /** "How it works": plays the tour. */
   onTour?: () => void;
 };
@@ -365,8 +453,14 @@ function useCarousel(selected: string, count: number) {
 export const TopBar = memo(function TopBar(props: TopBarProps) {
   const {
     mediaBase, styles, style, allCount, onStyle, filter, filterCounts, onFilter, isOwner, directorName,
-    roundMessage, size, onSize, onMenu, menuLabel, onRemoveStyle, styleMarks, people, onStyleVerdict, bell, modeSwitch, onTour,
+    roundMessage, size, onSize, onMenu, menuLabel, onRemoveStyle, styleMarks, people, onStyleVerdict, bell, modeSwitch, kindSwitch, onNewStyle, onTour,
   } = props;
+  const newStyle = onNewStyle ? (
+    <button type="button" className="rv-style rv-style-new" onClick={onNewStyle}>
+      <span className="cv"><Plus size={16} /></span>
+      <span className="lb"><b>New style</b><span>name it, then fill it</span></span>
+    </button>
+  ) : null;
   const [styleMenu, setStyleMenu, styleMenuRef, styleMenuPop] = usePopover();
   const [menuStyle, setMenuStyle] = useState<StyleChip | null>(null);
   const openStyleMenu = (row: StyleChip, anchor: HTMLButtonElement | null) => {
@@ -540,10 +634,11 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
                 </div>
               );
             })}
+            {newStyle}
           </div>
           </div>
         ) : (
-          <div className="rv-styles" />
+          <div className="rv-styles">{newStyle}</div>
         )}
 
         {styleMenu && menuStyle && onRemoveStyle ? (
@@ -565,6 +660,7 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
         ) : null}
 
         <div className="rv-tools">
+          {kindSwitch}
           {modeSwitch}
           <button
             type="button"

@@ -1,19 +1,20 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ConvexProvider, ConvexReactClient, useMutation, useQuery } from "convex/react";
+import { ConvexProvider, ConvexReactClient, useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
-  LIST_COLORS, LIST_KEYS, SECTION_LABEL, SECTION_SINGULAR, downloadFrames, copyText, emptyLists, isTyping, plural, readLists,
+  LIST_COLORS, LIST_KEYS, SECTION_LABEL, SECTION_SINGULAR, downloadFrames, copyText, emptyLists, isTyping, kindShows, plural, readLists,
   readViewState, reviewBase, slugOf, thumbAtLeast, writeLists, writeViewState,
-  type FeedbackFilter, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem, type ReviewMode,
+  type FeedbackFilter, type FrameKind, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem, type ReviewMode,
   type ReviewPage, type ReviewSection, type ReviewVersion, type Verdict, type ViewState,
 } from "@/lib/review-client";
 import { templateWords } from "@/lib/mj-recipe";
 import { reviewTheme } from "@/lib/review-theme";
 import { Grid, type GridGroup, type StyleMark, type TileAction, type TileMark } from "./Grid";
-import { ModeSwitch, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
+import { FRAMES_DRAG, KindSwitch, ModeSwitch, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
+import { Plus } from "./icons";
 import { Milestones } from "./Milestones";
 import { ReviewRecipe } from "./Recipe";
 import { BulkBar } from "./BulkBar";
@@ -47,6 +48,10 @@ const FeedbackPanel = lazy(() => import("./OwnerTools").then((module) => ({ defa
 const BulkOwnerTools = lazy(() => import("./OwnerTools").then((module) => ({ default: module.BulkOwnerTools })));
 const RemoveStyleDialog = lazy(() => import("./OwnerTools").then((module) => ({ default: module.RemoveStyleDialog })));
 const ListsDock = lazy(() => import("./OwnerTools").then((module) => ({ default: module.ListsDock })));
+// The art director's organising tools: new location, new style, add frames.
+const NewFolderDialog = lazy(() => import("./ArtDirector").then((module) => ({ default: module.NewFolderDialog })));
+const NewStyleDialog = lazy(() => import("./ArtDirector").then((module) => ({ default: module.NewStyleDialog })));
+const AddFramesDialog = lazy(() => import("./ArtDirector").then((module) => ({ default: module.AddFramesDialog })));
 
 type Args = { versionId?: Id<"reviewVersions">; draft?: boolean; asDirector?: boolean };
 
@@ -184,13 +189,16 @@ function initialView(search: string, page: ReviewPage): ViewState {
     round: parsed.round ?? "",
     open: parsed.open && index.byCode.has(parsed.open) ? parsed.open : "",
     mode,
+    kind: parsed.kind ?? "all",
   };
 }
 
 const SIZE_STEPS: GridSize[] = ["s", "m", "l"];
 
 type Flash = { key: string; x: number; y: number; label: string; tone: "like" | "dislike" | "list" | "plain"; color?: string };
-type Toast = { key: number; text: string; error?: boolean };
+type Toast = { key: number; text: string; error?: boolean; action?: { label: string; run: () => void } };
+// The art director's open dialog: a new folder, a new style, or adding frames.
+type ArtDialog = { kind: "folder" } | { kind: "style" } | { kind: "add"; styleId?: string; files?: File[] };
 type Pending = Map<string, { verdict: Verdict | null; seq: number }>;
 type FeedbackRow = ReviewFeedback["verdicts"][number];
 
@@ -500,7 +508,23 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       }));
   }, [scope, page.styles, index, isArchived]);
 
-  const styled = useMemo(() => (style ? scope.filter((item) => item.styleId === style.id) : scope), [scope, style]);
+  const styleScoped = useMemo(() => (style ? scope.filter((item) => item.styleId === style.id) : scope), [scope, style]);
+  // Stylistic or references (Michael, 10 Dec 2026): counted before the kind
+  // is applied, so the switch reads how many of each are on screen.
+  const kindCounts = useMemo(() => {
+    const counts: Record<FrameKind, number> = { all: 0, stylistic: 0, references: 0 };
+    for (const item of styleScoped) {
+      if (isArchived(item.assetId)) continue;
+      counts.all += 1;
+      if (item.stage === "concept") counts.references += 1;
+      else counts.stylistic += 1;
+    }
+    return counts;
+  }, [styleScoped, isArchived]);
+  const styled = useMemo(
+    () => (view.kind === "all" ? styleScoped : styleScoped.filter((item) => kindShows(view.kind, item.stage))),
+    [styleScoped, view.kind],
+  );
 
   const passes = useCallback((item: ReviewItem, filter: FeedbackFilter) => {
     const archived = isArchived(item.assetId);
@@ -603,24 +627,19 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     return [{ key: "frames", items: visible }];
   }, [byStyleView, listView, folder, activeFantasyWorld, style, visible, page.styles, index, view.section, isOwner, recipeByStyle]);
 
-  // Locations split into Concept (Seedream composition) and Final (Midjourney
-  // look) inside every group (Michael, 8 Dec 2026). In Fantasies, split any
-  // group that mixes Concept and Final frames so Seedream shots sit cleanly apart.
+  // Every group splits into References (Seedream compositions and details)
+  // and Stylistic (Midjourney / Niji looks) (Michael, 8 and 10 Dec 2026; first
+  // only Locations). The order is stable inside a kind, so the open view and
+  // the keys step through the same bands. One kind on screen needs no bands.
   const groups = useMemo<GridGroup[]>(() => {
-    if ((view.section !== "locations" && view.section !== "fantasies") || listView) return baseGroups;
+    if (view.kind !== "all" || listView) return baseGroups;
     const rank = (item: ReviewItem) => (item.stage === "concept" ? 0 : item.stage === "final" ? 1 : 2);
-    return baseGroups.map((group) => {
-      const hasConcept = group.items.some((item) => item.stage === "concept");
-      const hasFinal = group.items.some((item) => item.stage === "final");
-      const useStages = view.section === "locations" || (hasConcept && hasFinal);
-      if (!useStages) return group;
-      return {
-        ...group,
-        stages: true,
-        items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
-      };
-    });
-  }, [baseGroups, view.section, listView]);
+    return baseGroups.map((group) => ({
+      ...group,
+      stages: true,
+      items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
+    }));
+  }, [baseGroups, view.kind, listView]);
 
   // The open view steps through the style a frame was opened in.
   const bookScope = useMemo(() => {
@@ -653,12 +672,13 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
 
-  const toast = useCallback((text: string, error = false) => {
+  const toast = useCallback((text: string, error = false, action?: Toast["action"]) => {
     seq.current += 1;
     const key = seq.current;
-    setToasts((current) => [...current.slice(-2), { key, text, error }]);
-    window.setTimeout(() => setToasts((current) => current.filter((row) => row.key !== key)), 3500);
+    setToasts((current) => [...current.slice(-2), { key, text, error, action }]);
+    window.setTimeout(() => setToasts((current) => current.filter((row) => row.key !== key)), action ? 7000 : 3500);
   }, []);
+  const dismissToast = useCallback((key: number) => setToasts((current) => current.filter((row) => row.key !== key)), []);
 
   const flash = useCallback((ids: string[], label: string, tone: Flash["tone"], color?: string) => {
     seq.current += 1;
@@ -1212,9 +1232,30 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     targetRef.current = nextId;
   }, []);
 
+  // Owner, M on a frame: its Midjourney job in a new tab. The tab opens inside
+  // the key press (a browser lets only that through) and is pointed at the job
+  // once the link is read; a frame from another model closes it again.
+  const convex = useConvex();
+  const openMidjourney = useCallback((assetId: string) => {
+    const tab = window.open("", "_blank");
+    const fail = (text: string) => {
+      tab?.close();
+      toast(text, true);
+    };
+    convex
+      .query(api.review.midjourneyJob, { slug, assetId: assetId as Id<"assets"> })
+      .then((url) => {
+        if (!url) return fail("This frame has no Midjourney job.");
+        if (!tab) return fail("The browser blocked the new tab. Open the frame and click Open in Midjourney.");
+        tab.opener = null;
+        tab.location.href = url;
+      })
+      .catch(() => fail("Could not read its Midjourney job."));
+  }, [convex, slug, toast]);
+
   // Keys on the hovered frame (the open view handles its own keys).
   const keys = useRef({
-    open: false, isOwner: false, targets, applyVerdict, applyApprove, applyArchive, openFrame, clearSelection, moveActive, toggleList, stepRound,
+    open: false, isOwner: false, targets, openMidjourney, applyVerdict, applyApprove, applyArchive, openFrame, clearSelection, moveActive, toggleList, stepRound,
     selectedSize: 0, selectAll: () => {}, compose: () => {}, stepSize: (delta: number) => { void delta; }, stepStyle: (delta: number) => { void delta; },
   });
   useEffect(() => {
@@ -1222,6 +1263,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       open: Boolean(view.open),
       isOwner,
       targets,
+      openMidjourney,
       applyVerdict,
       applyApprove,
       applyArchive,
@@ -1271,6 +1313,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         state.stepRound(key === "]" ? 1 : -1);
       } else if (key === "?") {
         document.querySelector<HTMLButtonElement>(".rv-bar-r .rv-btn.round")?.click();
+      } else if (state.isOwner && key === "m") {
+        const ids = state.targets();
+        if (ids.length === 1) state.openMidjourney(ids[0]!);
       } else if (state.isOwner && (key === "d" || key === "2")) {
         // The art director discards (the gallery's archive); dislike is the director's.
         const ids = state.targets();
@@ -1309,6 +1354,128 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // ---------------------------------------------------------- art director: organise
+  // References hidden from everyone else, kept on the project; the switch
+  // answers at once and the live page settles it.
+  const setReferencesHiddenMutation = useMutation(api.review.setReferencesHidden);
+  const [hiddenOverride, setHiddenOverride] = useState<boolean | null>(null);
+  const referencesHidden = isOwner ? hiddenOverride ?? Boolean(page.project.referencesHidden) : false;
+  const onReferencesHidden = useCallback((hidden: boolean) => {
+    setHiddenOverride(hidden);
+    setReferencesHiddenMutation({ slug, hidden })
+      .then(() => toast(hidden
+        ? `References hidden · ${audience.name} and the producers see only stylistic frames`
+        : `References shown · ${audience.name} and the producers see them again`))
+      .catch((error) => toast(errorText(error), true))
+      .finally(() => setHiddenOverride(null));
+  }, [setReferencesHiddenMutation, slug, toast, audience.name]);
+  const onKind = useCallback((kind: FrameKind) => {
+    changeView({ kind });
+    window.scrollTo({ top: 0 });
+  }, [changeView]);
+
+  // Move frames to another folder (drag onto the left nav, or Undo). The
+  // draft on screen moves at once; the server settles it.
+  const queryArgsRef = useRef(queryArgs);
+  useEffect(() => { queryArgsRef.current = queryArgs; }, [queryArgs]);
+  const updateItemsMutation = useMutation(api.review.updateItems).withOptimisticUpdate((store, mutationArgs) => {
+    if (!mutationArgs.folderId) return;
+    const current = store.getQuery(api.review.page, queryArgsRef.current);
+    if (!current || "denied" in current) return;
+    const shown = current.versions.find((row) => row.id === current.versionId);
+    if (!shown?.isDraft) return;
+    const ids = new Set<string>(mutationArgs.itemIds);
+    store.setQuery(api.review.page, queryArgsRef.current, {
+      ...current,
+      items: current.items.map((item) => (ids.has(item.id) ? { ...item, folderId: mutationArgs.folderId! } : item)),
+    });
+  });
+  const visibleByAsset = useMemo(() => new Map(visible.map((item) => [item.assetId as string, item])), [visible]);
+  const dragIds = useRef<string[]>([]);
+  const onDragFrames = useCallback((ids: string[], data: DataTransfer) => {
+    dragIds.current = ids;
+    data.effectAllowed = "move";
+    data.setData(FRAMES_DRAG, ids.join(","));
+    // A small label follows the pointer instead of the whole frame.
+    const ghost = document.createElement("div");
+    ghost.className = "rv-drag-ghost";
+    ghost.textContent = ids.length > 1 ? `Move ${ids.length} frames` : `Move ${index.byAsset.get(ids[0]!)?.code ?? "frame"}`;
+    document.body.appendChild(ghost);
+    data.setDragImage(ghost, 14, 14);
+    window.setTimeout(() => ghost.remove(), 0);
+    document.querySelector(".rv")?.setAttribute("data-dragframes", "");
+  }, [index]);
+  const onDragEnd = useCallback(() => {
+    document.querySelector(".rv")?.removeAttribute("data-dragframes");
+  }, []);
+  const onDropFrames = useCallback((folderId: string) => {
+    document.querySelector(".rv")?.removeAttribute("data-dragframes");
+    const target = index.folderById.get(folderId);
+    const ids = dragIds.current;
+    dragIds.current = [];
+    if (!target || ids.length === 0) return;
+    const items = ids.map((id) => visibleByAsset.get(id) ?? index.byAsset.get(id)).filter((item): item is ReviewItem => Boolean(item));
+    const moving = items.filter((item) => item.folderId !== folderId);
+    if (moving.length === 0) {
+      toast(`Already in ${target.name}.`);
+      return;
+    }
+    const itemIds = moving.map((item) => item.id);
+    const draftLabel = page.versions.find((row) => row.isDraft)?.label;
+    flash(moving.map((item) => item.assetId), moving.length > 1 ? `To ${target.name} · ${moving.length}` : `To ${target.name}`, "plain");
+    clearSelection();
+    updateItemsMutation({ slug, itemIds, folderId: folderId as Id<"reviewFolders"> })
+      .then((result) => {
+        const later = shownVersion?.isDraft ? "" : ` · lands in ${result.draftLabel ?? draftLabel ?? "the next round"}`;
+        toast(`${plural(result.changed, "frame")} moved to ${target.name}${later}`, false, {
+          label: "Undo",
+          run: () => {
+            const byFolder = new Map<string, Id<"reviewItems">[]>();
+            for (const row of result.before) byFolder.set(row.folderId, [...(byFolder.get(row.folderId) ?? []), row.itemId]);
+            void Promise.all([...byFolder].map(([from, back]) => updateItemsMutation({ slug, itemIds: back, folderId: from as Id<"reviewFolders"> })))
+              .then(() => toast("Moved back."))
+              .catch((error) => toast(errorText(error), true));
+          },
+        });
+      })
+      .catch((error) => toast(errorText(error), true));
+  }, [index, visibleByAsset, toast, page.versions, flash, clearSelection, updateItemsMutation, slug, shownVersion]);
+
+  // New folder, new style, add frames.
+  const [artDialog, setArtDialog] = useState<ArtDialog | null>(null);
+  const closeArtDialog = useCallback(() => setArtDialog(null), []);
+  const onNewFolder = useCallback(() => setArtDialog({ kind: "folder" }), []);
+  const onNewStyle = useCallback(() => setArtDialog({ kind: "style" }), []);
+  const onFolderCreated = useCallback((section: ReviewSection, folderSlug: string) => {
+    setViewingList(null);
+    changeView({ section, folder: folderSlug, mode: "folders" }, { clear: true });
+  }, [changeView]);
+  const onStyleCreated = useCallback((styleId: Id<"worldStyles">) => {
+    // A new style is empty: offer to fill it right away.
+    window.setTimeout(() => setArtDialog({ kind: "add", styleId }), 60);
+  }, []);
+  // Pictures dropped from the computer anywhere on the page open Add frames.
+  const [fileOver, setFileOver] = useState(false);
+  const fileDrop = isOwner
+    ? {
+        onDragOver: (event: React.DragEvent) => {
+          if (artDialog || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          if (!fileOver) setFileOver(true);
+        },
+        onDragLeave: (event: React.DragEvent) => {
+          if (!event.relatedTarget || !(event.currentTarget as Element).contains(event.relatedTarget as Node)) setFileOver(false);
+        },
+        onDrop: (event: React.DragEvent) => {
+          if (artDialog || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setFileOver(false);
+          const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith("image/") || file.type.startsWith("video/"));
+          if (files.length) setArtDialog({ kind: "add", files });
+        },
+      }
+    : {};
 
   // ---------------------------------------------------------- owner
   const markSeen = useMutation(api.review.markFeedbackSeen);
@@ -1458,6 +1625,20 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }));
   const modeFolderLabel = inFantasies ? (activeFantasyWorld ? "Layers" : "Worlds") : sectionLabel;
   const modeSwitch = useMemo(() => <ModeSwitch mode={view.mode} folderLabel={modeFolderLabel} onMode={onMode} />, [view.mode, modeFolderLabel, onMode]);
+  // The kind switch shows once there is a choice: references on screen, or
+  // always for the art director (his eye hides them from everyone else).
+  const kindSwitch = useMemo(
+    () => (isOwner || kindCounts.references > 0 || view.kind !== "all"
+      ? <KindSwitch kind={view.kind} counts={kindCounts} onKind={onKind} hidden={referencesHidden} onHidden={isOwner ? onReferencesHidden : undefined} />
+      : null),
+    [isOwner, kindCounts, view.kind, onKind, referencesHidden, onReferencesHidden],
+  );
+  // Where Add frames lands by default: the folder and style on screen, the kind shown.
+  const addDefaults = {
+    folderId: folder?.id ?? activeFantasyWorld?.folders[0]?.id ?? index.folders.find((row) => row.section === view.section)?.id,
+    styleId: style?.id,
+    stage: view.kind === "references" ? "concept" as const : view.kind === "stylistic" ? "final" as const : null,
+  };
 
   return (
     <div
@@ -1466,6 +1647,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       data-realm={inFantasies ? "fantasies" : undefined}
       data-size={view.size}
       data-nav={navOpen ? "" : undefined}
+      {...fileDrop}
     >
       <StyleTalkContext.Provider value={styleTalk}>
       <>
@@ -1485,6 +1667,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         onFolder={onFolder}
         onFantasyWorld={onFantasyWorld}
         footer={footer}
+        onDropFrames={isOwner ? onDropFrames : undefined}
+        onNewFolder={isOwner ? onNewFolder : undefined}
       />
       {navOpen ? <div className="rv-scrim" onClick={() => setNavOpen(false)} /> : null}
 
@@ -1514,6 +1698,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           onStyleVerdict={canVote ? applyStyleVerdict : undefined}
           bell={isPreview ? undefined : bell}
           modeSwitch={modeSwitch}
+          kindSwitch={kindSwitch}
+          onNewStyle={isOwner ? onNewStyle : undefined}
           onTour={startTour}
         />
 
@@ -1560,6 +1746,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                   />
                 </div>
               ) : null}
+              {isOwner && !listView ? (
+                <button type="button" className="rv-btn rv-head-add" onClick={() => setArtDialog({ kind: "add" })} title="Add pictures from your computer or the gallery">
+                  <Plus size={12} />
+                  Add frames
+                </button>
+              ) : null}
               {listView ? (
                 <button type="button" className="x" onClick={() => onViewList(null)}>Back to folders</button>
               ) : null}
@@ -1597,7 +1789,11 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                   : "No frame matches this filter"}
                 {!scopeEmpty ? (
                   <div style={{ marginTop: 16 }}>
-                    <button type="button" className="rv-btn" onClick={() => onFilter("all")}>Show all frames</button>
+                    <button type="button" className="rv-btn" onClick={() => { onFilter("all"); if (view.kind !== "all") onKind("all"); }}>Show all frames</button>
+                  </div>
+                ) : isOwner ? (
+                  <div style={{ marginTop: 16 }}>
+                    <button type="button" className="rv-btn" onClick={() => setArtDialog({ kind: "add" })}><Plus size={12} /> Add frames here</button>
                   </div>
                 ) : null}
               </div>
@@ -1624,6 +1820,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                 styleCopy={isOwner ? styleCopy : undefined}
                 onStyleVerdict={canVote ? applyStyleVerdict : undefined}
                 styleNames={styleNames}
+                referencesHidden={referencesHidden}
+                onDragFrames={isOwner ? onDragFrames : undefined}
+                onDragEnd={isOwner ? onDragEnd : undefined}
               />
             )}
           </div>
@@ -1743,9 +1942,45 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       {toasts.length ? (
         <div className="rv-toasts" role="status">
           {toasts.map((row) => (
-            <div key={row.key} className={`rv-toast${row.error ? " err" : ""}`}>{row.text}</div>
+            <div key={row.key} className={`rv-toast${row.error ? " err" : ""}${row.action ? " act" : ""}`}>
+              {row.text}
+              {row.action ? (
+                <button type="button" onClick={() => { dismissToast(row.key); row.action!.run(); }}>{row.action.label}</button>
+              ) : null}
+            </div>
           ))}
         </div>
+      ) : null}
+
+      {isOwner && fileOver && !artDialog ? (
+        <div className="rv-filedrop" aria-hidden="true">
+          <b>Drop to add frames</b>
+          <span>{folder ? folder.name : `${sectionLabel}`}{style ? ` · ${style.label}` : ""}</span>
+        </div>
+      ) : null}
+
+      {isOwner && artDialog ? (
+        <Suspense fallback={null}>
+          {artDialog.kind === "folder" ? (
+            <NewFolderDialog slug={slug} section={view.section} folders={index.folders} onClose={closeArtDialog} onCreated={onFolderCreated} onToast={toast} />
+          ) : artDialog.kind === "style" ? (
+            <NewStyleDialog slug={slug} onClose={closeArtDialog} onCreated={onStyleCreated} onToast={toast} />
+          ) : (
+            <AddFramesDialog
+              slug={slug}
+              mediaBase={page.mediaBase}
+              folders={index.folders}
+              styles={page.styles}
+              folderId={addDefaults.folderId}
+              styleId={artDialog.styleId ?? addDefaults.styleId}
+              stage={addDefaults.stage}
+              roundLabel={page.versions.find((row) => row.isDraft)?.label}
+              files={artDialog.files}
+              onClose={closeArtDialog}
+              onToast={toast}
+            />
+          )}
+        </Suspense>
       ) : null}
 
       {touring ? <Tour steps={tourSteps} onClose={endTour} /> : null}

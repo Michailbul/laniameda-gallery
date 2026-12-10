@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- this page is also served on another domain through a rewrite, so it uses plain <img> with srcset, never next/image. */
 
 import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { LIST_COLORS, mediaUrl, srcSetOf, thumbAtLeast, type ListKey, type ReviewItem, type Verdict } from "@/lib/review-client";
+import { KIND_LABEL, KIND_LINE, LIST_COLORS, mediaUrl, srcSetOf, thumbAtLeast, type ListKey, type ReviewItem, type Verdict } from "@/lib/review-client";
 import { Check } from "./icons";
 import { templateWords } from "@/lib/mj-recipe";
 import { CopyText, RecipeSpec, type StyleRecipeRows } from "./Recipe";
@@ -25,16 +25,17 @@ export type GridGroup = {
   /** Owner only: the style's main recipe (keywords, model, moodboards, profiles, settings), under its heading. */
   recipe?: StyleRecipeRows[number]["recipes"][number];
   items: ReviewItem[];
-  /** Split the frames into Concept (Seedream) and Final (Midjourney) bands. */
+  /** Split the frames into References (Seedream) and Stylistic (Midjourney / Niji) bands. */
   stages?: boolean;
 };
 
-// Concept and final (Michael, 8 Dec 2026): inside a place, the Seedream
-// concepts (composition, structure) sit apart from the Midjourney finals.
+// References and stylistic frames (Michael, 8 and 10 Dec 2026): inside every
+// folder and style, the Seedream references (compositions, angles, details)
+// sit apart from the Midjourney / Niji looks.
 const STAGE_BANDS = [
-  { key: "concept", title: "Concept", line: "Composition and structure · Seedream" },
-  { key: "final", title: "Final", line: "The finished look · Midjourney" },
-  { key: "other", title: "Other", line: "Not marked yet" },
+  { key: "concept", title: KIND_LABEL.concept, line: KIND_LINE.concept },
+  { key: "final", title: KIND_LABEL.final, line: KIND_LINE.final },
+  { key: "other", title: "Unmarked", line: "Neither model says; select and set its kind" },
 ] as const;
 const stageKey = (item: ReviewItem) => item.stage ?? "other";
 
@@ -92,6 +93,11 @@ type GridProps = {
    * else), shown on the tile on hover only.
    */
   styleNames?: Map<string, string>;
+  /** Owner only: references are hidden from everyone else (their band says so). */
+  referencesHidden?: boolean;
+  /** Owner only: frames can be dragged onto a folder in the left nav. */
+  onDragFrames?: (ids: string[], data: DataTransfer) => void;
+  onDragEnd?: () => void;
 };
 
 const PER_ROW = { s: 5, m: 3, l: 2 } as const;
@@ -143,7 +149,7 @@ function bandsOf(group: GridGroup, items: Placed[]): Array<{ key: string; title?
 }
 
 export function Grid(props: GridProps) {
-  const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames } = props;
+  const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames, referencesHidden, onDragFrames, onDragEnd } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
@@ -304,6 +310,21 @@ export function Grid(props: GridProps) {
     window.addEventListener("pointercancel", up);
   }, [onBox, onClear]);
 
+  // Drag frames to a folder in the left nav (owner): the frame under the
+  // pointer, or every selected frame when it is one of them. Shift + drag
+  // stays the box selection.
+  const onDragStart = useCallback((event: React.DragEvent) => {
+    const tile = (event.target as Element).closest<HTMLElement>("[data-id]");
+    if (!onDragFrames || !tile || event.shiftKey) {
+      event.preventDefault();
+      return;
+    }
+    const id = tile.dataset.id!;
+    const current = selectedRef.current;
+    const ids = current.has(id) ? [...current] : [id];
+    onDragFrames(ids, event.dataTransfer);
+  }, [onDragFrames]);
+
   // ------------------------------------------------------------ render
 
   const sections: Array<{ group: GridGroup; base: number; items: Array<{ item: ReviewItem; position: number }> }> = [];
@@ -323,6 +344,8 @@ export function Grid(props: GridProps) {
       onPointerLeave={onPointerLeave}
       onPointerDown={onPointerDown}
       onClick={onClick}
+      onDragStart={onDragFrames ? onDragStart : undefined}
+      onDragEnd={onDragFrames ? onDragEnd : undefined}
     >
       {sections.map(({ group, base, items }) => (
         <section key={group.key} className="rv-sec">
@@ -360,6 +383,7 @@ export function Grid(props: GridProps) {
                   <span className="t">{band.title}</span>
                   <span className="l">{band.line}</span>
                   <span className="n">{band.count}</span>
+                  {referencesHidden && band.key === "concept" ? <span className="hid">Only you see these</span> : null}
                 </div>
               ) : null}
               <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
@@ -387,6 +411,7 @@ export function Grid(props: GridProps) {
                       selected={selected.has(item.assetId)}
                       canVote={canVote}
                       isOwner={isOwner}
+                      draggable={Boolean(onDragFrames)}
                       // A section that is one style already says it in its heading.
                       styleName={item.styleId && !group.styleId ? styleNames?.get(item.styleId) : undefined}
                     />
@@ -462,13 +487,14 @@ type TileProps = {
   selected: boolean;
   canVote: boolean;
   isOwner: boolean;
+  draggable?: boolean;
   styleName?: string;
 };
 
 const MAX_FACES = 4;
 
 const Tile = memo(function Tile(props: TileProps) {
-  const { item, mediaBase, sizes, eager, high, far, verdict, mine, faces, lists, people, comments, fresh, archived, approved, approving, selected, canVote, isOwner, styleName } = props;
+  const { item, mediaBase, sizes, eager, high, far, verdict, mine, faces, lists, people, comments, fresh, archived, approved, approving, selected, canVote, isOwner, draggable, styleName } = props;
   const ratio = item.width / Math.max(1, item.height);
   const poster = thumbAtLeast(item.thumbs, 960);
   const [playing, setPlaying] = useState(false);
@@ -492,6 +518,7 @@ const Tile = memo(function Tile(props: TileProps) {
       data-arch={archived ? "" : undefined}
       data-ok={approved && !archived ? "" : undefined}
       data-far={far ? "" : undefined}
+      draggable={draggable || undefined}
       style={{ "--ar": ratio.toFixed(4) } as React.CSSProperties}
       onPointerEnter={isVideo ? () => setPlaying(true) : undefined}
       onPointerLeave={isVideo ? () => setPlaying(false) : undefined}

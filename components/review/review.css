@@ -1608,7 +1608,6 @@ button.rv-bk-round:hover, .rv-bk-round[aria-expanded="true"] { color: var(--text
 .rv-band-h .l { font: 400 12px/1.3 var(--sans); color: var(--muted); }
 .rv-band-h .n { font: 500 10.5px/1 var(--mono); color: var(--faint); }
 
-
 /* ============================================================================
    FANTASIES · ANTHOLOGY STUDIO (Michael, 10 Dec 2026)
    Dedicated glowing purplish Cassandra imagination realm: standalone portal
@@ -2291,4 +2290,95 @@ body:has([data-realm="fantasies"]) {
   .rv-fan-cards { grid-template-columns: 1fr; }
   .rv-fan-card-facets { gap: 4px; padding: 8px; }
   .rv-fan-facet-chip { font-size: 10px; padding: 0 5px; }
+}
+
+/* Owner: the frame's Midjourney job, one click (or M) away */
+.rv-made-foot a.mj { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.rv-made-foot a.mj kbd { min-width: 13px; height: 13px; padding: 0 3px; border-radius: 3px; font-size: 8px; border-color: rgba(var(--ink), 0.3); background: transparent; color: var(--muted); }
+/* ------------------------------------------------------------ stylistic · references (Michael, 10 Dec 2026)
+   The kind switch sits next to the mode switch in the same pill language;
+   the art director's eye at its end keeps references from everyone else. */
+.rv-kind button { display: inline-flex; align-items: center; gap: 6px; }
+.rv-kind .c { font: 500 9.5px/1 var(--mono); letter-spacing: 0; opacity: 0.55; }
+.rv-kind button[aria-pressed="true"] .c { opacity: 0.7; }
+.rv-kind .eye { width: 28px; padding: 0; justify-content: center; margin-left: 2px; color: var(--muted); }
+.rv-kind .eye[data-off] { color: var(--glow); background: rgba(232, 168, 56, 0.12); }
+.rv-kind .eye[aria-pressed="true"] { background: rgba(232, 168, 56, 0.12); color: var(--glow); }
+.rv-band-h .hid { font: 500 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--glow); }
+.rv-band-h .hid::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--glow); vertical-align: 1px; }
+
+/* ------------------------------------------------------------ art director: organise */
+.rv-folder-new { color: var(--faint); margin-top: 6px; }
+.rv-folder-new .ic { color: var(--faint); }
+.rv-folder-new:hover, .rv-folder-new:hover .ic { color: var(--text); }
+/* Dragging frames: every folder can take them; the one under the pointer lights up. */
+.rv[data-dragframes] .rv-folder:not(.rv-folder-all):not(.rv-folder-new) { box-shadow: inset 0 0 0 1px var(--line); }
+.rv-folder[data-drop] { background: var(--text) !important; color: var(--bg) !important; box-shadow: none !important; }
+.rv-folder[data-drop] .ic, .rv-folder[data-drop] .n { color: var(--bg) !important; opacity: 1; }
+.rv-drag-ghost { position: fixed; top: -100px; left: -100px; padding: 8px 12px; border-radius: 999px; background: var(--text, #fff4ea); color: var(--bg, #0a0805); font: 600 11px/1 var(--mono, ui-monospace); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.rv-t[draggable="true"] { -webkit-user-drag: element; }
+
+.rv-style-new .cv { display: grid; place-items: center; opacity: 1; color: var(--faint); background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.rv-style-new:hover .cv { color: var(--text); box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.42); }
+.rv-head-add { flex: none; margin-bottom: 2px; }
+.rv-head > div:first-child + .rv-head-add { margin-left: auto; }
+
+.rv-toast.act { display: inline-flex; align-items: center; gap: 14px; pointer-events: auto; animation-duration: 7s; }
+.rv-toast.act button { font: 600 10.5px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--glow); }
+.rv-toast.act button:hover { color: var(--text); }
+
+.rv-filedrop { position: fixed; inset: 12px; z-index: 95; display: grid; place-content: center; gap: 8px; text-align: center; border-radius: 18px; border: 1px dashed rgba(var(--ink), 0.5); background: rgba(var(--ground), 0.78); pointer-events: none; }
+.rv-filedrop b { font: 800 22px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+.rv-filedrop span { font: 500 10.5px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+
+/* Dialogs: new folder, new style, add frames */
+.rv-ad { max-height: min(90vh, 860px); overflow-y: auto; }
+.rv-ad.wide { width: min(900px, 100%); }
+.rv-form { display: flex; flex-direction: column; gap: 12px; }
+.rv-input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(var(--ground), 0.5); color: var(--text); font: 400 14px/1.35 var(--sans); letter-spacing: 0; text-transform: none; outline: none; transition: border-color 0.15s; }
+.rv-input:focus { border-color: rgba(var(--ink), 0.5); }
+.rv-input::placeholder { color: var(--faint); }
+select.rv-input { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, rgba(var(--ink), 0.5) 50%), linear-gradient(-45deg, transparent 50%, rgba(var(--ink), 0.5) 50%); background-position: right 15px top 50%, right 11px top 50%; background-size: 4px 4px; background-repeat: no-repeat; }
+select.rv-input option, select.rv-input optgroup { background: var(--panel); color: var(--text); }
+textarea.rv-input { resize: vertical; min-height: 64px; }
+.rv-kindpick { align-self: flex-start; }
+.rv-kindpick button { width: auto; padding: 0 12px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.rv-ad-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.rv-ad-where { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.rv-ad-foot { align-items: center; }
+.rv-ad-note { margin-right: auto; font: 500 10px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.rv-drop { border-radius: 14px; border: 1px dashed var(--line-2); min-height: 260px; display: flex; transition: border-color 0.15s, background 0.15s; }
+.rv-drop[data-over] { border-color: rgba(var(--ink), 0.6); background: var(--hover); }
+.rv-drop-empty { flex: 1; display: grid; place-content: center; gap: 8px; text-align: center; color: var(--muted); }
+.rv-drop-empty b { font: 800 18px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.rv-drop-empty span { font: 500 10px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+.rv-drop-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; padding: 8px; align-content: start; }
+.rv-drop-grid figure { position: relative; margin: 0; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--surface); }
+.rv-drop-grid img, .rv-drop-grid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rv-drop-grid figure button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: rgba(var(--raised), 0.9); color: var(--text); font: 600 14px/1 var(--sans); opacity: 0; transition: opacity 0.15s; }
+.rv-drop-grid figure:hover button { opacity: 1; }
+.rv-drop-more { aspect-ratio: 4 / 3; border-radius: 8px; border: 1px dashed var(--line-2); font: 500 10.5px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.rv-drop-more:hover { color: var(--text); border-color: rgba(var(--ink), 0.42); }
+.rv-pick { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.rv-pick-shelves { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.rv-pick-shelves button { flex: none; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); font: 500 10px/1 var(--mono); letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; }
+.rv-pick-shelves button:hover { color: var(--text); }
+.rv-pick-shelves button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.rv-pick-shelves span { margin-left: 6px; opacity: 0.55; }
+.rv-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 4px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
+.rv-pick-t { position: relative; aspect-ratio: 16 / 11; border-radius: 6px; overflow: hidden; background: var(--surface); }
+.rv-pick-t img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.15s; }
+.rv-pick-t:hover img { opacity: 0.85; }
+.rv-pick-t[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); }
+.rv-pick-t[aria-pressed="true"] img { opacity: 0.7; }
+.rv-pick-t .cd, .rv-pick-t .in, .rv-pick-t .kd { position: absolute; padding: 3px 6px; border-radius: 999px; font: 500 9px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; background: rgba(var(--ground), 0.72); color: var(--text); }
+.rv-pick-t .cd { left: 4px; bottom: 4px; opacity: 0; transition: opacity 0.15s; }
+.rv-pick-t:hover .cd { opacity: 1; }
+.rv-pick-t .in { left: 4px; top: 4px; color: var(--glow); }
+.rv-pick-t .kd { right: 4px; bottom: 4px; color: var(--muted); }
+.rv-pick-t .ok { position: absolute; right: 5px; top: 5px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--bg); }
+.rv-pick-empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; font: 500 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+@media (max-width: 720px) {
+  .rv-ad-where { grid-template-columns: 1fr; }
+  .rv-kind .c { display: none; }
 }

@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -8,11 +9,13 @@ import { buildR2PublicUrl } from "./r2_url";
 import { archiveAsset, archiveEntryOf, archivedLookup, restoreAsset } from "./assetArchiveCore";
 import { assetFolderIds, worldsOfAsset } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
+import { saveStyleCore } from "./worldStyles";
 import {
   reviewRoleValidator, reviewSectionValidator, reviewStyleEntryValidator,
   reviewStageValidator, reviewVerdictValidator, reviewVersionStatusValidator,
 } from "./reviewValidators";
 import { stageOfModel, type ReviewStage } from "../lib/review-stage";
+import { midjourneyJobUrl } from "../lib/midjourney-job";
 
 // Director review. Two kinds of caller:
 //   - the owner: a gallery session or agent token (sub = ownerUserId), or a
@@ -44,6 +47,13 @@ const stageField = (row: { stage?: ReviewStage }, asset?: { modelName?: string }
   const stage = row.stage ?? stageOfModel(asset?.modelName);
   return stage ? { stage } : {};
 };
+
+/**
+ * A reference or composition (the Seedream concept stage) that the art
+ * director has hidden from everyone else (project.referencesHidden).
+ */
+const hiddenReference = (project: Project, row: { stage?: ReviewStage }, asset?: { modelName?: string } | null) =>
+  Boolean(project.referencesHidden) && (row.stage ?? stageOfModel(asset?.modelName)) === "concept";
 
 // The six-character code (Michael's explorer convention) can repeat: Convex
 // ids share their last characters. Frames whose code clashes inside one list
@@ -242,6 +252,8 @@ const pageValidator = v.object({
     subtitle: v.optional(v.string()),
     publicUrl: v.optional(v.string()),
     feedbackSeenAt: v.optional(v.number()),
+    // Owner only: references and compositions are hidden from everyone else.
+    referencesHidden: v.optional(v.boolean()),
   }),
   styles: v.array(v.object({
     id: v.id("worldStyles"),
@@ -356,6 +368,8 @@ export const page = query({
         if (!asset) continue;
         // A held frame is the owner's alone: never on a reviewer's page.
         if (row.held && !isOwner) continue;
+        // References hidden by the art director: only he sees them.
+        if (!isOwner && hiddenReference(project, row, asset)) continue;
         // Archived (D) frames are out of the review: the owner sees them
         // grayed out, everyone else (and the owner's director preview) not at all.
         const archived = await isArchivedAsset(row.assetId);
@@ -429,7 +443,9 @@ export const page = query({
     for (const entry of entries) {
       const style = await ctx.db.get(entry.styleId);
       if (!style) continue;
-      if (entry.hidden && !items.some((item) => item.styleId === entry.styleId)) continue;
+      // A hidden style with no frames is the owner's alone (a style he just
+      // made shows in his pickers before it has frames).
+      if (entry.hidden && !isOwner && !items.some((item) => item.styleId === entry.styleId)) continue;
       let cover: string | undefined;
       const coverId = style.coverAssetIds[0];
       const coverAsset = coverId ? await ctx.db.get(coverId) : null;
@@ -469,6 +485,7 @@ export const page = query({
         subtitle: project.subtitle,
         publicUrl: project.publicUrl,
         feedbackSeenAt: isOwner ? project.feedbackSeenAt : undefined,
+        referencesHidden: isOwner && project.referencesHidden ? true : undefined,
       },
       styles,
       folders,
@@ -1804,6 +1821,7 @@ export const itemDetail = query({
       fileName: asset.fileName,
       modelName: asset.modelName,
       sourceUrl: asset.sourceUrl,
+      midjourneyUrl: midjourneyJobUrl(asset),
       description: asset.agentDescription ?? asset.description,
       prompt: prompt?.text,
       midjourney: asset.midjourneyMetadata,
@@ -1811,6 +1829,23 @@ export const itemDetail = query({
       style: style ? { id: style._id, name: style.name, line: style.line, recipes: await styleRecipeSummary(ctx, style) } : null,
       galleryUrl: `https://gallery.laniameda.com/?asset=${asset._id}`,
     };
+  },
+});
+
+/**
+ * Owner: the Midjourney job page a frame came from, for the grid's M key
+ * (the lightbox reads it from itemDetail). Null for anyone else and for
+ * frames that never came from Midjourney.
+ */
+export const midjourneyJob = query({
+  args: { slug: v.string(), assetId: v.id("assets") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const { project, viewer } = await requireViewer(ctx, args.slug);
+    if (viewer.role !== "owner") return null;
+    const asset = await ctx.db.get(args.assetId);
+    if (!asset || !canActorAccessOwnerUserId(project.ownerUserId, asset.ownerUserId)) return null;
+    return midjourneyJobUrl(asset) ?? null;
   },
 });
 
@@ -2011,7 +2046,7 @@ export const upsertProject = signedOwnerMutation({
 });
 
 /** Create or edit a folder (a location, a character, later a scene). */
-export const upsertFolder = signedOwnerMutation({
+export const upsertFolder = reviewOwnerMutation({
   args: {
     ...ownerArgs,
     folderId: v.optional(v.id("reviewFolders")),
@@ -2121,7 +2156,7 @@ const assertProjectStyle = (project: Project, styleId?: Id<"worldStyles">) => {
  * instead of doubled. Without a style, the world style whose shelf holds the
  * frame is used.
  */
-export const promote = signedOwnerMutation({
+export const promote = reviewOwnerMutation({
   args: {
     ...ownerArgs,
     assetIds: v.array(v.id("assets")),
@@ -2236,12 +2271,23 @@ export const updateItems = reviewOwnerMutation({
     held: v.optional(v.boolean()),
     stage: v.optional(v.union(reviewStageValidator, v.null())),
   },
-  returns: v.object({ draftLabel: v.string(), changed: v.number() }),
+  returns: v.object({
+    draftLabel: v.string(),
+    changed: v.number(),
+    // The draft items it changed, with their folder and hand-set stage before
+    // the change, so the page can undo a move.
+    before: v.array(v.object({
+      itemId: v.id("reviewItems"),
+      folderId: v.id("reviewFolders"),
+      stage: v.optional(reviewStageValidator),
+    })),
+  }),
   handler: async (ctx, args) => {
     const project = await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
     const folder = await resolveFolder(ctx, project, args.folderId, args.folderSlug);
     if (args.styleId) assertProjectStyle(project, args.styleId);
     const { draft, rows } = await draftItems(ctx, project, args.itemIds);
+    const before = rows.map((row) => ({ itemId: row._id, folderId: row.folderId, ...(row.stage ? { stage: row.stage } : {}) }));
     const moves: Array<{ assetId: Id<"assets">; styleId?: Id<"worldStyles">; previousStyleId?: Id<"worldStyles"> }> = [];
     for (const row of rows) {
       await ctx.db.patch(row._id, {
@@ -2256,7 +2302,7 @@ export const updateItems = reviewOwnerMutation({
       }
     }
     await syncStyleShelves(ctx, project, moves);
-    return { draftLabel: draft.label, changed: rows.length };
+    return { draftLabel: draft.label, changed: rows.length, before };
   },
 });
 
@@ -2269,6 +2315,262 @@ export const removeItems = reviewOwnerMutation({
     const { draft, rows } = await draftItems(ctx, project, args.itemIds);
     for (const row of rows) await ctx.db.delete(row._id);
     return { draftLabel: draft.label, removed: rows.length };
+  },
+});
+
+// ---------------------------------------------------------------- art director tools on the page
+
+/**
+ * Hide or show the references and compositions (the Seedream concept frames)
+ * for everyone but the art director. Hidden, the director and producers see
+ * only the stylistic frames in every round, old and new; the frames stay in
+ * the rounds and come back the moment he turns them on (Michael, 10 Dec 2026).
+ */
+export const setReferencesHidden = reviewOwnerMutation({
+  args: { ...ownerArgs, hidden: v.boolean() },
+  returns: v.object({ referencesHidden: v.boolean() }),
+  handler: async (ctx, args) => {
+    const project = await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
+    await ctx.db.patch(project._id, { referencesHidden: args.hidden || undefined, updatedAt: Date.now() });
+    return { referencesHidden: args.hidden };
+  },
+});
+
+/**
+ * Make a new style for the review's world from the review page: a world style
+ * (with its shelf in the gallery, journaled like any style save) added to the
+ * end of the review's style carousel. `hidden` keeps it out of the director's
+ * carousel until frames are approved into it.
+ */
+export const createStyle = reviewOwnerMutation({
+  args: {
+    ...ownerArgs,
+    name: v.string(),
+    // The plain name the director reads; left out, the style's name.
+    label: v.optional(v.string()),
+    // One line on the look (the style's line in the gallery).
+    line: v.optional(v.string()),
+    // Recipe notes: moodboards, profiles, prompt words, anything to remember.
+    notes: v.optional(v.string()),
+    hidden: v.optional(v.boolean()),
+  },
+  returns: v.object({ styleId: v.id("worldStyles"), created: v.boolean() }),
+  handler: async (ctx, args) => {
+    const project = await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
+    if (!project.worldFolderId) throw new ConvexError("This review has no world yet, so a style has nowhere to live.");
+    const name = args.name.trim();
+    if (!name) throw new ConvexError("A style needs a name.");
+    const saved = await saveStyleCore(ctx, {
+      ownerUserId: project.ownerUserId,
+      world: project.worldFolderId,
+      name,
+      ...(args.line?.trim() ? { line: args.line.trim() } : {}),
+      ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
+      actor: "review",
+      session: `review-${project.slug}`,
+    });
+    if (!project.styles.some((entry) => entry.styleId === saved.styleId)) {
+      await ctx.db.patch(project._id, {
+        styles: [
+          ...project.styles,
+          {
+            styleId: saved.styleId,
+            ...(args.label?.trim() && args.label.trim() !== name ? { label: args.label.trim() } : {}),
+            ...(args.hidden ? { hidden: true } : {}),
+          },
+        ],
+        updatedAt: Date.now(),
+      });
+    }
+    return { styleId: saved.styleId, created: saved.created };
+  },
+});
+
+/** Owner on the page: a one-time address the browser uploads one picture to. */
+export const generateUploadUrl = reviewOwnerMutation({
+  args: { ...ownerArgs },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * The upload route's read (app/review/[slug]/api/upload): the owner behind the
+ * caller's review sign-in, the world, and where each uploaded file can be read
+ * from. Null for anyone but the art director.
+ */
+export const uploadTarget = query({
+  args: { slug: v.string(), storageIds: v.array(v.id("_storage")) },
+  returns: v.union(v.null(), v.object({
+    ownerUserId: v.string(),
+    worldFolderId: v.optional(v.id("folders")),
+    publicUrl: v.optional(v.string()),
+    // The gallery shelf of each review style, so an upload lands on it.
+    shelves: v.array(v.object({ styleId: v.id("worldStyles"), shelfFolderId: v.id("folders") })),
+    folders: v.array(v.object({ id: v.id("reviewFolders"), section: reviewSectionValidator })),
+    files: v.array(v.object({ storageId: v.id("_storage"), url: v.optional(v.string()) })),
+  })),
+  handler: async (ctx, args) => {
+    const project = await projectBySlug(ctx, args.slug);
+    if (!project) return null;
+    const viewer = await resolveViewer(ctx, project);
+    if (viewer?.role !== "owner") return null;
+    const shelves = [];
+    for (const entry of project.styles) {
+      const style = await ctx.db.get(entry.styleId);
+      if (style?.shelfFolderId) shelves.push({ styleId: style._id, shelfFolderId: style.shelfFolderId });
+    }
+    const files = [];
+    for (const storageId of args.storageIds.slice(0, 50)) {
+      files.push({ storageId, url: (await ctx.storage.getUrl(storageId)) ?? undefined });
+    }
+    const folders = (await foldersOf(ctx, project._id))
+      .filter((row) => !row.archivedAt)
+      .map((row) => ({ id: row._id, section: row.section }));
+    return { ownerUserId: project.ownerUserId, worldFolderId: project.worldFolderId, publicUrl: project.publicUrl, shelves, folders, files };
+  },
+});
+
+/** Throw away uploaded files once they are saved in the gallery (or failed). */
+export const dropUploads = reviewOwnerMutation({
+  args: { ...ownerArgs, storageIds: v.array(v.id("_storage")) },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
+    let dropped = 0;
+    for (const storageId of args.storageIds.slice(0, 50)) {
+      try {
+        await ctx.storage.delete(storageId);
+        dropped += 1;
+      } catch {
+        // Already gone.
+      }
+    }
+    return dropped;
+  },
+});
+
+const pickerAssetValidator = v.object({
+  assetId: v.id("assets"),
+  code: v.string(),
+  kind: v.union(v.literal("image"), v.literal("video")),
+  width: v.number(),
+  height: v.number(),
+  thumb: v.optional(v.string()),
+  stage: v.optional(reviewStageValidator),
+  // Already in the round being prepared (any folder).
+  inDraft: v.boolean(),
+});
+
+/**
+ * Owner on the page: the gallery's frames to add to a round, newest first:
+ * the whole vault ("newest") or one shelf of the review's world. Paginated.
+ */
+export const galleryPicker = query({
+  args: {
+    slug: v.string(),
+    // A shelf (folder id) of the review's world; left out, the newest saves.
+    shelfId: v.optional(v.id("folders")),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: v.object({
+    page: v.array(pickerAssetValidator),
+    isDone: v.boolean(),
+    continueCursor: v.string(),
+    splitCursor: v.optional(v.union(v.string(), v.null())),
+    pageStatus: v.optional(v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null())),
+  }),
+  handler: async (ctx, args) => {
+    const empty = { page: [], isDone: true, continueCursor: "" };
+    const project = await projectBySlug(ctx, args.slug);
+    if (!project) return empty;
+    const viewer = await resolveViewer(ctx, project);
+    if (viewer?.role !== "owner") return empty;
+    const opts = { ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, 60) };
+    let assetIds: Id<"assets">[];
+    let result: { isDone: boolean; continueCursor: string; splitCursor?: string | null; pageStatus?: "SplitRecommended" | "SplitRequired" | null };
+    if (args.shelfId) {
+      const shelf = await ctx.db.get(args.shelfId);
+      if (!shelf || !canActorAccessOwnerUserId(project.ownerUserId, shelf.ownerUserId)) return empty;
+      const page = await ctx.db
+        .query("assetFolders")
+        .withIndex("by_folder_createdAt", (q) => q.eq("folderId", args.shelfId!))
+        .order("desc")
+        .paginate(opts);
+      assetIds = page.page.map((row) => row.assetId);
+      result = page;
+    } else {
+      const page = await ctx.db
+        .query("assets")
+        .withIndex("by_owner_createdAt", (q) => q.eq("ownerUserId", project.ownerUserId))
+        .order("desc")
+        .paginate(opts);
+      assetIds = page.page.map((row) => row._id);
+      result = page;
+    }
+    const isArchived = await archivedLookup(ctx, project.ownerUserId);
+    const out: Infer<typeof pickerAssetValidator>[] = [];
+    for (const assetId of assetIds) {
+      const asset = await ctx.db.get(assetId);
+      if (!asset || (asset.kind !== "image" && asset.kind !== "video")) continue;
+      if (await isArchived(assetId)) continue;
+      const media = await mediaOf(ctx, asset);
+      const inDraft = project.draftVersionId
+        ? (await ctx.db
+            .query("reviewItems")
+            .withIndex("by_version_asset", (q) => q.eq("versionId", project.draftVersionId!).eq("assetId", assetId))
+            .first()) !== null
+        : false;
+      const stage = stageOfModel(asset.modelName);
+      out.push({
+        assetId,
+        code: shortCode(assetId),
+        kind: media.kind,
+        width: media.width,
+        height: media.height,
+        thumb: media.thumbs.find((thumb) => thumb.w >= 400)?.src ?? media.thumbs[media.thumbs.length - 1]?.src,
+        ...(stage ? { stage } : {}),
+        inDraft,
+      });
+    }
+    return {
+      page: out,
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+      ...(result.splitCursor !== undefined ? { splitCursor: result.splitCursor } : {}),
+      ...(result.pageStatus !== undefined ? { pageStatus: result.pageStatus } : {}),
+    };
+  },
+});
+
+/** Owner on the page: the shelves of the review's world, for the gallery picker. */
+export const galleryShelves = query({
+  args: { slug: v.string() },
+  returns: v.array(v.object({ id: v.id("folders"), name: v.string(), count: v.optional(v.number()), styleId: v.optional(v.id("worldStyles")) })),
+  handler: async (ctx, args) => {
+    const project = await projectBySlug(ctx, args.slug);
+    if (!project?.worldFolderId) return [];
+    const viewer = await resolveViewer(ctx, project);
+    if (viewer?.role !== "owner") return [];
+    const styleOfShelf = new Map<string, Id<"worldStyles">>();
+    for (const entry of project.styles) {
+      const style = await ctx.db.get(entry.styleId);
+      if (style?.shelfFolderId) styleOfShelf.set(style.shelfFolderId, style._id);
+    }
+    const root = await ctx.db.get(project.worldFolderId);
+    const children = await ctx.db
+      .query("folders")
+      .withIndex("by_parent", (q) => q.eq("parentFolderId", project.worldFolderId!))
+      .collect();
+    const rows = [...(root ? [root] : []), ...children.filter((row) => row.kind !== "storybook")];
+    return rows.map((row) => ({
+      id: row._id,
+      name: row.name,
+      count: row.memberCount,
+      ...(styleOfShelf.get(row._id) ? { styleId: styleOfShelf.get(row._id) } : {}),
+    }));
   },
 });
 
@@ -2627,7 +2929,7 @@ export const signInTeaser = query({
     for (const row of ordered) {
       if (frames.length >= TEASER_FRAMES) break;
       const asset = await ctx.db.get(row.assetId);
-      if (!asset || (await archiveEntryOf(ctx, row.assetId))) continue;
+      if (!asset || hiddenReference(project, row, asset) || (await archiveEntryOf(ctx, row.assetId))) continue;
       const media = await mediaOf(ctx, asset);
       const thumb = media.thumbs[0];
       if (!thumb) continue;
@@ -2690,7 +2992,7 @@ export const downloadList = query({
       const row = rows[rows.length - 1];
       if (!row) continue;
       const asset = await ctx.db.get(assetId);
-      if (!asset || (viewer.role !== "owner" && (await archiveEntryOf(ctx, assetId)))) continue;
+      if (!asset || (viewer.role !== "owner" && (hiddenReference(project, row, asset) || (await archiveEntryOf(ctx, assetId))))) continue;
       const key = await ref(ctx, asset.r2Key, asset.storageId, asset.sourceUrl);
       out.push({
         assetId,

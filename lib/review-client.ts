@@ -70,6 +70,24 @@ export type GridSize = "s" | "m" | "l";
 // "folders": the round by location / character folder (the default).
 // "styles": the style book, every frame of the round grouped by style.
 export type ReviewMode = "folders" | "styles";
+// Which kind of frame is on screen (Michael, 10 Dec 2026): everything, only
+// the stylistic frames (Midjourney / Niji looks, stage "final"), or only the
+// references and compositions (Seedream, stage "concept").
+export type FrameKind = "all" | "stylistic" | "references";
+
+/** The plain names of the two kinds of frame, for every label on the page. */
+export const KIND_LABEL = {
+  final: "Stylistic",
+  concept: "References",
+} as const;
+export const KIND_LINE = {
+  final: "The look · Midjourney and Niji",
+  concept: "Compositions, angles and details · Seedream",
+} as const;
+
+/** Does a frame of this stage show under the chosen kind? Unmarked frames count as stylistic. */
+export const kindShows = (kind: FrameKind, stage?: "concept" | "final") =>
+  kind === "all" || (kind === "references" ? stage === "concept" : stage !== "concept");
 
 export type ViewState = {
   section: ReviewSection;
@@ -81,17 +99,20 @@ export type ViewState = {
   round: string; // round label ("v0.1"), "" = the default round
   open: string; // frame code when the open view shows a frame
   mode: ReviewMode;
+  kind: FrameKind;
 };
 
 const FILTERS: FeedbackFilter[] = ["all", "liked", "disliked", "commented", "todo", "new", "feedback", "archived", "approved", "waiting"];
 const SIZES: GridSize[] = ["s", "m", "l"];
 const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes", "fantasies"];
+const KINDS: FrameKind[] = ["all", "stylistic", "references"];
 
 export const readViewState = (search: string, fallbackSize: GridSize): Partial<ViewState> & { size: GridSize } => {
   const params = new URLSearchParams(search);
   const section = params.get("s") as ReviewSection | null;
   const filter = params.get("show") as FeedbackFilter | null;
   const size = params.get("size") as GridSize | null;
+  const kind = params.get("k") as FrameKind | null;
   return {
     section: section && SECTIONS.includes(section) ? section : undefined,
     folder: params.has("f") ? (params.get("f") === "all" ? "" : params.get("f") ?? "") : undefined,
@@ -104,6 +125,7 @@ export const readViewState = (search: string, fallbackSize: GridSize): Partial<V
     // Styles is the default view (Michael, 17 Nov 2026); ?mode=locations
     // opens the folder view. Old ?mode=styles links still land on styles.
     mode: params.get("mode") === "locations" || params.get("mode") === "folders" ? "folders" : params.get("mode") === "styles" ? "styles" : undefined,
+    kind: kind && KINDS.includes(kind) ? kind : undefined,
   };
 };
 
@@ -126,6 +148,7 @@ export const writeViewState = (state: ViewState, mode: "replace" | "push" = "rep
   set("size", state.size, "");
   set("r", state.round, "");
   set("open", state.open, "");
+  set("k", state.kind, "all");
   params.delete("draft");
   params.delete("invite");
   const query = params.toString();
