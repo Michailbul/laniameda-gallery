@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  applyRecipe, buildChatMessages, cleanRecipe, parseChatAnswer, recipeLabel, runSettings, settingsLabel, threadOpening, withOpening,
+  MJ_CHAT_SYSTEM, applyRecipe, buildChatMessages, cleanRecipe, parseChatAnswer, recipeLabel, runSettings, settingsLabel, threadOpening, withOpening,
 } from "../lib/mj-thread";
 
 const storybook = "Painted storybook animation frame. A cutaway view of a whole top-floor apartment. Warm morning light.";
@@ -32,6 +32,28 @@ describe("thread recipes", () => {
     expect(() => cleanRecipe({ stylize: 5000 })).toThrow("stylize is 0 to 1000");
     expect(() => cleanRecipe({ ar: "wide" })).toThrow("Aspect");
     expect(() => cleanRecipe({ profileCodes: ["--bad code"] })).toThrow("not a Midjourney");
+    expect(() => cleanRecipe({ version: "8.1" })).toThrow("below 8.2");
+    expect(() => cleanRecipe({ version: "7" })).toThrow("below 8.2");
+    expect(() => cleanRecipe({ version: "niji 6" })).toThrow("Niji below 8");
+  });
+
+  test("version recipe switches --v 8.2 to --v 9, niji 8, or clears it", () => {
+    const base = { prompt: storybook, profileCodes: ["e6pj8eo"], params: `${params} --v 8.2` };
+    expect(applyRecipe(base, cleanRecipe({ version: "9" })).params).toBe(`${params} --v 9`);
+    expect(applyRecipe(base, cleanRecipe({ version: "--v 9" })).params).toBe(`${params} --v 9`);
+    expect(applyRecipe(base, cleanRecipe({ version: "niji 8" })).params).toBe(`${params} --niji 8`);
+    expect(applyRecipe(base, cleanRecipe({ version: null })).params).toBe(params);
+    expect(recipeLabel(cleanRecipe({ version: "9" }))).toBe("v9");
+    expect(recipeLabel(cleanRecipe({ version: "niji 8" }))).toBe("niji 8");
+    const settings = runSettings([{ prompt: storybook, profileCodes: ["e6pj8eo"], params: `${params} --v 9` }]);
+    expect(settings.version).toBe("9");
+    expect(settingsLabel(settings)).toContain("v9");
+  });
+
+  test("chat writer system prompt explicitly permits Midjourney V9 and Niji 8+", () => {
+    expect(MJ_CHAT_SYSTEM).toContain("--v 9");
+    expect(MJ_CHAT_SYSTEM).toContain('"version":"9"');
+    expect(MJ_CHAT_SYSTEM).not.toContain("Every job is Midjourney V8.2");
   });
 
   test("a recipe reads in a few words", () => {

@@ -98,6 +98,7 @@ export const mjRecipeValidator = v.object({
   chaos: v.optional(v.union(v.number(), v.null())),
   weird: v.optional(v.union(v.number(), v.null())),
   ar: v.optional(v.union(v.string(), v.null())),
+  version: v.optional(v.union(v.string(), v.null())),
   raw: v.optional(v.boolean()),
   hd: v.optional(v.boolean()),
   opening: v.optional(v.string()),

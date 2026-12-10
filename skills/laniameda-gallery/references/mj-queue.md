@@ -39,15 +39,7 @@ the same label join that batch after its last item. Each item:
 - `params`: every other flag as typed: `--ar 3:1 --draft --relax --stylize 250`.
   `--draft` and `--relax` are valid prompt params in V8.2 (draft makes a
   24-image grid there). `--turbo` and `--q` are not V8.
-- The version is always **V8.2** (Michael, 15 Nov 2026: "never use mj v8.1,
-  do not let it happen"; V7 and older were banned on 11 Nov). Leave `--v` out
-  or write `--v 8.2`. Params with `--v 8.1` / `--version 8.1`, `--v 7` or
-  older are stored as `--v 8.2` (`lib/mj-version.ts`), the item keeps
-  `replacedVersion` and warns "v8.1 is not used: switched to v8.2", so a v8.1
-  job can never be sent. The extension's composer and the writer bridge
-  apply the same rule. `--niji 8` (and later) is a separate model and stays as
-  written, with any `--v` next to it dropped (Michael, 25 Nov 2026: "make sure
-  it allows niji8 as well"); `--niji 6`, `--niji 7` and a bare `--niji` become `--v 8.2`.
+- Supported versions are **V8.2**, **V9** (`--v 9`, Michael, 9–10 Dec 2026), and **--niji 8+** (Michael, 25 Nov 2026: "make sure it allows niji8 as well"). Retired versions below 8.2 (`--v 8.1` / `--version 8.1`, `--v 7` or older, banned 11–15 Nov) and `--niji 6`/`7`/bare `--niji` are rewritten to `--v 8.2` (`lib/mj-version.ts`), the item keeps `replacedVersion` and warns "v8.1 is not used: switched to v8.2". The extension's composer, thread chat writer (`recipe.version`), quick-edit writer and writer bridge all apply the same rule: `--v 8.2`, `--v 9` and `--niji 8+` stay as written.
   Personal profiles (every code in `mjProfiles`, current and earlier: CAS Main 1
   `2k7kjkp`, GLOBAL `37vd7r6` …) are V8-only: Midjourney refuses them with
   `--niji 8`. A Niji item is listed with `v8OnlyCodes` and its command leaves those
