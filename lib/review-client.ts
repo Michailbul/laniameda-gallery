@@ -92,6 +92,7 @@ export const kindShows = (kind: FrameKind, stage?: "concept" | "final") =>
 export type ViewState = {
   section: ReviewSection;
   folder: string; // folder slug, "" = all folders of the section
+  world: string; // fantasy world slug (when section === "fantasies"), "" = all fantasies
   style: string; // style slug, "" = all styles
   filter: FeedbackFilter;
   size: GridSize;
@@ -115,6 +116,7 @@ export const readViewState = (search: string, fallbackSize: GridSize): Partial<V
   return {
     section: section && SECTIONS.includes(section) ? section : undefined,
     folder: params.has("f") ? (params.get("f") === "all" ? "" : params.get("f") ?? "") : undefined,
+    world: params.get("fw") ?? undefined,
     style: params.get("style") ?? undefined,
     filter: filter && FILTERS.includes(filter) ? filter : undefined,
     size: size && SIZES.includes(size) ? size : fallbackSize,
@@ -140,6 +142,7 @@ export const writeViewState = (state: ViewState, mode: "replace" | "push" = "rep
   else params.delete("mode");
   set("s", state.section, "");
   params.set("f", state.folder || "all");
+  set("fw", state.section === "fantasies" ? state.world : "", "");
   set("style", state.style, "");
   set("show", state.filter, "all");
   set("size", state.size, "");
