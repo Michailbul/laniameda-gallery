@@ -12,6 +12,7 @@ type QueueApi = {
   threadOrder: (batches: Batch[], scope?: string) => string[];
   filterItems: (items: { id: string; status: string }[], filter: string, activeId?: string | null) => { id: string }[];
   filterCounts: (items: { id: string; status: string }[]) => Record<string, number>;
+  requeueTargets: (items: { id: string; status: string; requeuedFrom?: string }[]) => { id: string }[];
   recount: (batches: Batch[], items: { batchKey: string; status: string }[]) => Batch[];
   stylizeOf: (params?: string | null) => number | null;
   withStylize: (params: string | null | undefined, value: number) => string;
@@ -145,5 +146,18 @@ describe("extension Midjourney queue helpers", () => {
       { status: "queued", params: "--stylize 600" }, { status: "sent", params: "--stylize 900" },
     ]);
     expect(summary).toMatchObject({ count: 3, value: 300, mixed: true });
+  });
+
+  test("requeueTargets picks sent prompts once per root in original order, using the latest sent copy", () => {
+    const items = [
+      { id: "p1", status: "sent" },
+      { id: "p2", status: "sent" },
+      { id: "p3", status: "skipped" },
+      { id: "p4", status: "queued" },
+      { id: "p1-r2", status: "sent", requeuedFrom: "p1" },
+      { id: "p2-q", status: "queued", requeuedFrom: "p2" },
+    ];
+    expect(api().requeueTargets(items).map((item) => item.id)).toEqual(["p1-r2", "p2"]);
+    expect(api().requeueTargets([{ id: "a", status: "queued" }])).toEqual([]);
   });
 });

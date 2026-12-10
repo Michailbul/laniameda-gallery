@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.52.2 (10 Dec 2026)
+
+- MJ Queue: one-click "Requeue all N" button in the Sent tab and when a
+  thread's "To send" tab is finished. Deduplicates repeated runs so each
+  prompt is queued once in original order, keeps sent jobs and frames intact,
+  and moves "Change look…" beside it (scrolling the rerun form into view).
+
 ## 0.52.1 (9 Dec 2026)
 
 - Rerun keeps Midjourney V9. A rerun turned every version other than 8.2,
