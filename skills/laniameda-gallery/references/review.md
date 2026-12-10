@@ -81,6 +81,28 @@ rolling back and choosing who may look stay Michael's calls.
   "move"}` `stage: "concept" | "final"` (null goes back to the model's
   stage); `review_items` returns each frame's `stage` (`stageSet` when it was
   set by hand) and filters by it.
+- **Stylistic and References** (Michael, 10 Dec 2026): the page names the two
+  stages in plain words. **Stylistic** = `final` (the Midjourney / Niji look);
+  **References** = `concept` (Seedream compositions, camera angles, item and
+  location details). Every folder and style group, in every section, shows
+  them in two bands, and the bar's switch (All · Stylistic · References)
+  shows one kind (`?k=stylistic`, `?k=references`). Michael reclassifies
+  selected frames with "Stylistic or reference" in the selection bar.
+- **References hidden** (`referencesHidden` on the project, the eye at the end
+  of that switch, Michael only): the director, producers and guests see only
+  stylistic frames, in every round, the teaser and downloads; Michael keeps
+  seeing them in a band marked "Only you see these". Turning the eye back on
+  shows them again; nothing is removed from any round. Never change it for
+  him.
+- **Organising on the page (Michael only)**: drag a frame (or the selection)
+  onto a folder in the left nav to move it in the draft round (Undo in the
+  toast); "+ New location" (or character, scene, fantasy) at the end of the
+  folder list (`review.upsertFolder`); "+ New style" at the end of the style
+  carousel makes a world style with its shelf and adds it to the review,
+  hidden by default (`review.createStyle`); "Add frames" (or dropping files on
+  the page) adds pictures from his computer (saved to the gallery on the
+  style's shelf, then promoted) or from the gallery's shelves, into a folder,
+  a style and a kind, approved, in the draft round.
 - **Discarded (2 or D)**: on the review page Michael's 2 (and D) discards a
   frame instead of disliking it: the gallery's soft archive (`assetArchive`,
   the same as D on a board). It grays out in place for him, leaves the

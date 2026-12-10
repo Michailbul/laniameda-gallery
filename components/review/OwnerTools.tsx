@@ -5,7 +5,7 @@ import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
-  LIST_COLORS, LIST_KEYS, SECTION_LABEL, ago, copyText, plural, reviewBase, shortDate,
+  KIND_LABEL, LIST_COLORS, LIST_KEYS, SECTION_LABEL, ago, copyText, plural, reviewBase, shortDate,
   type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewStyle, type ReviewVersion,
 } from "@/lib/review-client";
 import { Floating, usePopover } from "./Floating";
@@ -465,18 +465,20 @@ export function BulkOwnerTools({ slug, itemIds, codes, folders, styles, shown, c
   const remove = useMutation(api.review.removeItems);
   const [folderOpen, setFolderOpen, folderRef, folderPop] = usePopover();
   const [styleOpen, setStyleOpen, styleRef, stylePop] = usePopover();
+  const [kindOpen, setKindOpen, kindRef, kindPop] = usePopover();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const inDraft = Boolean(shown?.isDraft);
   const later = inDraft ? "" : ` ${sees(audience)} ${current?.label ?? "the current round"} unchanged until you send the next round.`;
 
-  const apply = async (patch: { folderId?: Id<"reviewFolders">; styleId?: Id<"worldStyles"> | null }, label: string) => {
+  const apply = async (patch: { folderId?: Id<"reviewFolders">; styleId?: Id<"worldStyles"> | null; stage?: "concept" | "final" | null }, label: string) => {
     setBusy(true);
     try {
       const result = await update({ slug, itemIds, ...patch });
       onToast(`${plural(result.changed, "frame")} ${label} in the next round (${result.draftLabel}).${later}`);
       setFolderOpen(false);
       setStyleOpen(false);
+      setKindOpen(false);
       onDone();
     } catch (error) {
       onToast(message(error), true);
@@ -534,6 +536,25 @@ export function BulkOwnerTools({ slug, itemIds, codes, folders, styles, shown, c
                 {row.label}
               </button>
             ))}
+          </div>
+        </Floating>
+      ) : null}
+      <button type="button" ref={kindRef} className="rv-btn" onClick={() => setKindOpen(!kindOpen)} aria-expanded={kindOpen}>
+        Stylistic or reference
+      </button>
+      {kindOpen ? (
+        <Floating anchorRef={kindRef} popRef={kindPop} placement="top-center">
+          <div style={{ width: 280 }}>
+            <div className="rv-pop-h">These frames are</div>
+            <button type="button" className="rv-opt" disabled={busy} onClick={() => void apply({ stage: "final" }, `marked ${KIND_LABEL.final.toLowerCase()}`)}>
+              {KIND_LABEL.final}<span className="r">the look</span>
+            </button>
+            <button type="button" className="rv-opt" disabled={busy} onClick={() => void apply({ stage: "concept" }, `marked as ${KIND_LABEL.concept.toLowerCase()}`)}>
+              {KIND_LABEL.concept}<span className="r">compositions, details</span>
+            </button>
+            <button type="button" className="rv-opt" disabled={busy} onClick={() => void apply({ stage: null }, "set by their model")}>
+              By their model<span className="r">Seedream · Midjourney</span>
+            </button>
           </div>
         </Floating>
       ) : null}
