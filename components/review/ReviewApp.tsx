@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ConvexProvider, ConvexReactClient, useMutation, useQuery } from "convex/react";
+import { ConvexProvider, ConvexReactClient, useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -1137,9 +1137,30 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     targetRef.current = nextId;
   }, []);
 
+  // Owner, M on a frame: its Midjourney job in a new tab. The tab opens inside
+  // the key press (a browser lets only that through) and is pointed at the job
+  // once the link is read; a frame from another model closes it again.
+  const convex = useConvex();
+  const openMidjourney = useCallback((assetId: string) => {
+    const tab = window.open("", "_blank");
+    const fail = (text: string) => {
+      tab?.close();
+      toast(text, true);
+    };
+    convex
+      .query(api.review.midjourneyJob, { slug, assetId: assetId as Id<"assets"> })
+      .then((url) => {
+        if (!url) return fail("This frame has no Midjourney job.");
+        if (!tab) return fail("The browser blocked the new tab. Open the frame and click Open in Midjourney.");
+        tab.opener = null;
+        tab.location.href = url;
+      })
+      .catch(() => fail("Could not read its Midjourney job."));
+  }, [convex, slug, toast]);
+
   // Keys on the hovered frame (the open view handles its own keys).
   const keys = useRef({
-    open: false, isOwner: false, targets, applyVerdict, applyApprove, applyArchive, openFrame, clearSelection, moveActive, toggleList, stepRound,
+    open: false, isOwner: false, targets, openMidjourney, applyVerdict, applyApprove, applyArchive, openFrame, clearSelection, moveActive, toggleList, stepRound,
     selectedSize: 0, selectAll: () => {}, compose: () => {}, stepSize: (delta: number) => { void delta; }, stepStyle: (delta: number) => { void delta; },
   });
   useEffect(() => {
@@ -1147,6 +1168,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       open: Boolean(view.open),
       isOwner,
       targets,
+      openMidjourney,
       applyVerdict,
       applyApprove,
       applyArchive,
@@ -1196,6 +1218,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         state.stepRound(key === "]" ? 1 : -1);
       } else if (key === "?") {
         document.querySelector<HTMLButtonElement>(".rv-bar-r .rv-btn.round")?.click();
+      } else if (state.isOwner && key === "m") {
+        const ids = state.targets();
+        if (ids.length === 1) state.openMidjourney(ids[0]!);
       } else if (state.isOwner && (key === "d" || key === "2")) {
         // The art director discards (the gallery's archive); dislike is the director's.
         const ids = state.targets();
