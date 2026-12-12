@@ -28,7 +28,7 @@ export const mjQueueItemInputSchema = z.object({
   profileCodes: z.array(z.string().trim().min(1).max(40)).max(MJ_QUEUE_LIMITS.profileCodes).optional()
     .describe("Personalization codes for --profile (moodboard or profile codes, m<id> for a moodboard id)."),
   params: z.string().max(MJ_QUEUE_LIMITS.params).optional()
-    .describe("Every other flag as typed, e.g. --ar 3:1 --draft --relax --stylize 250. --draft and --relax are valid V8.2 prompt params. Every job is V8.2: leave --v out or write --v 8.2. --v 8.1, --v 7 and older are rewritten to --v 8.2 and the item warns."),
+    .describe("Every other flag as typed, e.g. --ar 3:1 --draft --relax --stylize 250 --v 9. V8.2, V9 (--v 9) and --niji 8+ are supported; --v 8.1, --v 7 and older (and --niji 6/7) are rewritten to --v 8.2 and the item warns."),
   note: z.string().max(MJ_QUEUE_LIMITS.note).optional().describe("Plain words for Michael: what to look for in this one."),
   order: z.number().optional().describe("Place in the batch; default after the last item."),
   describe: z.object({
@@ -119,6 +119,7 @@ export const mjRecipeSchema = z.object({
   chaos: clearNumber(0, 100).describe("--chaos; null removes it."),
   weird: clearNumber(0, 3000).describe("--weird; null removes it."),
   ar: z.string().regex(/^\d{1,3}:\d{1,3}$/).nullable().optional().describe("--ar like 16:9; null removes it."),
+  version: z.string().max(20).nullable().optional().describe("Model version like \"9\", \"8.2\" or \"niji 8\"; null removes the version flag."),
   raw: z.boolean().optional().describe("true adds --raw, false leaves it out (Standard)."),
   hd: z.boolean().optional().describe("true adds --hd, false leaves it out."),
   opening: z.string().max(MJ_THREAD_LIMITS.opening).optional()

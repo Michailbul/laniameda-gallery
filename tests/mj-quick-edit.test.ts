@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ORDINARY_PROMPT_ASK, buildQuickEditMessages, cleanModelText, protectUrls, restoreUrls } from "../lib/mj-quick-edit";
+import { ORDINARY_PROMPT_ASK, QUICK_EDIT_SYSTEM_DEFAULT, buildQuickEditMessages, cleanModelText, protectUrls, restoreUrls } from "../lib/mj-quick-edit";
 
 describe("Midjourney quick edit helpers", () => {
   test("image links survive the model as placeholders", () => {
@@ -21,6 +21,11 @@ describe("Midjourney quick edit helpers", () => {
     expect(cleanModelText("Here is the edited prompt:\nA red field")).toBe("A red field");
     expect(cleanModelText("\"A red field\"")).toBe("A red field");
     expect(cleanModelText("A red field --ar 3:2")).toBe("A red field --ar 3:2");
+  });
+
+  test("quick-edit system prompt allows --v 9 and --niji 8+", () => {
+    expect(QUICK_EDIT_SYSTEM_DEFAULT).toContain("--v 9");
+    expect(QUICK_EDIT_SYSTEM_DEFAULT).not.toContain("every job is --v 8.2");
   });
 });
 

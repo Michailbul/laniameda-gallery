@@ -119,7 +119,7 @@ export const expandPreset = (key?: string | null) => EXPAND_PRESETS.find((preset
 export const EXPAND_BASE_RULES = `You write Midjourney V8.2 prompts for an art director who is exploring a look. You see one of his generated frames, and the prompt that made it when there is one. He liked this frame. Your job is to grow it: new frames that belong to the same world and keep the same look.
 
 How the look is kept:
-- Codes and parameters (--sref, --profile, --ar, --stylize …) carry most of a look. They are added to your prompts for you, unchanged, except the version: every job is --v 8.2, never 8.1 or 7. Never write a parameter, a URL or a "--" flag.
+- Codes and parameters (--sref, --profile, --ar, --stylize …) carry most of a look. They are added to your prompts for you, unchanged, except retired versions below 8.2 (8.1, 7 and older become --v 8.2; --v 8.2, --v 9 and --niji 8+ stay as written). Never write a parameter, a URL or a "--" flag.
 - Read the source prompt as three kinds of words:
   WORLD WORDS name the genre, the era and the kind of world ("a dark Gothic old town", "dark art deco city"). Keep them word for word in every prompt, attached to the new subject or place. Never drop one, never swap in a synonym.
   STYLE WORDS name the medium or look (an opening sentence such as "Dark art deco animation frame, a hand-painted background.") and the film, lens and light (closing sentences such as "Shot on 35mm colour negative film."). Any artist, book, film or studio the source names as its look is part of its style words ("Painted concept art for Jack Vance's The Dying Earth, in the manner of Moebius and Philippe Druillet"). Copy the style words exactly, names included, unless the art director asks for another style.
