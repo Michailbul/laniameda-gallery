@@ -13,6 +13,7 @@ type QueueApi = {
   filterItems: (items: { id: string; status: string }[], filter: string, activeId?: string | null) => { id: string }[];
   filterCounts: (items: { id: string; status: string }[]) => Record<string, number>;
   requeueTargets: (items: { id: string; status: string; requeuedFrom?: string }[]) => { id: string }[];
+  threadPromptTargets: (items: { id: string; status: string; run?: number; requeuedFrom?: string }[], mode?: string, fromRun?: number | null) => { id: string }[];
   recount: (batches: Batch[], items: { batchKey: string; status: string }[]) => Batch[];
   stylizeOf: (params?: string | null) => number | null;
   withStylize: (params: string | null | undefined, value: number) => string;
@@ -159,5 +160,20 @@ describe("extension Midjourney queue helpers", () => {
     ];
     expect(api().requeueTargets(items).map((item) => item.id)).toEqual(["p1-r2", "p2"]);
     expect(api().requeueTargets([{ id: "a", status: "queued" }])).toEqual([]);
+  });
+
+  test("threadPromptTargets picks sent, deduplicated whole thread, or a specific run", () => {
+    const items = [
+      { id: "p1", status: "sent", run: 1 },
+      { id: "p2", status: "sent", run: 1 },
+      { id: "p3", status: "skipped", run: 1 },
+      { id: "p4", status: "queued", run: 1 },
+      { id: "p1-r2", status: "sent", run: 2, requeuedFrom: "p1" },
+      { id: "p2-r2", status: "queued", run: 2, requeuedFrom: "p2" },
+    ];
+    expect(api().threadPromptTargets(items, "sent").map((item) => item.id)).toEqual(["p1-r2", "p2"]);
+    expect(api().threadPromptTargets(items, "all").map((item) => item.id)).toEqual(["p1-r2", "p2-r2", "p4"]);
+    expect(api().threadPromptTargets(items, "run", 1).map((item) => item.id)).toEqual(["p1", "p2", "p4"]);
+    expect(api().threadPromptTargets(items, "run", 2).map((item) => item.id)).toEqual(["p1-r2", "p2-r2"]);
   });
 });

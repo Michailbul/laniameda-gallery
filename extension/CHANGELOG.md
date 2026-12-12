@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.53.0 (12 Dec 2026)
+
+- MJ Queue: mass-drop any parameter, a specific style ref (`--sref`), all style
+  refs, or a specific profile from every prompt still to send, right from the
+  thread's params bar (with one-click Undo). Removing one specific style ref
+  keeps every prompt's other style refs intact.
+- MJ Queue: upgraded Requeue / Adjust flow (`Requeue / Adjust…` at the top and
+  `Requeue with adjusted params…` beside `Requeue all N`). Pick `Sent`,
+  `Whole thread`, a specific run, or `Pick some`; drop or add individual style
+  refs, drop specific or all parameters, toggle Raw/HD, clear or change aspect
+  ratio (including `4:3` and custom ratios), stylize, chaos, weird, exp, and
+  extra flags before queueing the new run.
+
 ## 0.52.2 (10 Dec 2026)
 
 - MJ Queue: one-click "Requeue all N" button in the Sent tab and when a
