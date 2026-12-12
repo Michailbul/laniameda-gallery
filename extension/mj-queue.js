@@ -218,6 +218,24 @@
     return order.map((root) => byRoot.get(root));
   }
 
+  // Deduplicated non-skipped prompts across the whole thread (latest version per
+  // root prompt, in original order) — for requeueing "the thread in general".
+  function threadPromptTargets(items, mode = "sent", fromRun = null) {
+    if (mode === "sent") return requeueTargets(items);
+    if (mode === "run" && fromRun != null) {
+      return (items || []).filter((item) => (item.run || 1) === fromRun && item.status !== "skipped");
+    }
+    const order = [];
+    const byRoot = new Map();
+    for (const item of items || []) {
+      if (item.status === "skipped") continue;
+      const root = item.requeuedFrom || item.id;
+      if (!byRoot.has(root)) order.push(root);
+      byRoot.set(root, item);
+    }
+    return order.map((root) => byRoot.get(root));
+  }
+
   function filterCounts(items) {
     const counts = { open: 0, sent: 0, skipped: 0, all: 0 };
     for (const item of items || []) {
@@ -303,6 +321,214 @@
     return on ? tidy(`${text} --raw`) : text;
   }
 
+  const HD_RE = /(^|\s)--hd(?=\s|$)/gi;
+  const isHd = (params) => new RegExp(HD_RE.source, "i").test(String(params || ""));
+  function withHd(params, on) {
+    const text = tidy(String(params || "").replace(HD_RE, "$1"));
+    return on ? tidy(`${text} --hd`) : text;
+  }
+
+  // Canonical key for mass-dropping any --flag in item.params.
+  const DROP_FLAG_ALIASES = {
+    ar: ["ar", "aspect"],
+    stylize: ["stylize", "s"],
+    chaos: ["chaos", "c"],
+    weird: ["weird", "w"],
+    exp: ["exp"],
+    v: ["v", "version"],
+    quality: ["quality", "q"],
+  };
+  function dropFlagKey(name, value = "") {
+    const lower = String(name || "").toLowerCase();
+    if (lower === "style" && /^raw$/i.test(tidy(value))) return "raw";
+    return Object.keys(DROP_FLAG_ALIASES).find((key) => DROP_FLAG_ALIASES[key].includes(lower)) || lower;
+  }
+
+  function parseParamFlags(params) {
+    const normalized = tidy(String(params || "").replace(/(^|\s)[–—](?=[a-z])/gi, "$1--"));
+    if (!normalized) return [];
+    const parts = normalized.split(/\s+(?=--[a-z])/i).map(tidy).filter(Boolean);
+    const out = [];
+    for (const raw of parts) {
+      const match = /^--([a-z][a-z0-9-]*)(?:\s+(.+))?$/i.exec(raw);
+      if (!match) continue;
+      const name = match[1].toLowerCase();
+      const value = tidy(match[2] || "");
+      const key = dropFlagKey(name, value);
+      out.push({ key, name, value: key === "raw" ? "" : value, raw });
+    }
+    return out;
+  }
+
+  function withoutParamFlags(params, keys) {
+    const drop = new Set((keys || []).map((key) => dropFlagKey(key)));
+    if (!drop.size) return tidy(params);
+    const normalized = tidy(String(params || "").replace(/(^|\s)[–—](?=[a-z])/gi, "$1--"));
+    if (!normalized) return "";
+    const parts = normalized.split(/\s+(?=--[a-z])/i).map(tidy).filter(Boolean);
+    const kept = parts.filter((raw) => {
+      const match = /^--([a-z][a-z0-9-]*)(?:\s+(.+))?$/i.exec(raw);
+      if (!match) return true;
+      return !drop.has(dropFlagKey(match[1], match[2] || ""));
+    });
+    return tidy(kept.join(" "));
+  }
+
+  const withoutParamFlag = (params, key) => withoutParamFlags(params, [key]);
+
+  // Every --flag present on prompts still to send (or all non-skipped when all: true).
+  function threadParamFlags(items, { all = false } = {}) {
+    const list = (items || []).filter((item) => (all ? item.status !== "skipped" : isOpen(item)));
+    const byKey = new Map();
+    for (const item of list) {
+      const seenInItem = new Map();
+      for (const flag of parseParamFlags(item.params)) seenInItem.set(flag.key, flag.value);
+      for (const [key, value] of seenInItem) {
+        let entry = byKey.get(key);
+        if (!entry) {
+          entry = { key, count: 0, tally: new Map() };
+          byKey.set(key, entry);
+        }
+        entry.count += 1;
+        entry.tally.set(value, (entry.tally.get(value) || 0) + 1);
+      }
+    }
+    const flags = [...byKey.values()].map((entry) => {
+      let value = "";
+      let best = -1;
+      for (const [val, n] of entry.tally) if (n > best) { best = n; value = val; }
+      const mixed = entry.tally.size > 1;
+      const shown = mixed ? "mixed" : value.length > 18 ? `${value.slice(0, 17)}…` : value;
+      const label = shown ? `--${entry.key} ${shown}` : `--${entry.key}`;
+      return { key: entry.key, label, count: entry.count, total: list.length, value, mixed };
+    });
+    return { total: list.length, withParams: list.filter((item) => parseParamFlags(item.params).length > 0).length, flags };
+  }
+
+  // Open prompts whose params change when dropping one flag key, or "*" for every param.
+  function dropThreadParam(items, key) {
+    const all = key === "*";
+    const out = [];
+    for (const item of (items || []).filter(isOpen)) {
+      const before = tidy(item.params);
+      if (!before) continue;
+      const next = all ? "" : withoutParamFlag(before, key);
+      if (next !== before) out.push({ item, params: next, before });
+    }
+    return out;
+  }
+
+  // ── Style refs (--sref) & profiles across a thread ──
+
+  const styleRefKey = (ref) => space(ref && (ref.url || ref.code || ref.assetId)).toLowerCase();
+
+  function cleanRefForSave(ref) {
+    if (!ref) return null;
+    const out = {};
+    if (ref.assetId) out.assetId = /^asset:/.test(String(ref.assetId)) ? String(ref.assetId) : `asset:${ref.assetId}`;
+    else if (space(ref.url)) out.url = space(ref.url);
+    else if (space(ref.code)) out.code = space(ref.code);
+    else return null;
+    if (typeof ref.weight === "number" && Number.isFinite(ref.weight)) out.weight = ref.weight;
+    if (space(ref.label)) out.label = space(ref.label);
+    return out;
+  }
+
+  function styleRefLabel(ref) {
+    if (!ref) return "?";
+    const label = space(ref.label);
+    if (label) return label.length > 22 ? `${label.slice(0, 21)}…` : label;
+    if (space(ref.code)) return typeof ref.weight === "number" ? `${space(ref.code)}::${ref.weight}` : space(ref.code);
+    const url = space(ref.url);
+    if (!url) return "?";
+    try {
+      const parsed = new URL(url);
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      const mjUuid = segments.find((seg) => /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg));
+      const pick = mjUuid ? mjUuid.slice(0, 8) : segments[segments.length - 1] || parsed.hostname;
+      return pick.length > 20 ? `${pick.slice(0, 19)}…` : pick;
+    } catch {
+      return url.slice(0, 20);
+    }
+  }
+
+  function threadStyleRefs(items, { all = false } = {}) {
+    const list = (items || []).filter((item) => (all ? item.status !== "skipped" : isOpen(item)));
+    const byKey = new Map();
+    let withSrefs = 0;
+    for (const item of list) {
+      const refs = item.styleRefs || [];
+      if (refs.length) withSrefs += 1;
+      const seen = new Set();
+      for (const ref of refs) {
+        const key = styleRefKey(ref);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        let entry = byKey.get(key);
+        if (!entry) {
+          entry = {
+            key,
+            ref,
+            label: styleRefLabel(ref),
+            thumbUrl: ref.thumbUrl || (ref.url ? ref.url : ""),
+            isUrl: Boolean(space(ref.url)),
+            count: 0,
+            total: list.length,
+          };
+          byKey.set(key, entry);
+        }
+        entry.count += 1;
+        if (!entry.thumbUrl && (ref.thumbUrl || ref.url)) entry.thumbUrl = ref.thumbUrl || ref.url;
+        if (ref.label && !entry.ref.label) {
+          entry.ref = ref;
+          entry.label = styleRefLabel(ref);
+        }
+      }
+    }
+    const refs = [...byKey.values()].sort((a, b) => b.count - a.count);
+    return { total: list.length, withSrefs, refs };
+  }
+
+  function dropThreadStyleRef(items, key) {
+    const all = key === "*";
+    const target = String(key || "").toLowerCase();
+    const out = [];
+    for (const item of (items || []).filter(isOpen)) {
+      const before = item.styleRefs || [];
+      if (!before.length) continue;
+      const kept = all ? [] : before.filter((ref) => styleRefKey(ref) !== target);
+      if (kept.length !== before.length) {
+        out.push({
+          item,
+          before: before.map(cleanRefForSave).filter(Boolean),
+          styleRefs: kept.map(cleanRefForSave).filter(Boolean),
+        });
+      }
+    }
+    return out;
+  }
+
+  function threadProfileCodes(items, { all = false } = {}) {
+    const list = (items || []).filter((item) => (all ? item.status !== "skipped" : isOpen(item)));
+    const byCode = new Map();
+    let withProfiles = 0;
+    for (const item of list) {
+      const codes = item.profileCodes || [];
+      if (codes.length) withProfiles += 1;
+      const seen = new Set();
+      for (const raw of codes) {
+        const code = space(raw);
+        if (!code || seen.has(code)) continue;
+        seen.add(code);
+        byCode.set(code, (byCode.get(code) || 0) + 1);
+      }
+    }
+    const codes = [...byCode.entries()]
+      .map(([code, count]) => ({ code, count, total: list.length }))
+      .sort((a, b) => b.count - a.count);
+    return { total: list.length, withProfiles, codes };
+  }
+
   // A typed value for the params editor, or why it is refused. "" clears.
   const PARAM_RANGES = { chaos: [0, 100], weird: [0, 3000], exp: [0, 100] };
   function cleanParamValue(key, raw) {
@@ -339,20 +565,26 @@
     return out;
   }
 
-  // changes: { raw?: boolean, stylize?: number, ar|chaos|weird|exp?: string | null }
+  // changes: { clearAllParams?: boolean, dropFlags?: string[], raw?: boolean, hd?: boolean,
+  // stylize?: number | null, ar|chaos|weird|exp?: string | null }
   // (undefined leaves a flag alone, null removes it). Returns only the
-  // prompts still to send whose params change: [{ item, params }].
+  // prompts still to send whose params change: [{ item, params, before }].
   function applyThreadParams(items, changes) {
     const out = [];
     for (const item of (items || []).filter(isOpen)) {
-      let params = tidy(item.params);
-      if (changes.stylize !== undefined && changes.stylize !== null) {
+      const before = tidy(item.params);
+      let params = changes.clearAllParams ? "" : before;
+      if (changes.dropFlags && changes.dropFlags.length) params = withoutParamFlags(params, changes.dropFlags);
+      if (changes.stylize === null) {
+        params = withoutParamFlag(params, "stylize");
+      } else if (changes.stylize !== undefined) {
         const value = Math.max(0, Math.min(1000, Math.round(Number(changes.stylize) || 0)));
         if (stylizeOf(params) !== value || /(^|\s)--s\s/.test(params)) params = withStylize(params, value);
       }
       if (typeof changes.raw === "boolean" && isRaw(params) !== changes.raw) params = withRaw(params, changes.raw);
+      if (typeof changes.hd === "boolean" && isHd(params) !== changes.hd) params = withHd(params, changes.hd);
       for (const key of PARAM_KEYS) if (changes[key] !== undefined) params = withParam(params, key, changes[key]);
-      if (params !== tidy(item.params)) out.push({ item, params });
+      if (params !== before) out.push({ item, params, before });
     }
     return out;
   }
@@ -658,9 +890,11 @@
     PACING, pacing, rateFromHistory,
     recount,
     nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines, adoptScore,
-    threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, requeueTargets, worldLabel,
+    threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, requeueTargets, threadPromptTargets, worldLabel,
     stylizeOf, withStylize, threadStylize,
-    paramOf, withParam, isRaw, withRaw, cleanParamValue, threadParams, applyThreadParams,
+    paramOf, withParam, isRaw, withRaw, isHd, withHd, cleanParamValue, threadParams, applyThreadParams,
+    parseParamFlags, withoutParamFlag, withoutParamFlags, threadParamFlags, dropThreadParam,
+    styleRefKey, styleRefLabel, cleanRefForSave, threadStyleRefs, dropThreadStyleRef, threadProfileCodes,
     parseBarCommand, belongsToItem, sendKeyAllowed, SEND_GUARD_MS, sendButtonScore,
     variantThreadName, poolFromMoodboards, variantList, variantSource, variantRequest, makeVariantThread, clampCount,
   };

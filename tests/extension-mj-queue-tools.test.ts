@@ -82,6 +82,96 @@ describe("thread params", () => {
     ]);
     expect(Q().applyThreadParams(items, { ar: "3:1" })).toEqual([]);
     expect(Q().applyThreadParams(items, { stylize: 250 })).toEqual([]);
+    expect(Q().applyThreadParams(items, { stylize: null }).map((entry: any) => entry.params)).toEqual([
+      "--ar 3:1",
+      "--ar 3:1 --raw",
+    ]);
+    expect(Q().applyThreadParams(items, { clearAllParams: true, ar: "4:3" }).map((entry: any) => entry.params)).toEqual([
+      "--ar 4:3",
+      "--ar 4:3",
+    ]);
+  });
+
+  test("mass-drop individual param flags or all params across open prompts", () => {
+    expect(Q().parseParamFlags("--ar 16:9 --s 350 --hd --style raw --v 8.2 --no text, logo").map((f: any) => [f.key, f.value])).toEqual([
+      ["ar", "16:9"],
+      ["stylize", "350"],
+      ["hd", ""],
+      ["raw", ""],
+      ["v", "8.2"],
+      ["no", "text, logo"],
+    ]);
+    expect(Q().withoutParamFlag("--ar 16:9 --s 350 --hd --style raw --v 8.2", "stylize")).toBe("--ar 16:9 --hd --style raw --v 8.2");
+    expect(Q().withoutParamFlag("--ar 16:9 --style raw --hd", "raw")).toBe("--ar 16:9 --hd");
+    expect(Q().withoutParamFlags("--ar 16:9 --hd --v 8.2 --draft", ["hd", "v"])).toBe("--ar 16:9 --draft");
+
+    const items = [
+      { id: "a", status: "queued", params: "--ar 16:9 --stylize 350 --hd --v 8.2" },
+      { id: "b", status: "injected", params: "--ar 4:3 --stylize 350 --v 8.2" },
+      { id: "c", status: "sent", params: "--ar 16:9 --hd --v 8.2" },
+    ];
+    const summary = Q().threadParamFlags(items);
+    expect(summary.total).toBe(2);
+    expect(summary.flags.map((f: any) => [f.key, f.label, f.count])).toEqual([
+      ["ar", "--ar mixed", 2],
+      ["stylize", "--stylize 350", 2],
+      ["hd", "--hd", 1],
+      ["v", "--v 8.2", 2],
+    ]);
+    const dropHd = Q().dropThreadParam(items, "hd");
+    expect(dropHd.map((e: any) => [e.item.id, e.params, e.before])).toEqual([
+      ["a", "--ar 16:9 --stylize 350 --v 8.2", "--ar 16:9 --stylize 350 --hd --v 8.2"],
+    ]);
+    const dropAll = Q().dropThreadParam(items, "*");
+    expect(dropAll.map((e: any) => [e.item.id, e.params])).toEqual([
+      ["a", ""],
+      ["b", ""],
+    ]);
+  });
+
+  test("mass-drop a specific style ref or all style refs while keeping per-prompt refs intact", () => {
+    const anchor = { url: "https://s.mj.run/Zxs-HeoJbcM", thumbUrl: "https://s.mj.run/Zxs-HeoJbcM", label: "Cardigan anchor" };
+    const scene1 = { url: "https://r2.test/kitchen.jpg", thumbUrl: "https://r2.test/kitchen-t.jpg", assetId: "k111", weight: 2, label: "Kitchen" };
+    const codeRef = { code: "3534013297" };
+    const items = [
+      { id: "a", status: "queued", styleRefs: [anchor, scene1] },
+      { id: "b", status: "injected", styleRefs: [anchor, codeRef] },
+      { id: "c", status: "sent", styleRefs: [anchor] },
+    ];
+    const summary = Q().threadStyleRefs(items);
+    expect(summary.total).toBe(2);
+    expect(summary.withSrefs).toBe(2);
+    expect(summary.refs.map((r: any) => [r.label, r.count])).toEqual([
+      ["Cardigan anchor", 2],
+      ["Kitchen", 1],
+      ["3534013297", 1],
+    ]);
+    // Dropping only the anchor preserves Kitchen on `a` (with assetId & without thumbUrl) and codeRef on `b`.
+    const dropAnchor = Q().dropThreadStyleRef(items, Q().styleRefKey(anchor));
+    expect(dropAnchor.map((e: any) => [e.item.id, e.styleRefs])).toEqual([
+      ["a", [{ assetId: "asset:k111", weight: 2, label: "Kitchen" }]],
+      ["b", [{ code: "3534013297" }]],
+    ]);
+    // Dropping all srefs empties both open prompts and leaves sent `c` alone.
+    const dropAll = Q().dropThreadStyleRef(items, "*");
+    expect(dropAll.map((e: any) => [e.item.id, e.styleRefs])).toEqual([
+      ["a", []],
+      ["b", []],
+    ]);
+  });
+
+  test("threadProfileCodes summarises profiles across open or all non-skipped items", () => {
+    const items = [
+      { id: "a", status: "queued", profileCodes: ["p1", "m1"] },
+      { id: "b", status: "sent", profileCodes: ["p1", "p2"] },
+      { id: "c", status: "skipped", profileCodes: ["p3"] },
+    ];
+    expect(Q().threadProfileCodes(items).codes.map((c: any) => [c.code, c.count])).toEqual([["p1", 1], ["m1", 1]]);
+    expect(Q().threadProfileCodes(items, { all: true }).codes.map((c: any) => [c.code, c.count])).toEqual([
+      ["p1", 2],
+      ["m1", 1],
+      ["p2", 1],
+    ]);
   });
 });
 

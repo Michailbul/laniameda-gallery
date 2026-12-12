@@ -461,7 +461,7 @@
 
   // Every --profile code off the prompts still to send (all of the thread, or the ones named).
   async function clearProfiles(itemIds) {
-    if (state.clearing) return;
+    if (state.clearing || state.applyingParams) return;
     const batchKey = state.batchKey;
     state.clearing = true;
     state.confirmClear = "";
@@ -480,20 +480,56 @@
       return;
     }
     const kept = res.leftAlone ? ` Sent ones keep theirs.` : "";
-    offerUndo(`Profiles off ${res.changed} prompt${res.changed === 1 ? "" : "s"}.${kept}`, res.before || [], batchKey);
+    offerUndo(`Profiles off ${res.changed} prompt${res.changed === 1 ? "" : "s"}.${kept}`, res.before || [], batchKey, "profiles");
+    state.signature = "";
+    void refresh({ quiet: true });
+  }
+
+  // Drop one specific profile/moodboard code off every open prompt in this thread.
+  async function dropProfileCode(code) {
+    if (state.clearing || state.applyingParams) return;
+    const batchKey = state.batchKey;
+    const affected = withProfiles(threadItems()).filter((item) => (item.profileCodes || []).includes(code));
+    if (!affected.length) return;
+    const before = affected.map((item) => ({
+      itemId: item.id,
+      profileCodes: [...(item.profileCodes || [])],
+      ...(item.styleId ? { styleId: item.styleId } : {}),
+      ...(item.styleLabel ? { styleLabel: item.styleLabel } : {}),
+      ...(item.presetId ? { presetId: item.presetId } : {}),
+      ...(item.presetLabel ? { presetLabel: item.presetLabel } : {}),
+      ...(item.runId ? { runId: item.runId } : {}),
+    }));
+    state.clearing = true;
+    state.message = `Dropping ${nameOfCode(code)} from ${affected.length} prompt${affected.length === 1 ? "" : "s"}…`;
+    render();
+    const res = await call({ method: "POST", body: { action: "editThread", batch: batchKey, recipe: { removeProfileCodes: [code] } } });
+    state.clearing = false;
+    if (!res.ok) {
+      state.message = `Profile not dropped. ${String(res.error || "").slice(0, 120)}`;
+      render();
+      return;
+    }
+    for (const item of affected) {
+      item.profileCodes = (item.profileCodes || []).filter((other) => other !== code);
+      item.command = C().composeMjCommand(item).command;
+    }
+    const barNote = state.activeId && affected.some((item) => item.id === state.activeId) ? " Put the one in the bar in again for the new version." : "";
+    state.message = "";
+    offerUndo(`Dropped ${nameOfCode(code)} from ${res.changed || affected.length} prompt${(res.changed || affected.length) === 1 ? "" : "s"}.${barNote}`, before, batchKey, "profiles");
     state.signature = "";
     void refresh({ quiet: true });
   }
 
   let undoTimer = null;
-  function offerUndo(text, before, batchKey) {
-    state.undo = { text, before, batchKey };
+  function offerUndo(text, before, batchKey, kind = "profiles") {
+    state.undo = { text, before, batchKey, kind };
     render();
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => {
       state.undo = null;
       render();
-    }, 20000);
+    }, 25000);
   }
 
   async function undoClear() {
@@ -502,6 +538,30 @@
     state.undo = null;
     clearTimeout(undoTimer);
     render();
+    if (undo.kind === "params") {
+      state.applyingParams = true;
+      state.message = `Putting params back on ${undo.before.length} prompts…`;
+      render();
+      const { done, failed } = await saveParams(undo.before);
+      state.applyingParams = false;
+      state.message = failed ? `Params back on ${done} prompts; ${failed} failed.` : "";
+      if (!failed) flash(`Params back on ${done} prompt${done === 1 ? "" : "s"}.`);
+      else render();
+      void refresh({ quiet: true });
+      return;
+    }
+    if (undo.kind === "styleRefs") {
+      state.applyingParams = true;
+      state.message = `Putting style refs back on ${undo.before.length} prompts…`;
+      render();
+      const { done, failed } = await saveStyleRefs(undo.before);
+      state.applyingParams = false;
+      state.message = failed ? `Style refs back on ${done} prompts; ${failed} failed.` : "";
+      if (!failed) flash(`Style refs back on ${done} prompt${done === 1 ? "" : "s"}.`);
+      else render();
+      void refresh({ quiet: true });
+      return;
+    }
     const res = await call({ method: "POST", body: { action: "restoreProfiles", items: undo.before } });
     if (!res.ok) {
       state.message = `Not put back. ${String(res.error || "").slice(0, 120)}`;
@@ -515,7 +575,8 @@
 
   function undoBar() {
     const bar = el("div", "mjq-undo");
-    bar.append(el("span", "mjq-grow", state.undo.text), button("Undo", "mjq-btn--small", undoClear, "Put the profiles back on these prompts"));
+    const what = state.undo.kind === "params" ? "params" : state.undo.kind === "styleRefs" ? "style refs" : "profiles";
+    bar.append(el("span", "mjq-grow", state.undo.text), button("Undo", "mjq-btn--small", undoClear, `Put the ${what} back on these prompts`));
     return bar;
   }
 
@@ -644,6 +705,45 @@
     return { done, failed };
   }
 
+  // Saves styleRefs on many prompts. Uses a single editThread call when clearing
+  // all style refs across the whole open set; otherwise updates each affected
+  // item in parallel so per-prompt refs and gallery asset ids stay intact.
+  async function saveStyleRefs(entries, { allowBulkClear = false } = {}) {
+    if (!entries.length) return { done: 0, failed: 0 };
+    const allClearing = allowBulkClear && entries.every((entry) => !entry.styleRefs.length);
+    if (allClearing && state.batchKey) {
+      const openWithSrefs = threadItems().filter((item) => (item.status === "queued" || item.status === "injected") && (item.styleRefs || []).length);
+      const entryIds = new Set(entries.map((entry) => entry.item.id));
+      if (openWithSrefs.length && openWithSrefs.every((item) => entryIds.has(item.id))) {
+        const res = await call({ method: "POST", body: { action: "editThread", batch: state.batchKey, recipe: { srefs: [] } } });
+        if (res.ok) {
+          for (const entry of entries) {
+            const target = state.items.find((item) => item.id === entry.item.id);
+            if (target) {
+              target.styleRefs = [];
+              target.command = C().composeMjCommand(target).command;
+            }
+          }
+          state.batches = H().recount(state.batches, state.items);
+          return { done: entries.length, failed: 0 };
+        }
+      }
+    }
+    let done = 0;
+    let failed = 0;
+    const queue = [...entries];
+    const worker = async () => {
+      while (queue.length) {
+        const entry = queue.shift();
+        if (await save(entry.item, { styleRefs: entry.styleRefs })) done += 1;
+        else failed += 1;
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    state.batches = H().recount(state.batches, state.items);
+    return { done, failed };
+  }
+
   // changes as in applyThreadParams; label says what changed, for the message.
   async function applyParams(changes, label) {
     const entries = H().applyThreadParams(threadItems(), changes);
@@ -652,14 +752,77 @@
       render();
       return;
     }
+    const batchKey = state.batchKey;
     state.applyingParams = true;
     state.message = `Setting ${label} on ${entries.length} prompts…`;
     render();
     const { done, failed } = await saveParams(entries);
     state.applyingParams = false;
-    state.message = failed ? `${capital(label)} on ${done} prompts; ${failed} not saved, try again.` : `${capital(label)} on ${done} prompts. Sent ones keep theirs.`;
-    if (state.activeId && entries.some((entry) => entry.item.id === state.activeId)) state.message += " Put the one in the bar in again for the new version.";
+    const barNote = state.activeId && entries.some((entry) => entry.item.id === state.activeId) ? " Put the one in the bar in again for the new version." : "";
+    if (failed) {
+      state.message = `${capital(label)} on ${done} prompts; ${failed} not saved, try again.${barNote}`;
+      render();
+    } else {
+      state.message = "";
+      offerUndo(`${capital(label)} on ${done} prompt${done === 1 ? "" : "s"}. Sent ones keep theirs.${barNote}`, entries.map((entry) => ({ item: entry.item, params: entry.before })), batchKey, "params");
+    }
+  }
+
+  // Mass-drop one param flag (e.g. "hd", "ar", "stylize", "v") or "*" for every param.
+  async function dropParam(key, label) {
+    if (state.applyingParams || state.clearing) return;
+    const entries = H().dropThreadParam(threadItems(), key);
+    if (!entries.length) {
+      flash(`No open prompt has ${label}.`);
+      return;
+    }
+    const batchKey = state.batchKey;
+    state.applyingParams = true;
+    state.message = `Dropping ${label} from ${entries.length} prompt${entries.length === 1 ? "" : "s"}…`;
     render();
+    const { done, failed } = await saveParams(entries);
+    state.applyingParams = false;
+    const barNote = state.activeId && entries.some((entry) => entry.item.id === state.activeId) ? " Put the one in the bar in again for the new version." : "";
+    if (failed) {
+      state.message = `Dropped ${label} from ${done} prompts; ${failed} failed.${barNote}`;
+      render();
+    } else {
+      state.message = "";
+      offerUndo(`Dropped ${label} from ${done} prompt${done === 1 ? "" : "s"}. Sent ones keep theirs.${barNote}`, entries.map((entry) => ({ item: entry.item, params: entry.before })), batchKey, "params");
+    }
+  }
+
+  // Mass-drop one specific style ref (by key) or "*" for all style refs on open prompts.
+  async function dropStyleRef(key, label) {
+    if (state.applyingParams || state.clearing) return;
+    const items = threadItems();
+    const entries = H().dropThreadStyleRef(items, key);
+    const paramSrefs = key === "*" ? H().dropThreadParam(items, "sref") : [];
+    if (!entries.length && !paramSrefs.length) {
+      flash(`No open prompt has ${label}.`);
+      return;
+    }
+    const batchKey = state.batchKey;
+    const total = Math.max(entries.length, paramSrefs.length);
+    state.applyingParams = true;
+    state.message = `Dropping ${label} from ${total} prompt${total === 1 ? "" : "s"}…`;
+    render();
+    const { done, failed } = entries.length ? await saveStyleRefs(entries, { allowBulkClear: key === "*" }) : { done: 0, failed: 0 };
+    if (paramSrefs.length) await saveParams(paramSrefs);
+    state.applyingParams = false;
+    const barNote = state.activeId && entries.some((entry) => entry.item.id === state.activeId) ? " Put the one in the bar in again for the new version." : "";
+    if (failed) {
+      state.message = `Dropped ${label} from ${done} prompts; ${failed} failed.${barNote}`;
+      render();
+    } else if (entries.length) {
+      state.message = "";
+      offerUndo(`Dropped ${label} from ${done} prompt${done === 1 ? "" : "s"}. Sent ones keep theirs.${barNote}`, entries.map((entry) => ({ item: entry.item, styleRefs: entry.before })), batchKey, "styleRefs");
+    } else {
+      state.message = "";
+      offerUndo(`Dropped ${label} from ${paramSrefs.length} prompt${paramSrefs.length === 1 ? "" : "s"}.${barNote}`, paramSrefs.map((entry) => ({ item: entry.item, params: entry.before })), batchKey, "params");
+    }
+    state.signature = "";
+    void refresh({ quiet: true });
   }
 
   // ── The Midjourney tab ──
@@ -1492,6 +1655,7 @@
     slider.disabled = !info.count || state.stylizing || state.applyingParams;
     slider.setAttribute("aria-label", "Stylize for every prompt in this thread");
     const readout = el("b", "mjq-stylize-value", info.value == null ? "—" : String(start));
+    const hasStylize = info.items.some((item) => H().stylizeOf(item.params) != null);
     const meta = el("span", "mjq-stylize-meta", !info.count
       ? "nothing left to send"
       : `${info.mixed ? "mixed · " : ""}${info.count} to send`);
@@ -1510,7 +1674,13 @@
     slider.addEventListener("pointerup", () => setTimeout(release, 0));
     slider.addEventListener("pointercancel", release);
     slider.addEventListener("blur", release);
-    bar.append(label, slider, readout, meta);
+    bar.append(label, slider, readout);
+    if (hasStylize) {
+      const clear = button("×", "mjq-chip-x mjq-stylize-clear", () => dropParam("stylize", "--stylize"), "Drop --stylize from every open prompt (Undo puts it back)");
+      clear.disabled = state.stylizing || state.applyingParams;
+      bar.appendChild(clear);
+    }
+    bar.appendChild(meta);
     return bar;
   }
 
@@ -1523,9 +1693,8 @@
     }
   }
 
-  // Raw / Standard and the other params for every prompt still to send.
-  // A field shows the shared value, or "mixed"; Apply sets only the fields
-  // he changed (an emptied field removes that flag).
+  // Raw / Standard, other params, and one-click mass-drop chips for every
+  // active parameter, style ref (--sref) and profile on prompts still to send.
   const PARAM_FIELDS = [
     { key: "ar", label: "Aspect", placeholder: "16:9", width: 64 },
     { key: "chaos", label: "Chaos", placeholder: "0", width: 48 },
@@ -1536,7 +1705,7 @@
   function paramsBar(items) {
     const info = H().threadParams(items);
     const box = el("div", "mjq-params");
-    const disabled = !info.count || state.applyingParams;
+    const disabled = !info.count || state.applyingParams || state.clearing;
     const raw = el("div", "mjq-seg");
     raw.setAttribute("role", "group");
     raw.setAttribute("aria-label", "Raw or Standard for every prompt to send");
@@ -1594,6 +1763,96 @@
     }
     fields.append(apply, error);
     box.appendChild(fields);
+
+    // Removable chips for active params, specific style refs, and profiles on open prompts.
+    if (info.count) {
+      const paramInfo = H().threadParamFlags(items);
+      const srefInfo = H().threadStyleRefs(items);
+      const profileInfo = H().threadProfileCodes(items);
+      if (paramInfo.flags.length || srefInfo.refs.length || profileInfo.codes.length) {
+        const dropBox = el("div", "mjq-dropstrip");
+        if (paramInfo.flags.length) {
+          const row = el("div", "mjq-droprow");
+          row.appendChild(el("span", "mjq-droplabel", "Params"));
+          const chips = el("div", "mjq-dropchips");
+          for (const flag of paramInfo.flags) {
+            const chip = el("span", "mjq-chip mjq-chip--mono");
+            chip.title = `Drop --${flag.key} from ${flag.count} open prompt${flag.count === 1 ? "" : "s"} (Undo puts it back)`;
+            chip.appendChild(el("span", "", flag.label));
+            if (flag.count < flag.total) chip.appendChild(el("span", "mjq-chip-count", `${flag.count}/${flag.total}`));
+            const x = button("×", "mjq-chip-x", () => dropParam(flag.key, `--${flag.key}`), chip.title);
+            x.disabled = disabled;
+            chip.appendChild(x);
+            chips.appendChild(chip);
+          }
+          const allBtn = button("Drop all params", "mjq-btn--small mjq-btn--ghost mjq-dropall", () => dropParam("*", "all params"),
+            `Remove every parameter from all ${paramInfo.withParams} open prompt${paramInfo.withParams === 1 ? "" : "s"} (Undo puts them back)`);
+          allBtn.disabled = disabled;
+          chips.appendChild(allBtn);
+          row.appendChild(chips);
+          dropBox.appendChild(row);
+        }
+        if (srefInfo.refs.length) {
+          const row = el("div", "mjq-droprow");
+          row.appendChild(el("span", "mjq-droplabel", "Style refs"));
+          const chips = el("div", "mjq-dropchips");
+          for (const entry of srefInfo.refs) {
+            const chip = el("span", "mjq-chip");
+            chip.title = [entry.ref.label, entry.ref.url || entry.ref.code, `Drop this style ref from ${entry.count} open prompt${entry.count === 1 ? "" : "s"} (Undo puts it back)`].filter(Boolean).join("\n");
+            if (entry.thumbUrl) {
+              const img = el("img", "mjq-chip-thumb");
+              img.src = entry.thumbUrl;
+              img.alt = "";
+              img.loading = "lazy";
+              img.referrerPolicy = "no-referrer";
+              chip.appendChild(img);
+            }
+            chip.appendChild(el("span", "", entry.label));
+            if (entry.count < entry.total) chip.appendChild(el("span", "mjq-chip-count", `${entry.count}/${entry.total}`));
+            const x = button("×", "mjq-chip-x", () => dropStyleRef(entry.key, `style ref ${entry.label}`), `Drop style ref ${entry.label} from ${entry.count} open prompts`);
+            x.disabled = disabled;
+            chip.appendChild(x);
+            chips.appendChild(chip);
+          }
+          const allBtn = button("Drop all srefs", "mjq-btn--small mjq-btn--ghost mjq-dropall", () => dropStyleRef("*", "all style refs"),
+            `Remove every --sref from all ${srefInfo.withSrefs} open prompt${srefInfo.withSrefs === 1 ? "" : "s"} (Undo puts them back)`);
+          allBtn.disabled = disabled;
+          chips.appendChild(allBtn);
+          row.appendChild(chips);
+          dropBox.appendChild(row);
+        }
+        if (profileInfo.codes.length) {
+          const row = el("div", "mjq-droprow");
+          row.appendChild(el("span", "mjq-droplabel", "Profiles"));
+          const chips = el("div", "mjq-dropchips");
+          for (const entry of profileInfo.codes) {
+            const meta = lookOf().find((item) => item.code === entry.code);
+            const chip = el("span", "mjq-chip");
+            chip.title = `Drop ${nameOfCode(entry.code)} (${entry.code}) from ${entry.count} open prompt${entry.count === 1 ? "" : "s"} (Undo puts it back)`;
+            if (meta?.thumbUrl) {
+              const img = el("img", "mjq-chip-thumb");
+              img.src = meta.thumbUrl;
+              img.alt = "";
+              img.loading = "lazy";
+              chip.appendChild(img);
+            }
+            chip.appendChild(el("span", "", nameOfCode(entry.code)));
+            if (entry.count < entry.total) chip.appendChild(el("span", "mjq-chip-count", `${entry.count}/${entry.total}`));
+            const x = button("×", "mjq-chip-x", () => dropProfileCode(entry.code), chip.title);
+            x.disabled = disabled;
+            chip.appendChild(x);
+            chips.appendChild(chip);
+          }
+          const allBtn = button("Drop all profiles", "mjq-btn--small mjq-btn--ghost mjq-dropall", () => clearProfiles(),
+            `Remove every profile and moodboard from all ${profileInfo.withProfiles} open prompt${profileInfo.withProfiles === 1 ? "" : "s"} (Undo puts them back)`);
+          allBtn.disabled = disabled;
+          chips.appendChild(allBtn);
+          row.appendChild(chips);
+          dropBox.appendChild(row);
+        }
+        box.appendChild(dropBox);
+      }
+    }
 
     function submit() {
       if (apply.disabled) return;
@@ -1701,7 +1960,6 @@
   const threadState = () => (state.thread && state.thread.batchKey === state.batchKey ? state.thread : null);
   const runOfItem = (item) => item.run || 1;
   const runFilterOf = () => state.runFilter[state.batchKey] ?? null;
-  const splitCodes = (text) => String(text || "").split(/[\s,]+/).map((code) => code.trim().replace(/^--?p(?:rofile)?$/, "")).filter(Boolean);
 
   // "pkdjfdf syleg2x · stylize 400" reads "STYLE · Chiseled Painted Cinematic + ANDROMEDA · stylize 400".
   function namedSettings(settings) {
@@ -1730,12 +1988,12 @@
       ].filter(Boolean).join("\n");
       line.appendChild(node);
     }
-    const rerunBtn = button(state.rerun ? "Close" : "Run again…", "mjq-btn--small mjq-btn--primary mjq-run-go", () => {
+    const openRerunBtn = button(state.rerun ? "Close" : "Requeue / Adjust…", "mjq-btn--small mjq-btn--primary mjq-run-go", () => {
       state.rerun = state.rerun ? null : rerunDraft(items);
       render();
-    }, "Copy these prompts into a new run with other moodboards, profiles or settings. The earlier runs keep their jobs and frames.");
-    rerunBtn.disabled = !items.length || state.rerunning;
-    line.appendChild(rerunBtn);
+    }, "Requeue the sent prompts or the whole thread with adjusted params, style refs, profiles or moodboards. Earlier runs keep their jobs and frames.");
+    openRerunBtn.disabled = !items.length || state.rerunning;
+    line.appendChild(openRerunBtn);
     strip.appendChild(line);
     const shown = current != null ? runs.find((run) => run.run === current) : runs[runs.length - 1];
     if (shown && (shown.settings || shown.label)) {
@@ -1753,101 +2011,355 @@
     render();
   }
 
-  // ── The rerun card (23 Nov 2026, second pass: "hard to understand what we
-  // are rerunning"). One plain sentence says what the new run will be; the
-  // look shows moodboards and profiles by name; stylize is a slider, aspect a
-  // few presets, Raw and HD switches; sref, chaos, opening words and a note
-  // wait under More. Only what he changes goes into the recipe.
+  // ── The Requeue & Adjust card ──
+  // Lets Michael requeue either the prompts already sent ("Sent"), the whole
+  // thread deduplicated ("Whole thread"), one specific run, or hand-picked
+  // prompts — with any adjustments or mass-drops to profiles, specific style
+  // refs, all style refs, specific parameters, or all parameters.
 
   const lookOf = () => (state.look && state.look.batchKey === state.batchKey ? state.look.codes || [] : []);
   const nameOfCode = (code) => lookOf().find((entry) => entry.code === code)?.name || code;
-  const ASPECTS = ["7:3", "16:9", "3:2", "1:1", "2:3", "9:16"];
-  const flagIn = (params, names) => (new RegExp(`(?:^|\\s)--(?:${names})\\s+(\\S+)`, "i").exec(String(params || "")) || [])[1] || "";
+  const ASPECTS = ["16:9", "3:2", "4:3", "1:1", "2:3", "9:16", "7:3"];
 
-  function rerunBase(items, fromRun) {
+  function rerunTargetItems(items, draft) {
+    if (draft.scope === "pick") return items.filter((item) => draft.pick.has(item.id));
+    if (draft.scope === "sent") return H().threadPromptTargets(items, "sent");
+    if (draft.scope === "run") return H().threadPromptTargets(items, "run", draft.fromRun);
+    return H().threadPromptTargets(items, "all");
+  }
+
+  function rerunBaseFromTargets(targets, fromRun) {
+    const list = targets.length ? targets : [];
     const run = threadState()?.runs?.find((entry) => entry.run === fromRun);
-    const own = items.filter((item) => runOfItem(item) === fromRun && item.status !== "skipped");
-    const first = own[0] || items[0] || {};
-    const params = String(first.params || "");
-    const stylize = flagIn(params, "stylize|s");
+    const paramSummary = H().threadParamFlags(list, { all: true });
+    const srefSummary = H().threadStyleRefs(list, { all: true });
+    const profileSummary = H().threadProfileCodes(list, { all: true });
+    const flagByKey = new Map(paramSummary.flags.map((flag) => [flag.key, flag]));
+    const stylizeFlag = flagByKey.get("stylize");
+    const stylizeVal = stylizeFlag && !stylizeFlag.mixed && /^\d+$/.test(stylizeFlag.value)
+      ? Number(stylizeFlag.value)
+      : stylizeFlag && /^\d+$/.test(stylizeFlag.value)
+        ? Number(stylizeFlag.value)
+        : null;
+    const arFlag = flagByKey.get("ar");
+    const chaosFlag = flagByKey.get("chaos");
+    const weirdFlag = flagByKey.get("weird");
+    const expFlag = flagByKey.get("exp");
+    const rawFlag = flagByKey.get("raw");
+    const hdFlag = flagByKey.get("hd");
     return {
-      codes: [...(first.profileCodes || [])],
-      srefs: (first.styleRefs || []).map((ref) => ref.code || ref.url || "").filter(Boolean).join(" "),
-      stylize: stylize === "" ? null : Number(stylize),
-      chaos: flagIn(params, "chaos|c"),
-      ar: flagIn(params, "ar|aspect"),
-      raw: /(?:^|\s)(?:--raw|--style\s+raw)(?=\s|$)/i.test(params),
-      hd: /(?:^|\s)--hd(?=\s|$)/i.test(params),
+      codes: profileSummary.codes,
+      srefs: srefSummary.refs,
+      paramFlags: paramSummary.flags,
+      stylize: stylizeVal,
+      hasStylize: Boolean(stylizeFlag),
+      ar: arFlag && !arFlag.mixed ? arFlag.value : (arFlag ? arFlag.value : ""),
+      hasAr: Boolean(arFlag),
+      chaos: chaosFlag && !chaosFlag.mixed ? chaosFlag.value : "",
+      hasChaos: Boolean(chaosFlag),
+      weird: weirdFlag && !weirdFlag.mixed ? weirdFlag.value : "",
+      hasWeird: Boolean(weirdFlag),
+      exp: expFlag && !expFlag.mixed ? expFlag.value : "",
+      hasExp: Boolean(expFlag),
+      raw: Boolean(rawFlag && rawFlag.count >= Math.ceil(list.length / 2)),
+      hasRaw: Boolean(rawFlag),
+      hd: Boolean(hdFlag && hdFlag.count >= Math.ceil(list.length / 2)),
+      hasHd: Boolean(hdFlag),
       opening: run?.opening || "",
     };
   }
 
-  function rerunDraft(items) {
+  function freshRerunValues(base, note = "") {
+    return {
+      clearProfiles: false,
+      droppedCodes: new Set(),
+      addedCodes: [],
+      clearSrefs: false,
+      droppedSrefs: new Set(),
+      addedSrefs: [],
+      srefInput: "",
+      dropAllParams: false,
+      droppedFlags: new Set(),
+      stylize: base.stylize,
+      stylizeTouched: false,
+      ar: base.ar,
+      arTouched: false,
+      chaos: base.chaos,
+      chaosTouched: false,
+      weird: base.weird,
+      weirdTouched: false,
+      exp: base.exp,
+      expTouched: false,
+      raw: base.raw,
+      rawTouched: false,
+      hd: base.hd,
+      hdTouched: false,
+      extraParams: "",
+      opening: base.opening,
+      note,
+    };
+  }
+
+  function rerunDraft(items, { scope = null, fromRun = null } = {}) {
     const thread = threadState();
     const latest = thread?.latestRun || Math.max(1, ...items.map(runOfItem));
-    const fromRun = runFilterOf() ?? latest;
-    const base = rerunBase(items, fromRun);
-    return { fromRun, picking: false, pick: new Set(), base, values: { ...base, codes: [...base.codes], note: "" }, more: false, error: "" };
+    const activeRun = runFilterOf();
+    const chosenRun = fromRun ?? activeRun ?? latest;
+    const sentCount = H().threadPromptTargets(items, "sent").length;
+    const chosenScope = scope || (activeRun != null ? "run" : sentCount > 0 ? "sent" : "all");
+    const draft = {
+      scope: chosenScope,
+      fromRun: chosenRun,
+      picking: chosenScope === "pick",
+      pick: new Set(),
+      base: null,
+      values: null,
+      more: false,
+      error: "",
+    };
+    const targets = rerunTargetItems(items, draft);
+    draft.base = rerunBaseFromTargets(targets.length ? targets : items, chosenRun);
+    draft.values = freshRerunValues(draft.base);
+    return draft;
   }
 
-  // The recipe: only what differs from the run it starts from.
-  function rerunRecipe(draft) {
-    const recipe = {};
+  function refreshRerunBase(draft, items) {
+    const targets = rerunTargetItems(items, draft);
+    const note = draft.values?.note || "";
+    draft.base = rerunBaseFromTargets(targets.length ? targets : items, draft.fromRun);
+    draft.values = freshRerunValues(draft.base, note);
+    draft.error = "";
+  }
+
+  const formatSrefForRecipe = (ref) => {
+    if (ref.url) return ref.url;
+    if (ref.code) return typeof ref.weight === "number" ? `${ref.code}::${ref.weight}` : ref.code;
+    return "";
+  };
+
+  // Builds { recipe, postParams, postSrefs } from the current draft.
+  // `recipe` uses only fields accepted by the live server's mjRecipeSchema;
+  // `postParams` and `postSrefs` handle surgical per-sref drops and extra
+  // param drops/edits (e.g. --v, --exp, --draft, --sw) on the returned items.
+  function buildRerunPlan(draft, targets) {
     const v = draft.values;
     const b = draft.base;
-    if (v.codes.join(" ") !== b.codes.join(" ")) recipe.profileCodes = [...v.codes];
-    if (splitCodes(v.srefs).join(" ") !== splitCodes(b.srefs).join(" ")) recipe.srefs = splitCodes(v.srefs);
-    if (v.stylize !== b.stylize) recipe.stylize = v.stylize;
-    const chaos = String(v.chaos).trim();
-    if (chaos !== String(b.chaos).trim()) {
-      if (chaos && !/^\d+$/.test(chaos)) throw new Error("Chaos is a number from 0 to 100.");
-      recipe.chaos = chaos ? Number(chaos) : null;
+    const recipe = {};
+    const postParams = { dropFlags: [], exp: undefined, extraParams: "" };
+    let postSrefs = null;
+
+    // Profiles
+    if (v.clearProfiles) {
+      recipe.profileCodes = [...v.addedCodes];
+    } else {
+      const removed = [...v.droppedCodes];
+      const added = [...v.addedCodes];
+      if (removed.length) recipe.removeProfileCodes = removed;
+      if (added.length) recipe.addProfileCodes = added;
     }
-    const ar = String(v.ar).trim();
-    if (ar !== String(b.ar).trim()) {
-      if (ar && !/^\d{1,3}:\d{1,3}$/.test(ar)) throw new Error("Aspect is two numbers like 16:9.");
-      recipe.ar = ar || null;
+
+    // Style refs (--sref)
+    if (v.clearSrefs) {
+      const canUseRecipe = v.addedSrefs.every((ref) => !ref.url || typeof ref.weight !== "number");
+      if (canUseRecipe) {
+        recipe.srefs = v.addedSrefs.map(formatSrefForRecipe).filter(Boolean);
+      } else {
+        recipe.srefs = [];
+        postSrefs = { clear: true, droppedKeys: [], addedRefs: v.addedSrefs };
+      }
+    } else if (v.droppedSrefs.size || v.addedSrefs.length) {
+      const allEmptyAfterDrop = !v.addedSrefs.length && targets.length > 0 && targets.every((item) => {
+        const kept = (item.styleRefs || []).filter((ref) => !v.droppedSrefs.has(H().styleRefKey(ref)));
+        return kept.length === 0;
+      });
+      if (allEmptyAfterDrop) {
+        recipe.srefs = [];
+      } else {
+        postSrefs = { clear: false, droppedKeys: [...v.droppedSrefs], addedRefs: v.addedSrefs };
+      }
     }
-    if (v.raw !== b.raw) recipe.raw = v.raw;
-    if (v.hd !== b.hd) recipe.hd = v.hd;
-    if (String(v.opening).trim() !== String(b.opening).trim()) recipe.opening = String(v.opening).trim();
-    return recipe;
+
+    // Params
+    if (v.dropAllParams) {
+      recipe.params = "";
+    } else if (v.droppedFlags.size) {
+      postParams.dropFlags = [...v.droppedFlags];
+    }
+
+    if (v.stylizeTouched || (!v.dropAllParams && v.stylize !== b.stylize)) {
+      if (v.stylize === null) {
+        if (!v.dropAllParams && b.hasStylize) recipe.stylize = null;
+      } else if (v.stylize != null) {
+        recipe.stylize = v.stylize;
+      }
+    }
+
+    const ar = String(v.ar || "").trim();
+    if (v.arTouched || (!v.dropAllParams && ar !== String(b.ar || "").trim())) {
+      if (ar) {
+        if (!/^\d{1,3}:\d{1,3}$/.test(ar)) throw new Error("Aspect is two numbers like 16:9.");
+        recipe.ar = ar;
+      } else if (!v.dropAllParams && b.hasAr) {
+        recipe.ar = null;
+      }
+    }
+
+    const chaos = String(v.chaos || "").trim();
+    if (v.chaosTouched || (!v.dropAllParams && chaos !== String(b.chaos || "").trim())) {
+      const clean = H().cleanParamValue("chaos", chaos);
+      if (!clean.ok) throw new Error(clean.error);
+      if (clean.value != null) recipe.chaos = Number(clean.value);
+      else if (!v.dropAllParams && b.hasChaos) recipe.chaos = null;
+    }
+
+    const weird = String(v.weird || "").trim();
+    if (v.weirdTouched || (!v.dropAllParams && weird !== String(b.weird || "").trim())) {
+      const clean = H().cleanParamValue("weird", weird);
+      if (!clean.ok) throw new Error(clean.error);
+      if (clean.value != null) recipe.weird = Number(clean.value);
+      else if (!v.dropAllParams && b.hasWeird) recipe.weird = null;
+    }
+
+    const exp = String(v.exp || "").trim();
+    if (v.expTouched || (!v.dropAllParams && exp !== String(b.exp || "").trim())) {
+      const clean = H().cleanParamValue("exp", exp);
+      if (!clean.ok) throw new Error(clean.error);
+      if (clean.value != null) postParams.exp = clean.value;
+      else if (!v.dropAllParams && b.hasExp) postParams.exp = null;
+    }
+
+    if (v.rawTouched || (!v.dropAllParams && v.raw !== b.raw)) {
+      if (v.raw) recipe.raw = true;
+      else if (!v.dropAllParams && b.hasRaw) recipe.raw = false;
+    }
+
+    if (v.hdTouched || (!v.dropAllParams && v.hd !== b.hd)) {
+      if (v.hd) recipe.hd = true;
+      else if (!v.dropAllParams && b.hasHd) recipe.hd = false;
+    }
+
+    const extra = space(v.extraParams);
+    if (extra) postParams.extraParams = extra;
+
+    if (String(v.opening || "").trim() !== String(b.opening || "").trim()) {
+      recipe.opening = String(v.opening || "").trim();
+    }
+
+    const hasPostParams = postParams.dropFlags.length > 0 || postParams.exp !== undefined || Boolean(postParams.extraParams);
+    const hasChanges = Object.keys(recipe).length > 0 || hasPostParams || Boolean(postSrefs);
+    return { recipe, postParams: hasPostParams ? postParams : null, postSrefs, hasChanges };
   }
 
-  // "Adds Golden Hour. Drops Anya. Stylize 400 → 750": the changes in his words.
   function rerunChanges(draft) {
     const v = draft.values;
     const b = draft.base;
     const out = [];
-    for (const code of v.codes) if (!b.codes.includes(code)) out.push(`Adds ${nameOfCode(code)}`);
-    for (const code of b.codes) if (!v.codes.includes(code)) out.push(`Drops ${nameOfCode(code)}`);
-    if (v.stylize !== b.stylize) out.push(`Stylize ${b.stylize ?? "default"} → ${v.stylize ?? "default"}`);
-    if (String(v.ar).trim() !== String(b.ar).trim()) out.push(`Aspect ${b.ar || "default"} → ${String(v.ar).trim() || "default"}`);
-    if (v.raw !== b.raw) out.push(v.raw ? "Raw on" : "Raw off");
-    if (v.hd !== b.hd) out.push(v.hd ? "HD on" : "HD off");
-    if (String(v.chaos).trim() !== String(b.chaos).trim()) out.push(`Chaos ${b.chaos || "0"} → ${String(v.chaos).trim() || "0"}`);
-    if (splitCodes(v.srefs).join(" ") !== splitCodes(b.srefs).join(" ")) out.push("New sref");
-    if (String(v.opening).trim() !== String(b.opening).trim()) out.push("New opening words");
+    if (v.clearProfiles && b.codes.length) out.push("Drops all profiles");
+    else for (const code of v.droppedCodes) out.push(`Drops ${nameOfCode(code)}`);
+    for (const code of v.addedCodes) out.push(`Adds ${nameOfCode(code)}`);
+
+    if (v.clearSrefs && b.srefs.length) out.push("Drops all style refs");
+    else {
+      for (const key of v.droppedSrefs) {
+        const entry = b.srefs.find((ref) => ref.key === key);
+        out.push(`Drops sref ${entry ? entry.label : key}`);
+      }
+    }
+    for (const ref of v.addedSrefs) out.push(`Adds sref ${H().styleRefLabel(ref)}`);
+
+    if (v.dropAllParams && b.paramFlags.length) out.push("Drops all params");
+    else for (const key of v.droppedFlags) out.push(`Drops --${key}`);
+
+    if (v.stylizeTouched || (!v.dropAllParams && v.stylize !== b.stylize)) {
+      if (v.stylize === null && !v.dropAllParams && b.hasStylize) out.push("Drops --stylize");
+      else if (v.stylize != null) out.push(`Stylize ${v.dropAllParams ? v.stylize : `${b.stylize ?? "default"} → ${v.stylize}`}`);
+    }
+    const ar = String(v.ar || "").trim();
+    if (v.arTouched || (!v.dropAllParams && ar !== String(b.ar || "").trim())) {
+      if (!ar && !v.dropAllParams && b.hasAr) out.push("Drops --ar");
+      else if (ar) out.push(`Aspect ${v.dropAllParams ? ar : `${b.ar || "default"} → ${ar}`}`);
+    }
+    if (v.rawTouched || (!v.dropAllParams && v.raw !== b.raw)) {
+      if (v.raw) out.push("Raw on");
+      else if (!v.dropAllParams && b.hasRaw) out.push("Raw off");
+    }
+    if (v.hdTouched || (!v.dropAllParams && v.hd !== b.hd)) {
+      if (v.hd) out.push("HD on");
+      else if (!v.dropAllParams && b.hasHd) out.push("HD off");
+    }
+    const chaos = String(v.chaos || "").trim();
+    if (v.chaosTouched || (!v.dropAllParams && chaos !== String(b.chaos || "").trim())) {
+      if (!chaos && !v.dropAllParams && b.hasChaos) out.push("Drops --chaos");
+      else if (chaos) out.push(`Chaos ${chaos}`);
+    }
+    const weird = String(v.weird || "").trim();
+    if (v.weirdTouched || (!v.dropAllParams && weird !== String(b.weird || "").trim())) {
+      if (!weird && !v.dropAllParams && b.hasWeird) out.push("Drops --weird");
+      else if (weird) out.push(`Weird ${weird}`);
+    }
+    const exp = String(v.exp || "").trim();
+    if (v.expTouched || (!v.dropAllParams && exp !== String(b.exp || "").trim())) {
+      if (!exp && !v.dropAllParams && b.hasExp) out.push("Drops --exp");
+      else if (exp) out.push(`Exp ${exp}`);
+    }
+    if (space(v.extraParams)) out.push(`Adds ${space(v.extraParams)}`);
+    if (String(v.opening || "").trim() !== String(b.opening || "").trim()) {
+      out.push(String(v.opening || "").trim() ? "New opening words" : "Drops opening words");
+    }
     return out;
   }
 
   function rerunForm(items) {
     const draft = state.rerun;
     const v = draft.values;
+    const b = draft.base;
     const thread = threadState();
     const runs = thread?.runs?.length ? thread.runs.map((run) => run.run) : [1];
     const next = Math.max(thread?.latestRun || 1, ...runs) + 1;
-    const own = items.filter((item) => runOfItem(item) === draft.fromRun && item.status !== "skipped");
-    const count = draft.picking ? draft.pick.size : own.length;
+    const sentTargets = H().threadPromptTargets(items, "sent");
+    const allTargets = H().threadPromptTargets(items, "all");
+    const runTargets = H().threadPromptTargets(items, "run", draft.fromRun);
+    const activeTargets = rerunTargetItems(items, draft);
+    const count = activeTargets.length;
+    const changes = rerunChanges(draft);
     const box = el("section", "mjq-rr");
 
     const head = el("div", "mjq-rr-head");
-    head.append(el("h3", "mjq-rr-title", `New run · Run ${next}`), el("span", "mjq-grow"));
+    head.append(el("h3", "mjq-rr-title", `Requeue · Run ${next}`), el("span", "mjq-grow"));
+    if (changes.length) {
+      head.appendChild(button("Reset", "mjq-btn--small mjq-btn--ghost", () => {
+        draft.values = freshRerunValues(draft.base, v.note);
+        draft.error = "";
+        render();
+      }, "Reset every change back to the original settings"));
+    }
     head.appendChild(button("Cancel", "mjq-btn--small mjq-btn--ghost", () => { state.rerun = null; render(); }));
     box.appendChild(head);
-    const lead = el("p", "mjq-rr-lead");
-    lead.append(`Makes a copy of ${draft.picking ? "the prompts you tick" : `all ${own.length} prompts`} from `);
+
+    // Target prompts selector: Sent (the ones we ran) / Whole thread / Run N / Pick some.
+    const which = el("div", "mjq-rr-row");
+    which.appendChild(el("span", "mjq-rr-label", "Prompts"));
+    const scopeSeg = el("div", "mjq-seg");
+    const setScope = (nextScope) => {
+      draft.scope = nextScope;
+      draft.picking = nextScope === "pick";
+      refreshRerunBase(draft, items);
+      render();
+    };
+    if (sentTargets.length) {
+      scopeSeg.appendChild(button(`Sent ${sentTargets.length}`, `mjq-seg-btn${draft.scope === "sent" ? " mjq-seg-btn--on" : ""}`, () => setScope("sent"),
+        "Requeue the prompts that were already sent (deduplicated per prompt)"));
+    }
+    scopeSeg.appendChild(button(`Whole thread ${allTargets.length}`, `mjq-seg-btn${draft.scope === "all" ? " mjq-seg-btn--on" : ""}`, () => setScope("all"),
+      "Requeue every non-skipped prompt in this thread (deduplicated across runs)"));
     if (runs.length > 1) {
+      scopeSeg.appendChild(button(`Run ${draft.fromRun} (${runTargets.length})`, `mjq-seg-btn${draft.scope === "run" ? " mjq-seg-btn--on" : ""}`, () => setScope("run"),
+        "Copy every non-skipped prompt from a specific run"));
+    }
+    scopeSeg.appendChild(button(draft.scope === "pick" ? `${draft.pick.size} ticked` : "Pick some", `mjq-seg-btn${draft.scope === "pick" ? " mjq-seg-btn--on" : ""}`, () => setScope("pick"),
+      "Tick the exact prompts to requeue on their cards below"));
+    which.appendChild(scopeSeg);
+    if (draft.scope === "run" && runs.length > 1) {
       const from = el("select", "mjq-rr-from");
       from.setAttribute("aria-label", "Copy from which run");
       for (const n of runs) {
@@ -1858,40 +2370,146 @@
       }
       from.addEventListener("change", () => {
         draft.fromRun = Number(from.value);
-        draft.base = rerunBase(items, draft.fromRun);
-        draft.values = { ...draft.base, codes: [...draft.base.codes], note: v.note };
+        refreshRerunBase(draft, items);
         render();
       });
-      lead.appendChild(from);
-    } else lead.append(el("b", "", `Run ${draft.fromRun}`));
-    lead.append(` and changes only what you set below. Run ${draft.fromRun} stays as it is, with its jobs and frames.`);
-    box.appendChild(lead);
+      which.appendChild(from);
+    }
+    if (draft.scope === "pick") which.appendChild(el("span", "mjq-rr-hint", "Tick prompts on the cards below."));
+    box.appendChild(which);
 
-    // Look: the moodboards and profiles, by name.
-    const look = el("div", "mjq-rr-row");
-    look.appendChild(el("span", "mjq-rr-label", "Look"));
-    const chips = el("div", "mjq-rr-chips");
-    for (const code of v.codes) {
-      const entry = lookOf().find((item) => item.code === code);
-      const chip = el("span", `mjq-rr-chip${draft.base.codes.includes(code) ? "" : " mjq-rr-chip--new"}`);
-      chip.title = `${entry?.kind === "profile" ? "Profile" : entry?.kind === "moodboard" ? "Moodboard" : "Code"} ${code}`;
-      if (entry?.thumbUrl) {
+    // Style refs (--sref): visual chips with per-sref × drop, Clear all, and + Add!
+    const srefRow = el("div", "mjq-rr-row");
+    srefRow.appendChild(el("span", "mjq-rr-label", "Style refs"));
+    const srefChips = el("div", "mjq-rr-chips");
+    const keptBaseSrefs = v.clearSrefs ? [] : b.srefs.filter((entry) => !v.droppedSrefs.has(entry.key));
+    for (const entry of keptBaseSrefs) {
+      const chip = el("span", "mjq-rr-chip");
+      chip.title = [entry.ref.label, entry.ref.url || entry.ref.code, `Take this style ref out of the new run`].filter(Boolean).join("\n");
+      if (entry.thumbUrl) {
         const img = el("img", "mjq-rr-thumb");
         img.src = entry.thumbUrl;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        chip.appendChild(img);
+      }
+      chip.append(el("span", "", entry.label));
+      if (entry.count < entry.total) chip.appendChild(el("span", "mjq-chip-count", `${entry.count}/${entry.total}`));
+      chip.appendChild(button("×", "mjq-rr-x", () => {
+        v.droppedSrefs.add(entry.key);
+        render();
+      }, `Drop style ref ${entry.label}`));
+      srefChips.appendChild(chip);
+    }
+    for (const [idx, ref] of v.addedSrefs.entries()) {
+      const chip = el("span", "mjq-rr-chip mjq-rr-chip--new");
+      chip.title = ref.url || ref.code || "";
+      if (ref.url) {
+        const img = el("img", "mjq-rr-thumb");
+        img.src = ref.url;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        chip.appendChild(img);
+      }
+      chip.append(el("span", "", H().styleRefLabel(ref)));
+      chip.appendChild(button("×", "mjq-rr-x", () => {
+        v.addedSrefs = v.addedSrefs.filter((_, i) => i !== idx);
+        render();
+      }, "Remove added style ref"));
+      srefChips.appendChild(chip);
+    }
+    if (!keptBaseSrefs.length && !v.addedSrefs.length) {
+      srefChips.appendChild(el("span", "mjq-rr-none", v.clearSrefs || v.droppedSrefs.size ? "All style refs dropped" : "No style refs"));
+    } else {
+      srefChips.appendChild(button("Drop all srefs", "mjq-btn--small mjq-btn--ghost mjq-rr-clear", () => {
+        v.clearSrefs = true;
+        v.droppedSrefs = new Set();
+        v.addedSrefs = [];
+        render();
+      }, "Remove every --sref from all prompts in this run"));
+    }
+    const addSrefWrap = el("span", "mjq-rr-srefadd");
+    const srefInput = el("input", "mjq-pinput mjq-rr-srefinput");
+    srefInput.type = "text";
+    srefInput.value = v.srefInput || "";
+    srefInput.placeholder = "+ sref code or URL";
+    srefInput.setAttribute("aria-label", "Add a style ref code or image URL");
+    const addSref = () => {
+      const parsed = H().parseRefLines(srefInput.value.replace(/\s+/g, "\n"));
+      if (!parsed.length) return;
+      for (const ref of parsed) {
+        const key = H().styleRefKey(ref);
+        if (!key) continue;
+        if (v.droppedSrefs.has(key)) {
+          v.droppedSrefs.delete(key);
+        } else if (!keptBaseSrefs.some((entry) => entry.key === key) && !v.addedSrefs.some((entry) => H().styleRefKey(entry) === key)) {
+          v.addedSrefs = [...v.addedSrefs, ref];
+        }
+      }
+      v.srefInput = "";
+      srefInput.blur();
+      render();
+    };
+    srefInput.addEventListener("input", () => { v.srefInput = srefInput.value; draft.error = ""; });
+    srefInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); addSref(); }
+    });
+    const addSrefBtn = button("Add", "mjq-btn--small", addSref, "Add this style ref");
+    addSrefBtn.addEventListener("mousedown", (event) => event.preventDefault());
+    addSrefWrap.append(srefInput, addSrefBtn);
+    srefChips.appendChild(addSrefWrap);
+    srefRow.appendChild(srefChips);
+    box.appendChild(srefRow);
+
+    // Look: moodboards and profiles, by name.
+    const look = el("div", "mjq-rr-row");
+    look.appendChild(el("span", "mjq-rr-label", "Profiles"));
+    const chips = el("div", "mjq-rr-chips");
+    const keptBaseCodes = v.clearProfiles ? [] : b.codes.filter((entry) => !v.droppedCodes.has(entry.code));
+    const activeCodes = [...keptBaseCodes.map((entry) => entry.code), ...v.addedCodes];
+    for (const entry of keptBaseCodes) {
+      const meta = lookOf().find((item) => item.code === entry.code);
+      const chip = el("span", "mjq-rr-chip");
+      chip.title = `${meta?.kind === "profile" ? "Profile" : meta?.kind === "moodboard" ? "Moodboard" : "Code"} ${entry.code}`;
+      if (meta?.thumbUrl) {
+        const img = el("img", "mjq-rr-thumb");
+        img.src = meta.thumbUrl;
+        img.alt = "";
+        img.loading = "lazy";
+        chip.appendChild(img);
+      }
+      chip.append(el("span", "", nameOfCode(entry.code)));
+      if (entry.count < entry.total) chip.appendChild(el("span", "mjq-chip-count", `${entry.count}/${entry.total}`));
+      chip.appendChild(button("×", "mjq-rr-x", () => { v.droppedCodes.add(entry.code); render(); }, `Take ${nameOfCode(entry.code)} out`));
+      chips.appendChild(chip);
+    }
+    for (const code of v.addedCodes) {
+      const meta = lookOf().find((item) => item.code === code);
+      const chip = el("span", "mjq-rr-chip mjq-rr-chip--new");
+      chip.title = `${meta?.kind === "profile" ? "Profile" : meta?.kind === "moodboard" ? "Moodboard" : "Code"} ${code}`;
+      if (meta?.thumbUrl) {
+        const img = el("img", "mjq-rr-thumb");
+        img.src = meta.thumbUrl;
         img.alt = "";
         img.loading = "lazy";
         chip.appendChild(img);
       }
       chip.append(el("span", "", nameOfCode(code)));
-      const drop = button("×", "mjq-rr-x", () => { v.codes = v.codes.filter((other) => other !== code); render(); }, `Take ${nameOfCode(code)} out`);
-      chip.appendChild(drop);
+      chip.appendChild(button("×", "mjq-rr-x", () => { v.addedCodes = v.addedCodes.filter((other) => other !== code); render(); }, `Take ${nameOfCode(code)} out`));
       chips.appendChild(chip);
     }
-    if (!v.codes.length) chips.appendChild(el("span", "mjq-rr-none", "No moodboard or profile"));
+    if (!activeCodes.length) chips.appendChild(el("span", "mjq-rr-none", v.clearProfiles || v.droppedCodes.size ? "All profiles dropped" : "No moodboard or profile"));
     else {
-      chips.appendChild(button("Clear all", "mjq-btn--small mjq-btn--ghost mjq-rr-clear", () => { v.codes = []; render(); }, "Take every moodboard and profile out"));
+      chips.appendChild(button("Clear all", "mjq-btn--small mjq-btn--ghost mjq-rr-clear", () => {
+        v.clearProfiles = true;
+        v.droppedCodes = new Set();
+        v.addedCodes = [];
+        render();
+      }, "Take every moodboard and profile out"));
     }
-    const options = lookOf().filter((entry) => !v.codes.includes(entry.code) && entry.kind !== "code");
+    const options = lookOf().filter((entry) => !activeCodes.includes(entry.code) && entry.kind !== "code");
     const addSelect = el("select", "mjq-rr-add");
     addSelect.setAttribute("aria-label", "Add a moodboard or profile");
     const placeholder = el("option", "", options.length ? "+ Add" : lookOf().length ? "All added" : "+ Add (loading…)");
@@ -1909,14 +2527,74 @@
     }
     addSelect.disabled = !options.length;
     addSelect.addEventListener("change", () => {
-      if (addSelect.value && v.codes.length < 10) v.codes = [...v.codes, addSelect.value];
+      const code = addSelect.value;
+      if (code && activeCodes.length < 10) {
+        if (v.droppedCodes.has(code)) v.droppedCodes.delete(code);
+        else v.addedCodes = [...v.addedCodes, code];
+      }
       render();
     });
     chips.appendChild(addSelect);
     look.appendChild(chips);
     box.appendChild(look);
 
-    // Stylize: a slider.
+    // Active params chips with one-click per-flag × and "Drop all params"!
+    const visibleBaseFlags = v.dropAllParams ? [] : b.paramFlags.filter((flag) => {
+      if (v.droppedFlags.has(flag.key)) return false;
+      if (flag.key === "stylize" && v.stylizeTouched && v.stylize === null) return false;
+      if (flag.key === "ar" && v.arTouched && !String(v.ar || "").trim()) return false;
+      if (flag.key === "chaos" && v.chaosTouched && !String(v.chaos || "").trim()) return false;
+      if (flag.key === "weird" && v.weirdTouched && !String(v.weird || "").trim()) return false;
+      if (flag.key === "exp" && v.expTouched && !String(v.exp || "").trim()) return false;
+      if (flag.key === "raw" && v.rawTouched && !v.raw) return false;
+      if (flag.key === "hd" && v.hdTouched && !v.hd) return false;
+      return true;
+    });
+    if (b.paramFlags.length) {
+      const prow = el("div", "mjq-rr-row");
+      prow.appendChild(el("span", "mjq-rr-label", "Params"));
+      const pchips = el("div", "mjq-rr-chips");
+      for (const flag of visibleBaseFlags) {
+        const chip = el("span", "mjq-chip mjq-chip--mono");
+        chip.title = `Drop --${flag.key} from the new run`;
+        chip.appendChild(el("span", "", flag.label));
+        if (flag.count < flag.total) chip.appendChild(el("span", "mjq-chip-count", `${flag.count}/${flag.total}`));
+        chip.appendChild(button("×", "mjq-chip-x", () => {
+          if (flag.key === "stylize") { v.stylize = null; v.stylizeTouched = true; }
+          else if (flag.key === "ar") { v.ar = ""; v.arTouched = true; }
+          else if (flag.key === "chaos") { v.chaos = ""; v.chaosTouched = true; }
+          else if (flag.key === "weird") { v.weird = ""; v.weirdTouched = true; }
+          else if (flag.key === "exp") { v.exp = ""; v.expTouched = true; }
+          else if (flag.key === "raw") { v.raw = false; v.rawTouched = true; }
+          else if (flag.key === "hd") { v.hd = false; v.hdTouched = true; }
+          else v.droppedFlags.add(flag.key);
+          render();
+        }, `Drop --${flag.key}`));
+        pchips.appendChild(chip);
+      }
+      if (v.dropAllParams) {
+        pchips.appendChild(el("span", "mjq-rr-none", "All existing params dropped (set any new ones below)"));
+      } else if (!visibleBaseFlags.length) {
+        pchips.appendChild(el("span", "mjq-rr-none", "All params dropped"));
+      } else {
+        pchips.appendChild(button("Drop all params", "mjq-btn--small mjq-btn--ghost mjq-dropall", () => {
+          v.dropAllParams = true;
+          v.droppedFlags = new Set();
+          v.stylize = null; v.stylizeTouched = false;
+          v.ar = ""; v.arTouched = false;
+          v.chaos = ""; v.chaosTouched = false;
+          v.weird = ""; v.weirdTouched = false;
+          v.exp = ""; v.expTouched = false;
+          v.raw = false; v.rawTouched = false;
+          v.hd = false; v.hdTouched = false;
+          render();
+        }, "Strip every parameter from all prompts in this run"));
+      }
+      prow.appendChild(pchips);
+      box.appendChild(prow);
+    }
+
+    // Stylize: slider + clear ×.
     const sty = el("div", "mjq-rr-row");
     sty.appendChild(el("span", "mjq-rr-label", "Stylize"));
     const range = el("input", "mjq-stylize-range");
@@ -1926,35 +2604,79 @@
     range.step = "25";
     range.value = String(v.stylize ?? 100);
     range.setAttribute("aria-label", "Stylize of the new run");
-    const readout = el("b", `mjq-stylize-value${v.stylize !== draft.base.stylize ? " mjq-rr-changed" : ""}`, v.stylize == null ? "—" : String(v.stylize));
+    const readout = el("b", `mjq-stylize-value${v.stylizeTouched ? " mjq-rr-changed" : ""}`, v.stylize == null ? "—" : String(v.stylize));
     range.addEventListener("pointerdown", () => { state.sliding = true; });
     range.addEventListener("input", () => { readout.textContent = range.value; });
     range.addEventListener("change", () => {
       state.sliding = false;
       v.stylize = Number(range.value);
+      v.stylizeTouched = true;
       render();
     });
     range.addEventListener("pointerup", () => setTimeout(() => { if (state.sliding) { state.sliding = false; render(); } }, 0));
     sty.append(range, readout);
+    if (v.stylize != null || (!v.dropAllParams && b.hasStylize && !v.stylizeTouched)) {
+      sty.appendChild(button("×", "mjq-chip-x", () => {
+        v.stylize = null;
+        v.stylizeTouched = true;
+        render();
+      }, "Drop --stylize"));
+    }
     box.appendChild(sty);
 
-    // Aspect presets, Raw and HD.
+    // Aspect presets (click active again to clear) + custom input + Raw & HD.
     const shape = el("div", "mjq-rr-row");
     shape.appendChild(el("span", "mjq-rr-label", "Aspect"));
     const seg = el("div", "mjq-seg");
     const presets = ASPECTS.includes(v.ar) || !v.ar ? ASPECTS : [v.ar, ...ASPECTS];
     for (const ratio of presets) {
-      seg.appendChild(button(ratio, `mjq-seg-btn${v.ar === ratio ? " mjq-seg-btn--on" : ""}`, () => { v.ar = ratio; render(); }));
+      seg.appendChild(button(ratio, `mjq-seg-btn${v.ar === ratio ? " mjq-seg-btn--on" : ""}`, () => {
+        v.ar = v.ar === ratio ? "" : ratio;
+        v.arTouched = true;
+        render();
+      }, v.ar === ratio ? "Click again to drop --ar" : `Set --ar ${ratio}`));
     }
     shape.appendChild(seg);
+    const customAr = el("input", "mjq-pinput mjq-rr-arinput");
+    customAr.type = "text";
+    customAr.value = v.ar || "";
+    customAr.placeholder = "ar";
+    customAr.setAttribute("aria-label", "Custom aspect ratio");
+    customAr.addEventListener("input", () => { v.ar = customAr.value; v.arTouched = true; draft.error = ""; });
+    customAr.addEventListener("change", () => render());
+    shape.appendChild(customAr);
     const toggles = el("div", "mjq-seg");
-    toggles.appendChild(button("Raw", `mjq-seg-btn${v.raw ? " mjq-seg-btn--on" : ""}`, () => { v.raw = !v.raw; render(); }, "--raw on or off"));
-    toggles.appendChild(button("HD", `mjq-seg-btn${v.hd ? " mjq-seg-btn--on" : ""}`, () => { v.hd = !v.hd; render(); }, "--hd on or off"));
+    toggles.appendChild(button("Raw", `mjq-seg-btn${v.raw ? " mjq-seg-btn--on" : ""}`, () => { v.raw = !v.raw; v.rawTouched = true; render(); }, "--raw on or off"));
+    toggles.appendChild(button("HD", `mjq-seg-btn${v.hd ? " mjq-seg-btn--on" : ""}`, () => { v.hd = !v.hd; v.hdTouched = true; render(); }, "--hd on or off"));
     shape.appendChild(toggles);
     box.appendChild(shape);
 
-    // More: sref, chaos, opening words, a note.
-    const more = button(draft.more ? "Less" : "More: sref, chaos, opening words, note", "mjq-btn--small mjq-btn--ghost mjq-rr-more", () => { draft.more = !draft.more; render(); });
+    // Numeric tuning right in view: Chaos, Weird, Exp.
+    const nums = el("div", "mjq-rr-row");
+    nums.appendChild(el("span", "mjq-rr-label", "Tuning"));
+    const numFields = el("div", "mjq-pfields");
+    for (const [key, touchedKey, label, placeholder, width] of [
+      ["chaos", "chaosTouched", "Chaos", "0–100", 56],
+      ["weird", "weirdTouched", "Weird", "0–3000", 64],
+      ["exp", "expTouched", "Exp", "0–100", 52],
+    ]) {
+      const wrap = el("label", "mjq-pfield");
+      const input = el("input", "mjq-pinput");
+      input.type = "text";
+      input.inputMode = "numeric";
+      input.style.width = `${width}px`;
+      input.value = v[key] ?? "";
+      input.placeholder = placeholder;
+      input.addEventListener("input", () => { v[key] = input.value; v[touchedKey] = true; draft.error = ""; });
+      input.addEventListener("change", () => render());
+      wrap.append(el("span", "mjq-plabel", label), input);
+      numFields.appendChild(wrap);
+    }
+    nums.appendChild(numFields);
+    box.appendChild(nums);
+
+    // More: opening words, extra flags (--v 9, --draft, --sw 100), note.
+    const more = button(draft.more ? "Less" : "More: extra flags, opening words, note", "mjq-btn--small mjq-btn--ghost mjq-rr-more", () => { draft.more = !draft.more; render(); });
     box.appendChild(more);
     if (draft.more) {
       const fields = el("div", "mjq-pfields mjq-rr-more-fields");
@@ -1970,35 +2692,26 @@
         return wrap;
       };
       fields.append(
+        field("extraParams", "Extra flags to add/override", "--v 9 --draft --sw 100", true),
         field("opening", "Opening words", "Painted storybook animation frame.", true),
-        field("srefs", "Sref codes or image links", "none", true),
-        field("chaos", "Chaos", "0", false),
         field("note", "Note (why this run)", "optional", true),
       );
       box.appendChild(fields);
     }
 
-    // Which prompts.
-    const which = el("div", "mjq-rr-row");
-    which.appendChild(el("span", "mjq-rr-label", "Prompts"));
-    const pick = el("div", "mjq-seg");
-    pick.appendChild(button(`All ${own.length}`, `mjq-seg-btn${draft.picking ? "" : " mjq-seg-btn--on"}`, () => { draft.picking = false; render(); }));
-    pick.appendChild(button(draft.picking ? `${draft.pick.size} ticked` : "Pick some", `mjq-seg-btn${draft.picking ? " mjq-seg-btn--on" : ""}`, () => { draft.picking = true; render(); },
-      "Tick the prompts to copy on their cards below"));
-    which.appendChild(pick);
-    if (draft.picking) which.appendChild(el("span", "mjq-rr-hint", "Tick them on the cards below."));
-    box.appendChild(which);
-
-    // What will happen, in one sentence.
-    const changes = rerunChanges(draft);
+    // What will happen, in one plain sentence.
+    const scopeWord = draft.scope === "sent" ? "sent " : draft.scope === "pick" ? "picked " : "";
     const sum = el("p", "mjq-rr-sum");
-    if (!changes.length) sum.append(`Nothing changed yet: Run ${next} would repeat Run ${draft.fromRun} exactly.`);
-    else sum.append(el("b", "", `Run ${next}: ${count} prompt${count === 1 ? "" : "s"}.`), ` ${changes.join(". ")}.`);
+    if (!changes.length) {
+      sum.append(el("b", "", `Run ${next}: ${count} ${scopeWord}prompt${count === 1 ? "" : "s"}.`), " Same settings as before; sent jobs stay as they are.");
+    } else {
+      sum.append(el("b", "", `Run ${next}: ${count} ${scopeWord}prompt${count === 1 ? "" : "s"}.`), ` ${changes.join(". ")}.`);
+    }
     box.appendChild(sum);
 
     const actions = el("div", "mjq-rr-row");
     const go = button(state.rerunning ? "Queueing…" : `Queue Run ${next} · ${count} prompt${count === 1 ? "" : "s"}`, "mjq-btn--primary", () => submitRerun(),
-      "Puts the copies in the queue for you to send. Nothing is sent by itself.");
+      "Puts fresh copies in the queue with these adjustments. Earlier jobs stay untouched; nothing is sent by itself.");
     go.disabled = state.rerunning || !count;
     actions.appendChild(go);
     box.appendChild(actions);
@@ -2016,39 +2729,95 @@
     return box;
   }
 
+  // Applies postParams (dropped non-recipe flags, --exp, extra flags) and
+  // postSrefs (surgical per-sref drop/add) to a list of newly created or open items.
+  async function applyPostRerunChanges(targets, plan) {
+    let paramFailed = 0;
+    let srefFailed = 0;
+    if (plan.postParams) {
+      const entries = [];
+      for (const item of targets) {
+        const before = space(item.params);
+        let next = before;
+        if (plan.postParams.dropFlags.length) next = H().withoutParamFlags(next, plan.postParams.dropFlags);
+        if (plan.postParams.exp !== undefined) next = H().withParam(next, "exp", plan.postParams.exp);
+        if (plan.postParams.extraParams) next = H().mergeParams(next, plan.postParams.extraParams);
+        if (next !== before) entries.push({ item, params: next });
+      }
+      if (entries.length) {
+        const res = await saveParams(entries);
+        paramFailed = res.failed;
+      }
+    }
+    if (plan.postSrefs) {
+      const dropped = new Set(plan.postSrefs.droppedKeys || []);
+      const added = (plan.postSrefs.addedRefs || []).map(H().cleanRefForSave).filter(Boolean);
+      const entries = [];
+      for (const item of targets) {
+        const current = (item.styleRefs || []).map(H().cleanRefForSave).filter(Boolean);
+        let next = plan.postSrefs.clear ? [] : current.filter((ref) => !dropped.has(H().styleRefKey(ref)));
+        for (const ref of added) {
+          const key = H().styleRefKey(ref);
+          if (key && !next.some((existing) => H().styleRefKey(existing) === key)) next = [...next, ref];
+        }
+        const same = next.length === current.length && next.every((ref, i) => H().styleRefKey(ref) === H().styleRefKey(current[i]));
+        if (!same) entries.push({ item, styleRefs: next });
+      }
+      if (entries.length) {
+        const res = await saveStyleRefs(entries);
+        srefFailed = res.failed;
+      }
+    }
+    return { paramFailed, srefFailed };
+  }
+
   async function submitRerun() {
     const draft = state.rerun;
     if (!draft || state.rerunning) return;
-    let recipe;
+    const items = threadItems();
+    const targets = rerunTargetItems(items, draft);
+    if (!targets.length) {
+      draft.error = draft.scope === "pick" ? "Tick the prompts to requeue first." : "No prompts in this selection.";
+      render();
+      return;
+    }
+    let plan;
     try {
-      recipe = rerunRecipe(draft);
+      plan = buildRerunPlan(draft, targets);
     } catch (err) {
       draft.error = err.message;
       render();
       return;
     }
-    const body = { action: "rerun", batch: state.batchKey, recipe };
-    if (draft.picking) {
-      if (!draft.pick.size) { draft.error = "Tick the prompts to copy first."; render(); return; }
-      body.items = [...draft.pick];
-    } else body.fromRun = draft.fromRun;
+    const body = { action: "rerun", batch: state.batchKey, recipe: plan.recipe };
+    if (draft.scope === "run") body.fromRun = draft.fromRun;
+    else body.items = targets.map((item) => item.id);
     if (String(draft.values.note || "").trim()) body.note = String(draft.values.note).trim();
     state.rerunning = true;
     document.activeElement?.blur?.();
     render();
     const res = await call({ method: "POST", body });
-    state.rerunning = false;
     if (!res.ok) {
+      state.rerunning = false;
       draft.error = `Not queued. ${String(res.error || "").slice(0, 140)}`;
       render();
       return;
     }
-    state.rerun = null;
-    state.items = state.items.concat(res.items || []);
+    const created = res.items || [];
+    state.items = state.items.concat(created);
+    let postNote = "";
+    if (created.length && (plan.postParams || plan.postSrefs)) {
+      const { paramFailed, srefFailed } = await applyPostRerunChanges(created, plan);
+      if (paramFailed || srefFailed) postNote = ` (${paramFailed + srefFailed} follow-up edits failed.)`;
+    }
+    state.rerunning = false;
     state.batches = H().recount(state.batches, state.items);
+    state.rerun = null;
     state.runFilter = { ...state.runFilter, [state.batchKey]: res.run };
     state.filter = "open";
-    state.message = `Run ${res.run} is in the queue: ${(res.items || []).length} prompts. Run ${res.fromRun} stays as it was. Next · Send when you are ready.`;
+    const active = activeItem();
+    if (active && active.status !== "queued" && active.status !== "injected") state.activeId = "";
+    state.message = `Run ${res.run} is in the queue: ${created.length} prompts ready.${postNote} Earlier runs stay as they were.`;
     render();
     void refresh({ quiet: true });
   }
@@ -2056,29 +2825,48 @@
   async function submitThreadEdit() {
     const draft = state.rerun;
     if (!draft || state.rerunning) return;
-    let recipe;
+    const items = threadItems();
+    const open = (draft.scope === "pick" && draft.pick.size
+      ? items.filter((item) => draft.pick.has(item.id))
+      : items
+    ).filter((item) => item.status === "queued" || item.status === "injected");
+    if (!open.length) {
+      draft.error = "No unsent prompts to change.";
+      render();
+      return;
+    }
+    let plan;
     try {
-      recipe = rerunRecipe(draft);
+      plan = buildRerunPlan(draft, open);
     } catch (err) {
       draft.error = err.message;
       render();
       return;
     }
-    if (!Object.keys(recipe).length) { draft.error = "Change something first."; render(); return; }
-    const body = { action: "editThread", batch: state.batchKey, recipe };
-    if (draft.picking && draft.pick.size) body.items = [...draft.pick];
+    if (!plan.hasChanges) { draft.error = "Change something first."; render(); return; }
     state.rerunning = true;
     render();
-    const res = await call({ method: "POST", body });
-    state.rerunning = false;
-    if (!res.ok) {
-      draft.error = `Not saved. ${String(res.error || "").slice(0, 140)}`;
-      render();
-      return;
+    let changedCount = open.length;
+    if (Object.keys(plan.recipe).length) {
+      const body = { action: "editThread", batch: state.batchKey, recipe: plan.recipe };
+      if (draft.scope === "pick" && draft.pick.size) body.items = open.map((item) => item.id);
+      const res = await call({ method: "POST", body });
+      if (!res.ok) {
+        state.rerunning = false;
+        draft.error = `Not saved. ${String(res.error || "").slice(0, 140)}`;
+        render();
+        return;
+      }
+      changedCount = res.changed || changedCount;
     }
+    if (plan.postParams || plan.postSrefs) {
+      await applyPostRerunChanges(open, plan);
+    }
+    state.rerunning = false;
     const changed = rerunChanges(draft).join(". ");
     state.rerun = null;
-    state.message = `Changed ${res.changed} prompts not sent yet: ${changed}. No new run.`;
+    state.message = `Changed ${changedCount} prompts not sent yet: ${changed}. No new run.`;
+    state.signature = "";
     void refresh({ quiet: true });
     render();
   }
@@ -2300,24 +3088,37 @@
     }
     box.appendChild(tabs);
     const requeueList = H().requeueTargets(runItems);
-    const showQuickRequeue = !state.rerun && requeueList.length > 0 && (state.filter === "sent" || (state.filter === "open" && counts.open === 0));
+    const allThreadList = H().threadPromptTargets(items, "all");
+    const showQuickRequeue = !state.rerun && (
+      (requeueList.length > 0 && (state.filter === "sent" || state.filter === "all" || (state.filter === "open" && counts.open === 0))) ||
+      (state.filter === "all" && allThreadList.length > 0)
+    );
     if (showQuickRequeue) {
       const bulk = el("div", "mjq-requeue");
-      const label = state.requeuing
-        ? "Queueing…"
-        : state.filter === "open"
-          ? `Requeue all ${requeueList.length} sent`
-          : `Requeue all ${requeueList.length}`;
-      const quick = button(label, "mjq-btn--primary", () => requeue(requeueList),
-        "Queue a fresh copy of every sent prompt at the end of this thread in one click (same words, references, codes and params). Sent ones keep their jobs and frames.");
-      quick.disabled = state.requeuing || state.rerunning;
-      const customize = button("Change look…", "mjq-btn--small", () => {
-        state.rerun = rerunDraft(items);
-        render();
-        setTimeout(() => root.querySelector(".mjq-rr")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
-      }, "Open the rerun form to change moodboards, profiles, stylize or aspect before queueing.");
+      if (requeueList.length > 0) {
+        const label = state.requeuing
+          ? "Queueing…"
+          : state.filter === "open"
+            ? `Requeue all ${requeueList.length} sent`
+            : `Requeue all ${requeueList.length}`;
+        const quick = button(label, "mjq-btn--primary", () => requeue(requeueList),
+          "Queue a fresh copy of every sent prompt at the end of this thread in one click (same words, references, codes and params). Sent ones keep their jobs and frames.");
+        quick.disabled = state.requeuing || state.rerunning;
+        bulk.appendChild(quick);
+      }
+      const adjustScope = requeueList.length > 0 ? "sent" : "all";
+      const customize = button(
+        requeueList.length > 0 ? "Requeue with adjusted params…" : "Requeue thread with adjusted params…",
+        requeueList.length > 0 ? "" : "mjq-btn--primary",
+        () => {
+          state.rerun = rerunDraft(items, { scope: adjustScope });
+          render();
+          setTimeout(() => root.querySelector(".mjq-rr")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+        },
+        "Requeue the sent prompts or the whole thread while dropping/adjusting params, style refs, profiles or aspect.",
+      );
       customize.disabled = state.requeuing || state.rerunning;
-      bulk.append(quick, customize, el("span", "mjq-requeue-meta", "One click to run the same queue again; sent jobs stay as they are."));
+      bulk.append(customize, el("span", "mjq-requeue-meta", "Sent jobs stay untouched; drop srefs or adjust params before queueing."));
       box.appendChild(bulk);
     }
     if (state.message) box.appendChild(el("p", "mjq-message", state.message));

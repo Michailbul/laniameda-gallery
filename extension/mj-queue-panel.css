@@ -802,3 +802,64 @@ textarea.mjq-input { font: 400 11.5px/1.55 var(--mono); }
 .mjq-rr-alt { margin: 0; font: 500 11.5px/1.5 var(--sans); color: var(--text-3); }
 .mjq-rr-link { padding: 0; border: 0; background: none; color: var(--ink); font: 600 11.5px/1.5 var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .mjq-rr-thumb { width: 22px; height: 22px; margin-left: -6px; border-radius: 50%; object-fit: cover; flex: none; }
+.mjq-rr-srefadd { display: inline-flex; align-items: center; gap: 4px; }
+.mjq-rr-srefinput { width: 156px; padding: 4px 8px; font-size: 11px; }
+.mjq-rr-arinput { width: 56px; padding: 4px 6px; font-size: 11px; text-align: center; }
+
+/* ── Mass-drop chips (active params, specific style refs, profiles) ── */
+
+.mjq-dropstrip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.mjq-droprow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mjq-droplabel {
+  width: 62px;
+  flex: none;
+  color: var(--text-3);
+  font: 600 9.5px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mjq-dropchips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: 1 1 180px; }
+.mjq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 3px 2px 8px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--border-focus);
+  border-radius: 999px;
+  font: 600 11px/1.2 var(--sans);
+}
+.mjq-chip--mono { font: 500 10.5px/1.2 var(--mono); color: var(--text-2); }
+.mjq-chip-thumb { width: 18px; height: 18px; margin-left: -5px; border-radius: 50%; object-fit: cover; flex: none; }
+.mjq-chip-count {
+  padding: 1px 4px;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-radius: 999px;
+  font: 600 9.5px/1.1 var(--mono);
+}
+.mjq-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--text-3);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  font: 700 13px/1 var(--sans);
+  cursor: pointer;
+}
+.mjq-chip-x:hover:not(:disabled) { color: #ffb4ab; background: rgba(242, 97, 87, 0.16); }
+.mjq-stylize-clear { flex: none; margin-left: -4px; }
+.mjq-dropall { color: var(--text-3); padding: 3px 8px; font-size: 10.5px; }
+.mjq-dropall:hover:not(:disabled) { color: #ffb4ab; background: rgba(242, 97, 87, 0.12); }
