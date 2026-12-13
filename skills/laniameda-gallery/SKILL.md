@@ -106,6 +106,12 @@ details. Use Skill and collection in explanations to Michael.
 
 ## Inspiration intake
 
+**Review locally before uploading — never blindly upload ALL.** Do not bulk-upload
+every local file, generated frame, or raw folder dump into the gallery automatically.
+Whenever possible, show candidate files on a local review board first so Michael can
+mark what to upload, and only save the files he selects or explicitly asks to upload —
+keeping unused files out of the vault and minimizing Convex DB I/O and storage costs.
+
 When Michael sends raw material with a project name ("this is for Anya",
 "cars", "NOISE"), run the intake procedure in references/intake.md: sort each
 item to its world, save a clean UI-free source as inspiration, make the world's

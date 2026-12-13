@@ -77,23 +77,30 @@ export function SkillsView({
 
   // The full set feeds the tag cloud, so the chips never shrink to whatever
   // the current filter left over.
+  const SKILLS_LIMIT = 200;
   const allSkills = useQuery(api.skills.listSkills, {
     ownerUserId,
-    limit: 200,
+    limit: SKILLS_LIMIT,
     previewLimit: 6,
     tagNames: baseTags,
     excludeTagNames,
+    slim: true,
   }) as SkillCardData[] | undefined;
+  const needsServerFilter =
+    !debouncedQuery &&
+    (selectedTags.length > 0 || Boolean(folderId)) &&
+    (allSkills?.length ?? 0) >= SKILLS_LIMIT;
   const filteredSkills = useQuery(
     api.skills.listSkills,
-    !debouncedQuery && (selectedTags.length > 0 || folderId)
+    needsServerFilter
       ? {
           ownerUserId,
-          limit: 200,
+          limit: SKILLS_LIMIT,
           previewLimit: 6,
           tagNames: [...baseTags, ...selectedTags],
           excludeTagNames,
           folderId: (folderId ?? undefined) as Id<"folders"> | undefined,
+          slim: true,
         }
       : "skip",
   ) as SkillCardData[] | undefined;
@@ -174,10 +181,25 @@ export function SkillsView({
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [allSkills, collections]);
 
+  const clientFilteredSkills = useMemo(() => {
+    if (!allSkills || needsServerFilter || (selectedTags.length === 0 && !folderId)) return undefined;
+    const required = selectedTags.map(canonical);
+    return allSkills.filter((skill) => {
+      if (folderId && !(skill.folderIds ?? []).includes(folderId)) return false;
+      if (required.length > 0) {
+        const have = new Set(skill.tagNames.map(canonical));
+        if (!required.every((tag) => have.has(tag))) return false;
+      }
+      return true;
+    });
+  }, [allSkills, folderId, needsServerFilter, selectedTags]);
+
   const source = debouncedQuery
     ? searchResults
     : selectedTags.length > 0 || folderId
-      ? filteredSkills
+      ? needsServerFilter
+        ? filteredSkills
+        : clientFilteredSkills
       : allSkills;
   const entries = useMemo(
     () =>

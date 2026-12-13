@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { listMenuFilters, listPublicMenuFilters } from "../convex/menuFilters";
+import { page as reviewPage, recordVisit } from "../convex/review";
 import { getShowcaseHome } from "../convex/showcase";
 import { listSkills } from "../convex/skills";
+import { syncInbox } from "../convex/swipeInboxCore";
+import { INBOX_START } from "../lib/swipe";
 import { callAsOwner } from "./helpers/call-as-owner";
 import { createMockConvexMutationCtx } from "./helpers/mock-convex-context";
 
@@ -178,5 +181,113 @@ describe("showcase:getShowcaseHome featured reel", () => {
     // The rest is the legacy inspiration tail (no taste collection here),
     // which reads its own capped page of 120.
     expect(harness.db.reads.assets!.docs).toBe(4 + 120);
+  });
+});
+
+describe("swipe inbox progressive probing", () => {
+  test("hourly syncInbox reads 1 asset instead of 150 when the head item is still unanswered", async () => {
+    const harness = createMockConvexMutationCtx();
+    const baseTime = INBOX_START + 10_000;
+    for (let i = 0; i < 60; i += 1) {
+      await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/inbox-${i}.png`, createdAt: baseTime + i * 1000,
+      });
+    }
+    await harness.db.insert("swipeInbox", {
+      ownerUserId: OWNER,
+      through: baseTime - 1,
+      scannedThrough: baseTime + 59 * 1000,
+      updatedAt: baseTime,
+    });
+
+    harness.db.resetReads();
+    await syncInbox(harness.ctx as never, OWNER);
+
+    // scannedThrough already caught up (0 fresh) and head pending item is unanswered (1 read),
+    // instead of scanning all 60 (or 150) assets every hour.
+    expect(harness.db.reads.assets?.docs).toBe(1);
+  });
+});
+
+describe("review:page and recordVisit read/write cuts", () => {
+  test("non-owner review:page skips reading held, archived, and concept asset docs; owner draft avoids double-reading current round", async () => {
+    const harness = createMockConvexMutationCtx();
+    const projectId = await harness.db.insert("reviewProjects", {
+      ownerUserId: OWNER,
+      slug: "cassandra-test",
+      title: "Cassandra",
+      reviewers: [{ email: "director@example.com", name: "Director", role: "director", addedAt: 1 }],
+      ownerEmails: [],
+      styles: [],
+      referencesHidden: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const folderId = await harness.db.insert("reviewFolders", {
+      ownerUserId: OWNER, projectId, section: "locations", name: "School", slug: "school", order: 0, createdAt: 1, updatedAt: 1,
+    });
+    const v1 = await harness.db.insert("reviewVersions", {
+      ownerUserId: OWNER, projectId, number: 1, label: "v0.1", status: "published", createdAt: 1,
+    });
+    const v2 = await harness.db.insert("reviewVersions", {
+      ownerUserId: OWNER, projectId, number: 2, label: "v0.2", status: "draft", createdAt: 2,
+    });
+    await harness.db.patch(projectId, { currentVersionId: v1, draftVersionId: v2 });
+
+    const assetIds = [];
+    for (let i = 0; i < 12; i += 1) {
+      assetIds.push(await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/r-${i}.png`, createdAt: 10 + i,
+      }));
+    }
+    // Archive asset 0; mark assets 1..4 held; mark assets 5..8 explicit concept; leave 9..11 visible.
+    await harness.db.insert("assetArchive", { ownerUserId: OWNER, assetId: assetIds[0]!, archivedAt: 100 });
+    for (let i = 0; i < 12; i += 1) {
+      await harness.db.insert("reviewItems", {
+        ownerUserId: OWNER, projectId, versionId: v1, assetId: assetIds[i]!, folderId, order: i,
+        held: i >= 1 && i <= 4 ? true : undefined,
+        stage: i >= 5 && i <= 8 ? "concept" : "final",
+        createdAt: 10 + i,
+      });
+      await harness.db.insert("reviewItems", {
+        ownerUserId: OWNER, projectId, versionId: v2, assetId: assetIds[i]!, folderId, order: i,
+        held: i >= 6 ? true : undefined,
+        stage: "final",
+        createdAt: 20 + i,
+      });
+    }
+
+    // Non-owner viewing v1 should only read the 3 visible asset docs (9, 10, 11).
+    const directorCtx = {
+      ...harness.ctx,
+      auth: { getUserIdentity: async () => ({ subject: "reviewer:director@example.com", name: "Director" }) },
+    };
+    harness.db.resetReads();
+    const directorRes = await (reviewPage as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<{ items: unknown[] }> })
+      ._handler(directorCtx, { slug: "cassandra-test" });
+    expect(directorRes.items).toHaveLength(3);
+    expect(harness.db.reads.assets?.docs).toBe(3);
+
+    // Owner viewing draft v2 should read v1's reviewItems once (12 rows) + v2's once (12 rows) = 24, not 36.
+    const ownerCtx = {
+      ...harness.ctx,
+      auth: { getUserIdentity: async () => ({ subject: OWNER, name: "Michael" }) },
+    };
+    harness.db.resetReads();
+    await (reviewPage as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<unknown> })
+      ._handler(ownerCtx, { slug: "cassandra-test", draft: true });
+    expect(harness.db.reads.reviewItems?.docs).toBe(24);
+
+    // recordVisit patches once, then throttles repeat reloads within 10 minutes.
+    await (recordVisit as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<null> })
+      ._handler(directorCtx, { slug: "cassandra-test", name: "Director" });
+    const afterFirst = (await harness.db.get(projectId))!.reviewers[0]!.lastSeenAt;
+    expect(typeof afterFirst).toBe("number");
+    await (recordVisit as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<null> })
+      ._handler(directorCtx, { slug: "cassandra-test", name: "Director" });
+    const afterSecond = (await harness.db.get(projectId))!.reviewers[0]!.lastSeenAt;
+    expect(afterSecond).toBe(afterFirst);
   });
 });

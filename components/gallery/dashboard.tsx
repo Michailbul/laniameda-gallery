@@ -1872,16 +1872,6 @@ export function GalleryDashboard({
     [openStorybook, setViewMode, storybookWorldById],
   );
 
-  // Saved Skills join the default grid as one card each — an insert is a
-  // dated piece of work like any tile, and opens as its document. Its step
-  // media stays out of the feed (assetRole "skill_example"); the card is the
-  // only place those frames surface.
-  const gridSkills = useQuery(
-    api.skills.listSkills,
-    canAccessMyGallery && galleryScope === "mine"
-      ? { ownerUserId, previewLimit: 8, excludeTagNames: [CINEMATOGRAPHY_TAG], slim: true }
-      : "skip",
-  );
   const deleteSkillMutation = useMutation(api.skills.deleteSkill);
 
   // Owner folder rows carry the saved public counts once their migration is
@@ -3082,17 +3072,16 @@ export function GalleryDashboard({
     !semanticMode &&
     !searchThreadText;
 
-  // Skills filed in the collection being browsed sit among its pieces.
-  const folderSkills = useQuery(
+  // Saved Skills join the default grid as one card each — only subscribe when
+  // the home grid actually displays them so world/folder/search views don't
+  // keep a live skills:listSkills query open in the background.
+  const gridSkills = useQuery(
     api.skills.listSkills,
-    canAccessMyGallery && galleryScope === "mine" && effectiveSelectedFolderId
-      ? {
-          ownerUserId,
-          folderId: effectiveSelectedFolderId as Id<"folders">,
-          previewLimit: 8,
-        }
+    canAccessMyGallery && showSkillCards
+      ? { ownerUserId, previewLimit: 8, excludeTagNames: [CINEMATOGRAPHY_TAG], slim: true }
       : "skip",
   );
+
   const showFolderSkillCards =
     includeSkills &&
     galleryScope === "mine" &&
@@ -3104,6 +3093,19 @@ export function GalleryDashboard({
     !menuFilterActive &&
     !semanticMode &&
     !searchThreadText;
+
+  // Skills filed in the collection being browsed sit among its pieces.
+  const folderSkills = useQuery(
+    api.skills.listSkills,
+    canAccessMyGallery && showFolderSkillCards && effectiveSelectedFolderId
+      ? {
+          ownerUserId,
+          folderId: effectiveSelectedFolderId as Id<"folders">,
+          previewLimit: 8,
+          slim: true,
+        }
+      : "skip",
+  );
 
   const skillIds = useMemo(
     () =>
