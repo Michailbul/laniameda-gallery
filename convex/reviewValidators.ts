@@ -133,6 +133,15 @@ export const reviewVersionFields = {
   publishedAt: v.optional(v.number()),
 };
 
+export const reviewItemMediaCacheValidator = v.object({
+  kind: v.union(v.literal("image"), v.literal("video")),
+  width: v.number(),
+  height: v.number(),
+  thumbs: v.array(v.object({ src: v.string(), w: v.number() })),
+  original: v.optional(v.string()),
+  modelStage: v.optional(reviewStageValidator),
+});
+
 export const reviewItemFields = {
   ownerUserId: v.string(),
   projectId: v.id("reviewProjects"),
@@ -152,6 +161,9 @@ export const reviewItemFields = {
   held: v.optional(v.boolean()),
   // Set by hand; left out, the page takes it from the asset's model.
   stage: v.optional(reviewStageValidator),
+  // Compact media projection for R2-backed assets so review:page doesn't have
+  // to read thousands of full `assets` docs on every reactive invalidation.
+  mediaCache: v.optional(reviewItemMediaCacheValidator),
   addedAt: v.number(),
 };
 

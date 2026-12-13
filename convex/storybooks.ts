@@ -86,16 +86,26 @@ export const listStorybooks = ownerQuery({
     }
     const ownerUserIds = resolveUserIdCandidates(ownerUserId);
     const storybooks = await collectOwnerStorybookFolders(ctx, ownerUserIds);
+    const parentCache = new Map<Id<"folders">, string | undefined>();
+    const parentNameOf = async (parentId?: Id<"folders">) => {
+      if (!parentId) return undefined;
+      if (parentCache.has(parentId)) return parentCache.get(parentId);
+      const parent = await ctx.db.get(parentId);
+      const name = parent?.name;
+      parentCache.set(parentId, name);
+      return name;
+    };
 
     const results = await Promise.all(
       storybooks.map(async (folder) => {
-        // Membership lives in the asset's primary folderId and the
-        // assetFolders join table — collectAssetsForFolder walks both.
+        // When the denormalized memberCount is present, only fetch the 4 preview
+        // thumbnails instead of reading up to 120 full asset docs per storybook.
+        const hasStoredCount = folder.memberCount !== undefined;
         const members = await collectAssetsForFolder(
           ctx,
           ownerUserIds,
           folder._id,
-          STORYBOOK_ASSET_LIMIT,
+          hasStoredCount ? STACK_PREVIEW_LIMIT : STORYBOOK_ASSET_LIMIT,
         );
         const previews = await Promise.all(
           members.slice(0, STACK_PREVIEW_LIMIT).map(async (asset) => {
@@ -125,16 +135,14 @@ export const listStorybooks = ownerQuery({
             };
           }),
         );
-        const parent = folder.parentFolderId
-          ? await ctx.db.get(folder.parentFolderId)
-          : null;
+        const worldName = await parentNameOf(folder.parentFolderId);
         return {
           _id: folder._id,
           name: folder.name,
-          ...(parent ? { worldName: parent.name } : {}),
+          ...(worldName ? { worldName } : {}),
           storyHead: folder.description?.slice(0, STORYBOOK_HEAD_CHARS),
           storyHook: storybookHook(folder.description) ?? undefined,
-          count: members.length,
+          count: hasStoredCount ? folder.memberCount! : members.length,
           createdAt: folder.createdAt,
           updatedAt: folder.updatedAt,
           previewAssets: previews,

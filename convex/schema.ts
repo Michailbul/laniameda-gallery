@@ -111,7 +111,8 @@ export default defineSchema({
   reviewItems: defineTable(reviewItemFields)
     .index("by_version_order", ["versionId", "order"])
     .index("by_version_asset", ["versionId", "assetId"])
-    .index("by_project_asset", ["projectId", "assetId"]),
+    .index("by_project_asset", ["projectId", "assetId"])
+    .index("by_asset", ["assetId"]),
   reviewFeedback: defineTable(reviewFeedbackFields)
     .index("by_project_asset_reviewer", ["projectId", "assetId", "reviewerEmail"])
     .index("by_project_updatedAt", ["projectId", "updatedAt"]),

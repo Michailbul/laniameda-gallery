@@ -32,6 +32,7 @@ import {
   hydrateGalleryAssetResults,
 } from "./galleryAssetResults";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
+import { invalidateReviewMediaCacheForAsset } from "./reviewCacheCore";
 import { normalizeAgentDescription } from "./agentDescriptionText";
 import {
   canActorAccessByUserId,
@@ -4411,6 +4412,7 @@ export const replaceAssetThumbnail = ownerMutation({
       thumbSize: args.thumbSize,
       thumbVariants: args.thumbVariants,
     });
+    await invalidateReviewMediaCacheForAsset(ctx, args.assetId);
 
     return args.assetId;
   },
@@ -4484,6 +4486,7 @@ export const replaceAssetMedia = ownerMutation({
       thumbHeight: args.thumbHeight,
       thumbVariants: args.thumbVariants,
     });
+    await invalidateReviewMediaCacheForAsset(ctx, args.assetId);
 
     await ctx.scheduler.runAfter(0, reindexAssetAction, {
       assetId: args.assetId,
@@ -4662,6 +4665,7 @@ export const deleteAssetCascade = async (ctx: MutationCtx, asset: Doc<"assets">,
   }
 
   const packId = asset.assetPackId;
+  await invalidateReviewMediaCacheForAsset(ctx, asset._id);
   await ctx.db.delete(asset._id);
   await syncPublicCollectionMembership(ctx, asset._id);
   if (packId) {

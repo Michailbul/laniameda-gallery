@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { listMenuFilters, listPublicMenuFilters } from "../convex/menuFilters";
-import { page as reviewPage, recordVisit } from "../convex/review";
+import { listQueue, queueHead } from "../convex/mjQueue";
+import { backfillMediaCache, page as reviewPage, recordVisit } from "../convex/review";
+import { buildReviewMediaCache, invalidateReviewMediaCacheForAsset } from "../convex/reviewCacheCore";
 import { getShowcaseHome } from "../convex/showcase";
 import { listSkills } from "../convex/skills";
+import { listStorybooks } from "../convex/storybooks";
 import { syncInbox } from "../convex/swipeInboxCore";
 import { INBOX_START } from "../lib/swipe";
 import { callAsOwner } from "./helpers/call-as-owner";
@@ -289,5 +292,125 @@ describe("review:page and recordVisit read/write cuts", () => {
       ._handler(directorCtx, { slug: "cassandra-test", name: "Director" });
     const afterSecond = (await harness.db.get(projectId))!.reviewers[0]!.lastSeenAt;
     expect(afterSecond).toBe(afterFirst);
+  });
+
+  test("review:page reads 0 asset docs when reviewItems carry mediaCache, and invalidation restores live reads", async () => {
+    const harness = createMockConvexMutationCtx();
+    const projectId = await harness.db.insert("reviewProjects", {
+      ownerUserId: OWNER,
+      slug: "cached-review",
+      title: "Cached Review",
+      reviewers: [],
+      ownerEmails: [],
+      styles: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const folderId = await harness.db.insert("reviewFolders", {
+      ownerUserId: OWNER, projectId, section: "locations", name: "Hall", slug: "hall", order: 0, createdAt: 1, updatedAt: 1,
+    });
+    const v1 = await harness.db.insert("reviewVersions", {
+      ownerUserId: OWNER, projectId, number: 1, label: "v0.1", status: "published", createdAt: 1,
+    });
+    await harness.db.patch(projectId, { currentVersionId: v1 });
+
+    const ids = [];
+    for (let i = 0; i < 10; i += 1) {
+      const assetId = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", tagIds: [], isPublic: false,
+        r2Key: `orig/${i}.png`, thumbR2Key: `thumb/${i}.webp`, width: 1920, height: 1080,
+        modelName: "Midjourney V8.2", createdAt: 10 + i,
+      });
+      ids.push(assetId);
+      const assetDoc = (await harness.db.get(assetId))!;
+      await harness.db.insert("reviewItems", {
+        ownerUserId: OWNER, projectId, versionId: v1, assetId, folderId, order: i,
+        mediaCache: buildReviewMediaCache(assetDoc),
+        addedAt: 10 + i,
+      });
+    }
+
+    const ownerCtx = {
+      ...harness.ctx,
+      auth: { getUserIdentity: async () => ({ subject: OWNER, name: "Michael" }) },
+    };
+    harness.db.resetReads();
+    const res = await (reviewPage as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<{ items: Array<{ original?: string; stage?: string }> }> })
+      ._handler(ownerCtx, { slug: "cached-review" });
+    expect(res.items).toHaveLength(10);
+    expect(res.items[0]).toMatchObject({ original: "orig/0.png", stage: "final" });
+    // Zero full `assets` documents read!
+    expect(harness.db.reads.assets).toBeUndefined();
+
+    // Clearing mediaCache for one asset makes only that asset fall back to live `assets`,
+    // and backfillMediaCache repopulates it cleanly.
+    await invalidateReviewMediaCacheForAsset(harness.ctx as never, ids[0]!);
+    harness.db.resetReads();
+    await (reviewPage as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<unknown> })
+      ._handler(ownerCtx, { slug: "cached-review" });
+    expect(harness.db.reads.assets?.docs).toBe(1);
+
+    const bf = await (backfillMediaCache as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<{ patched: number }> })
+      ._handler(harness.ctx, { limit: 50 });
+    expect(bf.patched).toBe(1);
+  });
+});
+
+describe("mjQueue:listQueue omitBatches and queueHead", () => {
+  test("omitBatches reads only the requested thread and queueHead reads 1 queue row", async () => {
+    const harness = createMockConvexMutationCtx();
+    for (let i = 0; i < 40; i += 1) {
+      await harness.db.insert("mjQueueItems", {
+        ownerUserId: OWNER,
+        batch: i < 3 ? "Target thread" : `Other thread ${i}`,
+        batchKey: i < 3 ? "target thread" : `other thread ${i}`,
+        prompt: `prompt ${i}`,
+        status: "queued",
+        order: i,
+        createdAt: 100 + i,
+        updatedAt: 100 + i,
+      });
+    }
+
+    harness.db.resetReads();
+    const head = await callAsOwner(queueHead)(harness.ctx as never, { ownerUserId: OWNER, batch: "Target thread" });
+    expect(typeof head).toBe("string");
+    expect(harness.db.reads.mjQueueItems?.docs).toBe(1);
+
+    harness.db.resetReads();
+    const single = await callAsOwner(listQueue)(harness.ctx as never, {
+      ownerUserId: OWNER,
+      batch: "Target thread",
+      omitBatches: true,
+    });
+    expect(single.batches).toEqual([]);
+    expect(single.items).toHaveLength(3);
+    // Only the 3 target thread items were read (not all 40 owner rows).
+    expect(harness.db.reads.mjQueueItems?.docs).toBe(3);
+  });
+});
+
+describe("storybooks:listStorybooks preview budget", () => {
+  test("reads only 4 preview assets per storybook when memberCount is stored", async () => {
+    const harness = createMockConvexMutationCtx();
+    const bookId = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Episode 1", normalizedName: "episode 1", kind: "storybook",
+      memberCount: 25, createdAt: 1, updatedAt: 1,
+    });
+    for (let i = 0; i < 25; i += 1) {
+      const assetId = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", folderId: bookId, tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/sb-${i}.png`, createdAt: 10 + i,
+      });
+      await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId, folderId: bookId, createdAt: 10 + i });
+    }
+
+    harness.db.resetReads();
+    const books = await callAsOwner(listStorybooks)(harness.ctx as never, { ownerUserId: OWNER });
+    expect(books).toHaveLength(1);
+    expect(books[0].count).toBe(25);
+    expect(books[0].previewAssets).toHaveLength(4);
+    // Reads at most 8 asset rows (4 primary + 4 join dedupe) instead of all 25 (or 120).
+    expect(harness.db.reads.assets!.docs).toBeLessThanOrEqual(8);
   });
 });

@@ -197,6 +197,49 @@ export async function freshBatch(ctx: Ctx, owner: string, label: string) {
 
 const isOpenRow = (row: Item) => row.status === "queued" || row.status === "injected";
 
+export const queueHead = ownerQuery({
+  args: {
+    ownerUserId: v.string(),
+    batch: v.optional(v.string()),
+  },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    let latestItem = 0;
+    let latestItemId = "";
+    for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+      const top = await ctx.db
+        .query("mjQueueItems")
+        .withIndex("by_owner_updatedAt", (q) => q.eq("ownerUserId", candidate))
+        .order("desc")
+        .first();
+      if (top && top.updatedAt >= latestItem) {
+        latestItem = top.updatedAt;
+        latestItemId = top._id;
+      }
+    }
+    let latestMsg = 0;
+    let latestRun = 0;
+    const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
+    if (batchKey) {
+      for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+        const msg = await ctx.db
+          .query("mjThreadMessages")
+          .withIndex("by_owner_batchKey_createdAt", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+          .order("desc")
+          .first();
+        if (msg && msg.createdAt > latestMsg) latestMsg = msg.createdAt;
+        const run = await ctx.db
+          .query("mjThreadRuns")
+          .withIndex("by_owner_batchKey_run", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+          .order("desc")
+          .first();
+        if (run && run.createdAt > latestRun) latestRun = run.createdAt;
+      }
+    }
+    return `${latestItem}:${latestItemId}:${latestMsg}:${latestRun}`;
+  },
+});
+
 export const listQueue = ownerQuery({
   args: {
     ownerUserId: v.string(),
@@ -206,29 +249,35 @@ export const listQueue = ownerQuery({
     includeDone: v.optional(v.boolean()),
     // true: only archived threads (the panel's Archive); default: only live ones.
     archived: v.optional(v.boolean()),
+    // true with `batch`: skip reading the full owner list (up to 2,500 rows) when
+    // the caller only needs this single thread's prompts.
+    omitBatches: v.optional(v.boolean()),
   },
   returns: v.object({ batches: v.array(batchOutValidator), items: v.array(mjQueueItemOutValidator) }),
   handler: async (ctx, args) => {
     const worldKey = args.world?.trim() ? (await resolveWorld(ctx, args.ownerUserId, args.world)).worldKey : undefined;
     const inShelf = (row: Item) => (args.archived === true ? row.archivedAt !== undefined : row.archivedAt === undefined);
-    const rows = (await ownedRows(ctx, args.ownerUserId)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
+    const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
 
     const batches = new Map<string, Infer<typeof batchOutValidator>>();
-    for (const row of rows) {
-      const entry = batches.get(row.batchKey) ?? {
-        batch: row.batch, batchKey: row.batchKey, worldKey: row.worldKey,
-        total: 0, queued: 0, injected: 0, sent: 0, skipped: 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
-      };
-      entry.total += 1;
-      entry[row.status] += 1;
-      entry.runs = Math.max(entry.runs ?? 1, row.run ?? 1);
-      entry.createdAt = Math.min(entry.createdAt, row.createdAt);
-      entry.updatedAt = Math.max(entry.updatedAt, row.updatedAt);
-      if (row.archivedAt !== undefined) entry.archivedAt = Math.max(entry.archivedAt ?? 0, row.archivedAt);
-      batches.set(row.batchKey, entry);
+    let rows: Item[] = [];
+    if (!(batchKey && args.omitBatches === true)) {
+      rows = (await ownedRows(ctx, args.ownerUserId)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
+      for (const row of rows) {
+        const entry = batches.get(row.batchKey) ?? {
+          batch: row.batch, batchKey: row.batchKey, worldKey: row.worldKey,
+          total: 0, queued: 0, injected: 0, sent: 0, skipped: 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
+        };
+        entry.total += 1;
+        entry[row.status] += 1;
+        entry.runs = Math.max(entry.runs ?? 1, row.run ?? 1);
+        entry.createdAt = Math.min(entry.createdAt, row.createdAt);
+        entry.updatedAt = Math.max(entry.updatedAt, row.updatedAt);
+        if (row.archivedAt !== undefined) entry.archivedAt = Math.max(entry.archivedAt ?? 0, row.archivedAt);
+        batches.set(row.batchKey, entry);
+      }
     }
 
-    const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
     // One thread: read all of its rows, not only the newest owner rows.
     const source = batchKey
       ? (await batchRows(ctx, args.ownerUserId, batchKey)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey))
