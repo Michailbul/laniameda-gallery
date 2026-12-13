@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { listAssetsPage } from "../convex/agentAssets";
+import { listFolderAssetsPage, listGalleryAssetsPage } from "../convex/assets";
 import { listMenuFilters, listPublicMenuFilters } from "../convex/menuFilters";
 import { listQueue, queueHead } from "../convex/mjQueue";
 import { backfillMediaCache, page as reviewPage, recordVisit } from "../convex/review";
@@ -412,5 +414,81 @@ describe("storybooks:listStorybooks preview budget", () => {
     expect(books[0].previewAssets).toHaveLength(4);
     // Reads at most 8 asset rows (4 primary + 4 join dedupe) instead of all 25 (or 120).
     expect(harness.db.reads.assets!.docs).toBeLessThanOrEqual(8);
+  });
+});
+
+describe("agentAssets folder-indexed paging and slim grid pages", () => {
+  test("listAssetsPage with folderId reads only the folder's assets instead of the whole vault", async () => {
+    const harness = createMockConvexMutationCtx();
+    const targetFolder = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Shelf", normalizedName: "shelf", createdAt: 1,
+    });
+    const otherFolder = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Other", normalizedName: "other", createdAt: 1,
+    });
+    for (let i = 0; i < 150; i += 1) {
+      const id = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", folderId: otherFolder, tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/other-${i}.png`, createdAt: 10 + i,
+      });
+      await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId: id, folderId: otherFolder, createdAt: 10 + i });
+    }
+    const expected: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const id = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", folderId: targetFolder, tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/target-${i}.png`, createdAt: 500 + i,
+      });
+      // First 3 via assetFolders + folderId, 4th legacy folderId-only: all 4 returned once.
+      if (i < 3) await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId: id, folderId: targetFolder, createdAt: 500 + i });
+      expected.push(id);
+    }
+
+    harness.db.resetReads();
+    const found: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 10; i += 1) {
+      const res = await callAsOwner(listAssetsPage)(harness.ctx as never, {
+        ownerUserId: OWNER, folderId: targetFolder, cursor, pageSize: 50,
+      });
+      found.push(...res.assets.map((asset: { _id: string }) => asset._id));
+      if (res.isDone) break;
+      cursor = res.cursor;
+    }
+    expect(new Set(found)).toEqual(new Set(expected));
+    expect(found).toHaveLength(4);
+    // Read only the 4 folder assets (links + primary), never the 150 unrelated vault assets.
+    expect(harness.db.reads.assets!.docs).toBeLessThanOrEqual(8);
+  });
+
+  test("slim grid pages skip reading full prompts documents", async () => {
+    const harness = createMockConvexMutationCtx();
+    const folderId = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Shelf", normalizedName: "shelf", createdAt: 1,
+    });
+    for (let i = 0; i < 10; i += 1) {
+      const promptId = await harness.db.insert("prompts", {
+        ownerUserId: OWNER, text: `long prompt ${i}`.padEnd(2000, "x"), tagIds: [], createdAt: 10 + i,
+      });
+      const assetId = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", promptId, folderId, tagIds: [], isPublic: false,
+        sourceUrl: `https://example.com/slim-${i}.png`, createdAt: 10 + i,
+      });
+      await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId, folderId, createdAt: 10 + i });
+    }
+
+    harness.db.resetReads();
+    const grid = await callAsOwner(listGalleryAssetsPage)(harness.ctx as never, {
+      ownerUserId: OWNER, slim: true, paginationOpts: { cursor: null, numItems: 20 },
+    });
+    expect(grid.page).toHaveLength(10);
+    expect(harness.db.reads.prompts).toBeUndefined();
+
+    harness.db.resetReads();
+    const folder = await callAsOwner(listFolderAssetsPage)(harness.ctx as never, {
+      ownerUserId: OWNER, folderId, slim: true, paginationOpts: { cursor: null, numItems: 20 },
+    });
+    expect(folder.page).toHaveLength(10);
+    expect(harness.db.reads.prompts).toBeUndefined();
   });
 });

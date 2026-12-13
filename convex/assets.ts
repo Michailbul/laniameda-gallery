@@ -2961,6 +2961,9 @@ export const listGalleryAssetsPage = ownerQuery({
     onlyLiked: v.optional(v.boolean()),
     // Drop members of collections hidden from the gallery (see listGalleryAssets).
     skipHiddenCollections: v.optional(v.boolean()),
+    // Grid pages skip reading full `prompts` documents; the detail panel loads
+    // promptText via getGalleryAsset when a tile is opened.
+    slim: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
   },
   returns: galleryPageValidator,
@@ -3050,7 +3053,10 @@ export const listGalleryAssetsPage = ownerQuery({
         });
 
     const filtered = await filterGalleryPageAssets(ctx, result.page, args, hiddenFolderIds);
-    const page = await hydrateGalleryAssetResults(ctx, filtered.assets, filtered);
+    const page = await hydrateGalleryAssetResults(ctx, filtered.assets, {
+      ...filtered,
+      skipPrompts: args.slim === true,
+    });
 
     if (args.mergeOwners) {
       // The matching convex-helpers React hook pins each page's end before
@@ -3225,6 +3231,7 @@ export const listFolderAssetsPage = ownerQuery({
     modelName: v.optional(v.string()),
     kind: v.optional(v.union(v.literal("image"), v.literal("video"))),
     onlyLiked: v.optional(v.boolean()),
+    slim: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
   },
   returns: galleryPageValidator,
@@ -3264,7 +3271,10 @@ export const listFolderAssetsPage = ownerQuery({
 
     const isLastCandidate = ownerIndex >= candidates.length - 1;
     return {
-      page: await hydrateGalleryAssetResults(ctx, filtered.assets, filtered),
+      page: await hydrateGalleryAssetResults(ctx, filtered.assets, {
+        ...filtered,
+        skipPrompts: args.slim === true,
+      }),
       isDone: result.isDone && isLastCandidate,
       continueCursor:
         result.isDone && !isLastCandidate
