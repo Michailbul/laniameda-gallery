@@ -15,6 +15,7 @@
 // gallery checks and applies. Agents on MCP read and answer the same chat.
 
 import { CHARACTER_SHEET_ASK, CHARACTER_SHEET_REMINDER, CHARACTER_SHEET_RULES } from "./writer-sheet";
+import { isRetiredMjVersion } from "./mj-version";
 
 export const MJ_THREAD_LIMITS = {
   message: 4000,
@@ -46,6 +47,7 @@ export type MjRecipe = {
   chaos?: number | null;
   weird?: number | null;
   ar?: string | null;
+  version?: string | null;
   raw?: boolean;
   hd?: boolean;
   /** The keyword opening every prompt starts with ("Painted storybook animation frame."). "" removes it. */
@@ -54,7 +56,7 @@ export type MjRecipe = {
 
 export const MJ_RECIPE_KEYS = [
   "profileCodes", "addProfileCodes", "removeProfileCodes", "srefs", "params",
-  "stylize", "chaos", "weird", "ar", "raw", "hd", "opening",
+  "stylize", "chaos", "weird", "ar", "version", "raw", "hd", "opening",
 ] as const;
 
 const tidy = (text: unknown) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -70,6 +72,23 @@ const FLAGS = {
 type FlagKey = keyof typeof FLAGS;
 const RAW_RE = /(^|\s)(?:--raw|--style\s+raw)(?=\s|$)/gi;
 const HD_RE = /(^|\s)--hd(?=\s|$)/gi;
+const VERSION_RE = /(^|\s)(?:--|[–—])(?:(?:v|version)(?:\s+|(?=\d))(\d+(?:\.\d+)?)|niji(?:\s+(\d+(?:\.\d+)?))?)(?=\s|$)/gi;
+
+export function versionOf(params: string | undefined) {
+  const found = [...String(params ?? "").matchAll(new RegExp(VERSION_RE.source, "gi"))];
+  if (!found.length) return null;
+  const last = found[found.length - 1]!;
+  if (last[2]) return last[2];
+  return last[3] ? `niji ${last[3]}` : "niji";
+}
+
+export function withVersion(params: string | undefined, value: string | null | undefined) {
+  const text = tidy(String(params ?? "").replace(VERSION_RE, "$1"));
+  const v = value == null ? "" : tidy(value);
+  if (!v) return text;
+  if (/^niji\b/i.test(v)) return tidy(`${text} --${v.toLowerCase()}`);
+  return tidy(`${text} --v ${v}`);
+}
 
 export function paramOf(params: string | undefined, key: FlagKey) {
   const pattern = new RegExp(`(^|\\s)--(?:${FLAGS[key].join("|")})\\s+(\\S+)(?=\\s|$)`, "gi");
@@ -144,6 +163,24 @@ export function cleanRecipe(input: MjRecipe): MjRecipe {
     else if (/^\d{1,3}:\d{1,3}$/.test(tidy(input.ar))) out.ar = tidy(input.ar);
     else throw new Error("Aspect is two numbers like 16:9.");
   }
+  if (input.version !== undefined) {
+    if (input.version === null || tidy(input.version) === "") {
+      out.version = null;
+    } else {
+      const cleaned = tidy(input.version).replace(/^(?:--|[–—])?(?:version|v)\s*/i, "").replace(/^(?:--|[–—])/, "");
+      const niji = /^niji\s*(\d+(?:\.\d+)?)$/i.exec(cleaned);
+      if (niji) {
+        const n = Number.parseFloat(niji[1]!);
+        if (!Number.isFinite(n) || n < 8) throw new Error("Niji below 8 is retired; use niji 8 or later.");
+        out.version = `niji ${niji[1]!}`;
+      } else if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
+        if (isRetiredMjVersion(cleaned)) throw new Error("Midjourney versions below 8.2 are retired; use 8.2 or 9.");
+        out.version = cleaned;
+      } else {
+        throw new Error("Version is a number like 9 or 8.2, or niji 8.");
+      }
+    }
+  }
   if (typeof input.raw === "boolean") out.raw = input.raw;
   if (typeof input.hd === "boolean") out.hd = input.hd;
   if (input.opening !== undefined) {
@@ -206,6 +243,7 @@ export function applyRecipe(item: RecipeTarget, recipe: MjRecipe, threadOpeningT
   if (recipe.chaos !== undefined) params = withParam(params, "chaos", recipe.chaos);
   if (recipe.weird !== undefined) params = withParam(params, "weird", recipe.weird);
   if (recipe.ar !== undefined) params = withParam(params, "ar", recipe.ar);
+  if (recipe.version !== undefined) params = withVersion(params, recipe.version);
   if (recipe.raw !== undefined) params = withRaw(params, recipe.raw);
   if (recipe.hd !== undefined) params = withHd(params, recipe.hd);
   let codes = recipe.profileCodes ? [...recipe.profileCodes] : [...item.profileCodes];
@@ -227,6 +265,7 @@ export function recipeLabel(recipe: MjRecipe) {
   if (recipe.chaos !== undefined) parts.push(recipe.chaos === null ? "no chaos" : `chaos ${recipe.chaos}`);
   if (recipe.weird !== undefined) parts.push(recipe.weird === null ? "no weird" : `weird ${recipe.weird}`);
   if (recipe.ar !== undefined) parts.push(recipe.ar === null ? "default aspect" : `ar ${recipe.ar}`);
+  if (recipe.version !== undefined) parts.push(recipe.version === null ? "default version" : /^niji\b/i.test(recipe.version) ? recipe.version : `v${recipe.version}`);
   if (recipe.raw !== undefined) parts.push(recipe.raw ? "raw" : "standard");
   if (recipe.hd !== undefined) parts.push(recipe.hd ? "hd" : "no hd");
   if (recipe.opening !== undefined) parts.push(recipe.opening ? `opening "${recipe.opening.slice(0, 40)}"` : "no opening");
@@ -241,6 +280,7 @@ export type RunSettings = {
   stylize: string | null;
   chaos: string | null;
   ar: string | null;
+  version: string | null;
   raw: boolean;
   hd: boolean;
   opening: string;
@@ -278,6 +318,7 @@ export function runSettings(items: RunItem[]): RunSettings {
     stylize: flag("stylize", "stylize"),
     chaos: flag("chaos", "chaos"),
     ar: flag("aspect", "ar"),
+    version: pick("version", items.map((item) => versionOf(item.params)), (value) => String(value)) ?? null,
     raw: pick("raw", items.map((item) => isRaw(item.params)), String) ?? false,
     hd: pick("hd", items.map((item) => isHd(item.params)), String) ?? false,
     opening: threadOpening(items.map((item) => item.prompt)),
@@ -293,6 +334,7 @@ export function settingsLabel(settings: RunSettings) {
   if (settings.stylize) parts.push(`stylize ${settings.stylize}`);
   if (settings.chaos) parts.push(`chaos ${settings.chaos}`);
   if (settings.ar) parts.push(settings.ar);
+  if (settings.version) parts.push(/^niji\b/i.test(settings.version) ? settings.version : `v${settings.version}`);
   if (settings.raw) parts.push("raw");
   if (settings.hd) parts.push("hd");
   return parts.join(" · ");
@@ -324,9 +366,9 @@ Operations:
 - {"op":"recipe","items":[…],"recipe":{…}}  (changes prompts still to send in place; leave items out for all of them)
 - {"op":"rerun","items":[…],"fromRun":1,"recipe":{…},"prompts":[{"item":3,"prompt":"<new prose>"}],"note":"…"}  (copies prompts, usually sent ones, into a NEW run with the new settings; the old run stays as it was. Leave items out for every prompt of fromRun (default: the latest run), skipped ones left out. Use it whenever he wants to redo, rerun or try again with other styles, profiles or settings.)
 
-A recipe holds only what changes: {"profileCodes":["e6pj8eo"]} replaces the profile list, {"addProfileCodes":[…]} / {"removeProfileCodes":[…]} add or drop codes, {"srefs":["123456"]} replaces the --sref list, {"stylize":750}, {"chaos":25}, {"weird":0}, {"ar":"16:9"}, {"raw":true}, {"hd":true}, {"opening":"Painted storybook animation frame."} swaps the keyword opening every prompt starts with ("" removes it), {"params":"…"} replaces the whole params line. null clears a number or the aspect.
+A recipe holds only what changes: {"profileCodes":["e6pj8eo"]} replaces the profile list, {"addProfileCodes":[…]} / {"removeProfileCodes":[…]} add or drop codes, {"srefs":["123456"]} replaces the --sref list, {"stylize":750}, {"chaos":25}, {"weird":0}, {"ar":"16:9"}, {"version":"9"} (or "8.2", "niji 8", null to clear), {"raw":true}, {"hd":true}, {"opening":"Painted storybook animation frame."} swaps the keyword opening every prompt starts with ("" removes it), {"params":"…"} replaces the whole params line. null clears a number, the aspect or the version.
 
-Profiles and moodboards are named by Michael ("CAS Main 1", "storybook board"): use the codes listed under PROFILES AND MOODBOARDS. Never invent a code; if a name is not listed, ask in the reply and send no ops. Never use the AndromedaCartoon profile (n9iqix8). Every job is Midjourney V8.2: never write --v 8.1, --v 7 or --niji.
+Profiles and moodboards are named by Michael ("CAS Main 1", "storybook board"): use the codes listed under PROFILES AND MOODBOARDS. Never invent a code; if a name is not listed, ask in the reply and send no ops. Never use the AndromedaCartoon profile (n9iqix8). Midjourney V8.2, V9 (--v 9) and Niji 8+ (--niji 8) are all supported: when Michael asks to change the version (for example to V9 / --v 9), apply {"op":"recipe","recipe":{"version":"9"}} (or rerun with {"version":"9"} for sent prompts). Only retired versions below 8.2 (--v 8.1, --v 7 or older) and older Niji (--niji 6/7) are forbidden.
 
 Prompts follow the house rules: describe what the camera sees in plain visual words (style words, materials, light, the land, people by their look); never names of characters, places or coined terms, which Midjourney does not know. Keep each prompt's camera distance; add only details big enough to read at that distance. Change only what he asks; keep everything else word for word. Every prompt is its own picture: Midjourney never sees the other prompts, so never write "reverse", "looking back", "the same", "again" or "this frame"; describe what the camera sees.
 
