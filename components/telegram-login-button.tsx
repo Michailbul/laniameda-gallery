@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { MessageCircle, ShieldCheck } from "lucide-react";
+import { AlertTriangle, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
 import { useTelegramAuth } from "./TelegramAuthProvider";
 import { AuthPanel } from "@/components/ui/auth-panel";
 
@@ -39,7 +39,7 @@ export function TelegramLoginButton({
   const [widgetError, setWidgetError] = useState<string | null>(null);
   const [devLoginLoading, setDevLoginLoading] = useState(false);
   const [devLoginError, setDevLoginError] = useState<string | null>(null);
-  const { refresh, startTelegramLogin, pendingLoginLink, loginError } = useTelegramAuth();
+  const { refresh, authError, startTelegramLogin, pendingLoginLink, loginError } = useTelegramAuth();
   const waiting = Boolean(pendingLoginLink);
   const shownError = widgetError ?? loginError;
   const sizeConfig =
@@ -160,7 +160,7 @@ export function TelegramLoginButton({
               className="font-mono text-[7px] font-bold uppercase tracking-[0.2em]"
               style={{ color: "var(--text-ghost)" }}
             >
-              {DEV_AUTH_BYPASS_ENABLED ? "Dev mode" : "Access"}
+              {authError ? "Status" : DEV_AUTH_BYPASS_ENABLED ? "Dev mode" : "Access"}
             </span>
           </div>
 
@@ -174,12 +174,31 @@ export function TelegramLoginButton({
               letterSpacing: "-0.02em",
             }}
           >
-            {DEV_AUTH_BYPASS_ENABLED ? "localhost" : "Enter your vault"}
+            {authError ? "Gallery unavailable" : DEV_AUTH_BYPASS_ENABLED ? "localhost" : "Enter your vault"}
           </p>
 
           {/* Action area */}
           <div className="mt-3">
-            {DEV_AUTH_BYPASS_ENABLED ? (
+            {authError ? (
+              <>
+                <p
+                  className="mb-2 font-mono text-[9px]"
+                  style={{ color: "var(--status-error)", lineHeight: 1.4 }}
+                  role="alert"
+                >
+                  {authError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  className="btn-brutal inline-flex w-full items-center justify-center gap-1.5 text-[11px]"
+                  style={{ borderRadius: "3px" }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Try again
+                </button>
+              </>
+            ) : DEV_AUTH_BYPASS_ENABLED ? (
               <>
                 <button
                   type="button"
@@ -250,12 +269,14 @@ export function TelegramLoginButton({
           </div>
 
           {/* Footer detail */}
-          <p
-            className="mt-2.5 font-mono text-[7px] font-bold uppercase tracking-[0.14em]"
-            style={{ color: "var(--text-ghost)" }}
-          >
-            No password · One tap
-          </p>
+          {!authError && (
+            <p
+              className="mt-2.5 font-mono text-[7px] font-bold uppercase tracking-[0.14em]"
+              style={{ color: "var(--text-ghost)" }}
+            >
+              No password · One tap
+            </p>
+          )}
         </div>
       </div>
     );
@@ -305,15 +326,21 @@ export function TelegramLoginButton({
                   letterSpacing: "-0.01em",
                 }}
               >
-                {DEV_AUTH_BYPASS_ENABLED ? "Local Dev Access" : "Telegram Access"}
+                {authError
+                  ? "Gallery unavailable"
+                  : DEV_AUTH_BYPASS_ENABLED
+                    ? "Local Dev Access"
+                    : "Telegram Access"}
               </span>
               <span
                 className={`mt-0.5 ${sizeConfig.subtitle}`}
                 style={{ color: "var(--text-tertiary)", lineHeight: 1.35, letterSpacing: "0.01em" }}
               >
-                {DEV_AUTH_BYPASS_ENABLED
-                  ? "Bypass widget while running localhost."
-                  : "Verify identity in one tap with Telegram."}
+                {authError
+                  ? "Could not verify your session right now."
+                  : DEV_AUTH_BYPASS_ENABLED
+                    ? "Bypass widget while running localhost."
+                    : "Verify identity in one tap with Telegram."}
               </span>
             </div>
           </div>
@@ -336,12 +363,49 @@ export function TelegramLoginButton({
           className={`mb-2.5 ${sizeConfig.helper}`}
           style={{ color: "var(--text-ghost)", lineHeight: 1.35 }}
         >
-          {DEV_AUTH_BYPASS_ENABLED
-            ? "Local route only. Use real auth in production."
-            : "Sign in to save assets, prompts, and collections."}
+          {authError
+            ? "Your sign-in was not cleared."
+            : DEV_AUTH_BYPASS_ENABLED
+              ? "Local route only. Use real auth in production."
+              : "Sign in to save assets, prompts, and collections."}
         </p>
 
-        {DEV_AUTH_BYPASS_ENABLED ? (
+        {authError ? (
+          <div
+            className="rounded-2xl border px-3.5 py-3.5"
+            style={{
+              borderColor: "color-mix(in srgb, var(--status-error) 35%, transparent)",
+              background:
+                "linear-gradient(160deg, color-mix(in srgb, var(--paper) 75%, transparent) 0%, color-mix(in srgb, var(--paper-muted) 82%, var(--paper) 18%) 100%)",
+            }}
+          >
+            <div className="mb-3 flex items-start gap-2" role="alert">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                style={{ color: "var(--status-error)" }}
+              />
+              <p
+                className="text-[12px]"
+                style={{ color: "var(--text-primary)", lineHeight: 1.45 }}
+              >
+                {authError}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition-colors"
+              style={{
+                borderColor: "color-mix(in srgb, var(--ink) 28%, transparent)",
+                backgroundColor: "color-mix(in srgb, var(--paper) 65%, transparent)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <RefreshCw className="h-4 w-4" />
+              Try again
+            </button>
+          </div>
+        ) : DEV_AUTH_BYPASS_ENABLED ? (
           <div
             className="rounded-2xl border px-3 py-3"
             style={{

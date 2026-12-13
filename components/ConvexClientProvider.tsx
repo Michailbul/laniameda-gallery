@@ -21,14 +21,23 @@ function useGalleryConvexAuth() {
 
   const fetchAccessToken = useCallback(async () => {
     if (!ownerUserId) return null;
-    try {
-      const response = await fetch("/api/auth/convex-token", { cache: "no-store" });
-      if (!response.ok) return null;
-      const data = (await response.json()) as { token?: string | null };
-      return data.token ?? null;
-    } catch {
-      return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch("/api/auth/convex-token", { cache: "no-store" });
+        if (response.ok) {
+          const data = (await response.json()) as { token?: string | null };
+          return data.token ?? null;
+        }
+        // 401 means the session is genuinely gone; don't retry.
+        if (response.status === 401) return null;
+      } catch {
+        // Retry once on transient network errors.
+      }
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
     }
+    return null;
   }, [ownerUserId]);
 
   return useMemo(

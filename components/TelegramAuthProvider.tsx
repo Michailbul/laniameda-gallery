@@ -10,10 +10,13 @@ import {
 } from "react";
 import type { AppUser, AuthMeResponse } from "@/lib/auth-types";
 import { requestJson } from "@/lib/app-api";
+import { describeAuthBackendError } from "@/lib/auth-errors";
 
 interface TelegramAuthContextValue {
   user: AppUser | null;
   isLoading: boolean;
+  /** Non-null when /api/auth/me failed (server/database outage), not signed out. */
+  authError: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
   /** Telegram sign-in handoff: open the bot and wait for its Approve tap. */
@@ -26,6 +29,7 @@ interface TelegramAuthContextValue {
 const TelegramAuthContext = createContext<TelegramAuthContextValue>({
   user: null,
   isLoading: true,
+  authError: null,
   refresh: async () => {},
   logout: async () => {},
   startTelegramLogin: () => {},
@@ -36,7 +40,14 @@ const TelegramAuthContext = createContext<TelegramAuthContextValue>({
 const LOGIN_POLL_MS = 2000;
 const LOGIN_WAIT_MS = 10 * 60 * 1000;
 
-type LoginPollResponse = { status: "signed_in" | "pending" | "none" | "error" };
+type LoginPollResponse = {
+  status: "signed_in" | "pending" | "none" | "error";
+  error?: string;
+};
+
+type FetchMeResult =
+  | { ok: true; user: AppUser | null }
+  | { ok: false };
 
 export function useTelegramAuth() {
   return useContext(TelegramAuthContext);
@@ -49,26 +60,32 @@ const DEV_AUTH_BYPASS_ENABLED =
 export function TelegramAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  const fetchMe = useCallback(async (): Promise<AppUser | null> => {
+  const fetchMe = useCallback(async (): Promise<FetchMeResult> => {
     try {
-      const data = await requestJson<AuthMeResponse>("/api/auth/me");
+      const data = await requestJson<AuthMeResponse>("/api/auth/me", {
+        cache: "no-store",
+      });
+      setAuthError(null);
       setUser(data.user);
-      return data.user;
-    } catch {
-      setUser(null);
-      return null;
+      return { ok: true, user: data.user };
+    } catch (error) {
+      // Never treat a server/database error or transient blip as signed out:
+      // keep any existing signed-in user and surface the error instead.
+      setAuthError(describeAuthBackendError(error, "session"));
+      return { ok: false };
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const me = await fetchMe();
-      // Dev-mode auto-login: if no session and bypass is enabled, silently
-      // create one server-side and re-fetch. Persists for 30 days; subsequent
-      // dev restarts skip this entirely because the cookie is still valid.
-      if (!cancelled && me === null && DEV_AUTH_BYPASS_ENABLED) {
+      const result = await fetchMe();
+      // Dev-mode auto-login: if genuinely signed out and bypass is enabled,
+      // silently create one server-side and re-fetch. Persists for 30 days;
+      // subsequent dev restarts skip this because the cookie is still valid.
+      if (!cancelled && result.ok && result.user === null && DEV_AUTH_BYPASS_ENABLED) {
         try {
           const res = await fetch("/api/auth/dev-login", { method: "POST" });
           if (res.ok && !cancelled) await fetchMe();
@@ -148,6 +165,9 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
           setPendingLogin(null);
         } else if (data?.status === "none") {
           setPendingLogin(null);
+        } else if (!response.ok || data?.status === "error") {
+          setPendingLogin(null);
+          setLoginError(describeAuthBackendError(data?.error, "login"));
         }
       } catch {
         // Offline for a moment: the next tick tries again.
@@ -175,6 +195,7 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    setAuthError(null);
     setUser(null);
   }, []);
 
@@ -183,6 +204,7 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         isLoading,
+        authError,
         refresh,
         logout,
         startTelegramLogin,
