@@ -15,14 +15,15 @@ const POLL_MS = 2500;
 // consent.
 export function OAuthSignIn() {
   const router = useRouter();
-  const { startTelegramLogin, pendingLoginLink, loginError } = useTelegramAuth();
+  const { startTelegramLogin, pendingLoginLink, loginError, authError } = useTelegramAuth();
+  const shownError = loginError ?? authError;
 
   useEffect(() => {
     let stopped = false;
     const check = async () => {
       if (stopped || document.visibilityState !== "visible") return;
       try {
-        const me = await requestJson<AuthMeResponse>("/api/auth/me");
+        const me = await requestJson<AuthMeResponse>("/api/auth/me", { cache: "no-store" });
         if (me.user && !stopped) {
           stopped = true;
           router.refresh();
@@ -60,9 +61,9 @@ export function OAuthSignIn() {
         <span className="block h-[6px] w-[6px] animate-pulse rounded-full bg-[var(--coral)]" />
         {pendingLoginLink ? "Tap Approve in Telegram" : "Waiting for sign-in"}
       </p>
-      {loginError && (
+      {shownError && (
         <p className="font-mono text-[11px] text-[var(--status-error)]" role="alert">
-          {loginError}
+          {shownError}
         </p>
       )}
     </div>

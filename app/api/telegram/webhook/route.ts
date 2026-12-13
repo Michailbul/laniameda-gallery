@@ -6,6 +6,7 @@ import {
   approveLoginNonce,
   isLoginNonce,
 } from "@/lib/server/telegram-login-handoff";
+import { isConvexPlanLimitError } from "@/lib/auth-errors";
 
 const TELEGRAM_API = "https://api.telegram.org/bot";
 
@@ -150,7 +151,9 @@ async function handleApproveCallback(query: CallbackQuery, botToken: string) {
     });
   } catch (error) {
     console.error("[telegram-webhook] approve failed:", error);
-    text = "Could not approve this sign-in. Click Log in again in the browser.";
+    text = isConvexPlanLimitError(error)
+      ? "The gallery database is paused because Convex reached its free plan limit. Upgrade Convex, then try again."
+      : "Could not approve this sign-in. Click Log in again in the browser.";
   }
 
   await callTelegram(botToken, "answerCallbackQuery", { callback_query_id: query.id, text });
