@@ -2374,6 +2374,7 @@ export function GalleryDashboard({
           includeDescendants: browsingWorldFolder || undefined,
           mergeOwners: menuFilterActive || Boolean(effectiveSelectedFolderId) || undefined,
           skipHiddenCollections: !effectiveSelectedFolderId || undefined,
+          slim: true,
         }
       : "skip" as const;
   const minePagedAssets = usePaginatedQuery(
@@ -2415,6 +2416,7 @@ export function GalleryDashboard({
           modelName: selectedModelName ?? undefined,
           kind: mediaKind ?? undefined,
           onlyLiked: likedOnly || undefined,
+          slim: true,
         }
       : "skip",
     { initialNumItems: 60 },
@@ -5603,6 +5605,7 @@ export function GalleryDashboard({
         ? selectedImage.packId
         : (liveSelectedAsset.assetPackId as string | undefined),
       description: liveSelectedAsset.description,
+      prompt: liveSelectedAsset.promptText ?? selectedImage.prompt,
       tagNames: liveSelectedAsset.tagNames,
       folderId: liveSelectedAsset.folderId as string | undefined,
       folderIds: liveSelectedAsset.folderIds.map(String),

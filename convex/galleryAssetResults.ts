@@ -200,6 +200,8 @@ export const hydrateGalleryAssetResults = async (
     folderIdsByAssetId?: Map<Id<"assets">, Id<"folders">[]>;
     /** The owner is reading: include the private marks (superLikedAt). */
     ownerMarks?: boolean;
+    /** Grid pages skip loading full prompt documents (detail panel loads via getGalleryAsset). */
+    skipPrompts?: boolean;
   } = {},
 ) => {
   if (assets.length === 0) {
@@ -207,7 +209,9 @@ export const hydrateGalleryAssetResults = async (
   }
 
   const [promptTextById, tagNameById, folderIdsByAssetId, bookmarkById] = await Promise.all([
-    resolvePromptTextMap(ctx, assets),
+    options.skipPrompts
+      ? Promise.resolve(new Map<Id<"prompts">, string>())
+      : resolvePromptTextMap(ctx, assets),
     resolveTagNameMap(ctx, assets),
     options.folderIdsByAssetId ?? resolveFolderIdsMap(ctx, assets),
     resolveBookmarkMap(ctx, assets),
