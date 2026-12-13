@@ -10,6 +10,7 @@ import { upsertLineageInternal } from "./generationLineage";
 import { MAX_EDIT_REFS, editModelById, estimateEditUsd, liveRoute, planEditSend, type EditProvider } from "../lib/edit-models";
 import { credentialPresence } from "./providerCredentials";
 import { thumbVariantValidator } from "./validators";
+import { invalidateReviewMediaCacheForAsset } from "./reviewCacheCore";
 import { r2 } from "./r2";
 
 const KREA = "krea-3";
@@ -618,6 +619,7 @@ const publicVersions = async (ctx: QueryCtx, asset: Doc<"assets">) => {
 const showOnAsset = async (ctx: MutationCtx, asset: Doc<"assets">, media: MediaFields) => {
   // Convex drops a field patched to undefined, so absent media fields clear.
   await ctx.db.patch(asset._id, { ...media, sourceUrl: media.sourceUrl ?? asset.sourceUrl });
+  await invalidateReviewMediaCacheForAsset(ctx, asset._id);
   await ctx.scheduler.runAfter(0, reindexAsset, { assetId: asset._id });
   await ctx.scheduler.runAfter(0, hashAsset, { assetId: asset._id, force: true });
 };

@@ -31,10 +31,10 @@
     autoNext: "stgMjqAutoNext", // read by mj-queue.js on the page too
     pins: "stgMjqPins", // sync
   };
-  // New prompts from agents (MCP queue_mj_prompts) show within 15 seconds; focusing
-  // the window or the panel reads at once. Every poll is a Vercel function call
-  // (4 s polling used up the Hobby plan in Nov 2026), so keep it slow.
-  const REFRESH_MS = 15000;
+  // New prompts from agents (MCP queue_mj_prompts) show within 30 seconds; focusing
+  // the window, opening the panel, or sending a prompt reads at once. Quiet ticks
+  // first check a 1-3 row head token so unchanged polls never read 2,500 queue rows.
+  const REFRESH_MS = 30000;
   // The account's pace is read at most this often (gentle reading).
   const RATE_MS = 30000;
   const WIDE_PX = 680;
@@ -59,6 +59,8 @@
     filter: "open",
     activeId: null,
     signature: "",
+    head: "",
+    headBatch: "",
     readback: "",
     sending: false,
     editingId: null,
@@ -209,6 +211,15 @@
   }
 
   async function refresh({ quiet = false } = {}) {
+    const threadKey = state.batchKey;
+    if (quiet && state.head && !state.error && state.headBatch === (threadKey || "")) {
+      const headRes = await call({ method: "GET", query: { head: "1", ...(threadKey ? { batch: threadKey } : {}) } });
+      if (headRes.ok && typeof headRes.head === "string" && headRes.head === state.head) return;
+      if (headRes.ok && typeof headRes.head === "string") {
+        state.head = headRes.head;
+        state.headBatch = threadKey || "";
+      }
+    }
     const res = await call({ method: "GET", query: {} });
     state.loading = false;
     if (!res.ok) {
@@ -223,17 +234,24 @@
     let items = Array.isArray(res.items) ? res.items : [];
     let thread = null;
     // The full list is capped, so a thread's own prompts are loaded on their own:
-    // a thread past the cap would otherwise open empty.
-    const threadKey = state.batchKey;
+    // a thread past the cap would otherwise open empty. Pass omitBatches=1 so the
+    // backend doesn't re-read all 2,500 owner rows a second time.
     if (threadKey && batches.some((batch) => batch.batchKey === threadKey)) {
       // The thread's moodboards and profiles by name come once per thread opened.
       const wantLook = state.look?.batchKey !== threadKey;
-      const own = await call({ method: "GET", query: { batch: threadKey, ...(wantLook ? { look: "1" } : {}) } });
+      const own = await call({ method: "GET", query: { batch: threadKey, omitBatches: "1", ...(wantLook ? { look: "1" } : {}) } });
       if (own.ok && own.look && own.look.batchKey === threadKey) state.look = own.look;
       if (own.ok && Array.isArray(own.items)) {
         items = items.filter((item) => item.batchKey !== threadKey).concat(own.items);
       }
       if (own.ok && own.thread && own.thread.batchKey === threadKey) thread = own.thread;
+      if (own.ok && typeof own.head === "string") {
+        state.head = own.head;
+        state.headBatch = threadKey;
+      }
+    } else if (typeof res.head === "string") {
+      state.head = res.head;
+      state.headBatch = "";
     }
     // Quiet polls redraw only when something changed, so the list never flickers or jumps.
     const signature = JSON.stringify([batches, items, thread]);

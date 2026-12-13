@@ -47,17 +47,31 @@ export async function GET(request: Request) {
       archived: params.get("archived") === "true" ? true : undefined,
     });
     const client = getServerConvexClient(ownerUserId);
+    // Cheap 1-3 row head check so quiet background polls skip reading up to 2,500
+    // queue rows when nothing changed since the panel's last refresh.
+    if (params.get("head") === "1") {
+      const head = await client.query(api.mjQueue.queueHead, {
+        ownerUserId,
+        ...(input.batch ? { batch: input.batch } : {}),
+      });
+      return corsJson({ ok: true, head });
+    }
+    const omitBatches = Boolean(input.batch) && params.get("omitBatches") === "1";
     const own = input.batch && !input.archived;
-    const [result, thread, look] = await Promise.all([
-      client.query(api.mjQueue.listQueue, { ownerUserId, ...input }),
+    const [result, thread, look, head] = await Promise.all([
+      client.query(api.mjQueue.listQueue, { ownerUserId, ...input, ...(omitBatches ? { omitBatches: true } : {}) }),
       // An older backend, or a thread that is gone, costs only the chat.
       own ? client.query(api.mjThreads.threadState, { ownerUserId, batch: input.batch! }).catch(() => null) : Promise.resolve(null),
       // ?look=1 (once per thread opened): its codes by name and the world's boards and profiles.
       own && params.get("look") === "1"
         ? client.query(api.mjThreads.threadLook, { ownerUserId, batch: input.batch! }).catch(() => null)
         : Promise.resolve(null),
+      client.query(api.mjQueue.queueHead, {
+        ownerUserId,
+        ...(input.batch ? { batch: input.batch } : {}),
+      }).catch(() => undefined),
     ]);
-    return etagJson(request, { ok: true, ...result, ...(thread ? { thread } : {}), ...(look ? { look } : {}) }, CORS_HEADERS);
+    return etagJson(request, { ok: true, ...result, ...(thread ? { thread } : {}), ...(look ? { look } : {}), ...(head ? { head } : {}) }, CORS_HEADERS);
   } catch (error) {
     return corsJson({ error: clientErrorMessage(error, "Could not load the Midjourney queue.") }, 400);
   }

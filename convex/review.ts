@@ -1,12 +1,13 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { REVIEWER_SUBJECT_PREFIX, TEASER_SUBJECT_PREFIX, actorMatchesUserId, signedOwnerArgs, signedOwnerMutation, signedOwnerQuery } from "./actor";
 import { canActorAccessOwnerUserId } from "./authz";
 import { buildR2PublicUrl } from "./r2_url";
 import { archiveAsset, archiveEntryOf, archivedLookup, restoreAsset } from "./assetArchiveCore";
+import { buildReviewMediaCache } from "./reviewCacheCore";
 import { assetFolderIds, worldsOfAsset } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
 import { saveStyleCore } from "./worldStyles";
@@ -382,13 +383,15 @@ export const page = query({
       for (const row of rows) {
         // A held frame is the owner's alone: never on a reviewer's page.
         if (row.held && !isOwner) continue;
-        // References hidden by the art director when explicitly staged as concept.
-        if (!isOwner && project.referencesHidden && row.stage === "concept") continue;
+        // References hidden by the art director (explicit or cached model stage).
+        const knownStage = row.stage ?? row.mediaCache?.modelStage;
+        if (!isOwner && project.referencesHidden && knownStage === "concept") continue;
         // Archived (D) frames are out of the review for non-owners.
         const archived = await isArchivedAsset(row.assetId);
         if (archived && !isOwner) continue;
         candidates.push({ row, archived });
-        idsToLoad.add(row.assetId);
+        // Cached R2-backed items skip reading the full ~5 KB `assets` document.
+        if (!row.mediaCache) idsToLoad.add(row.assetId);
       }
 
       const uniqueIds = [...idsToLoad];
@@ -398,11 +401,25 @@ export const page = query({
       }
 
       for (const { row, archived } of candidates) {
-        const asset = assetCache.get(row.assetId) ?? null;
-        if (!asset) continue;
-        // References hidden by the art director (model-derived concept stage).
-        if (!isOwner && hiddenReference(project, row, asset)) continue;
-        const media = await mediaOf(ctx, asset);
+        let media: {
+          kind: "image" | "video";
+          width: number;
+          height: number;
+          thumbs: Array<{ src: string; w: number }>;
+          original?: string;
+        };
+        let stage: ReviewStage | undefined;
+        if (row.mediaCache) {
+          media = row.mediaCache;
+          stage = row.stage ?? row.mediaCache.modelStage;
+        } else {
+          const asset = assetCache.get(row.assetId) ?? null;
+          if (!asset) continue;
+          // References hidden by the art director (model-derived concept stage).
+          if (!isOwner && hiddenReference(project, row, asset)) continue;
+          media = await mediaOf(ctx, asset);
+          stage = row.stage ?? stageOfModel(asset.modelName);
+        }
         let previous: Array<{ assetId: Id<"assets">; thumb?: string }> | undefined;
         if (row.previousAssetIds?.length) {
           previous = [];
@@ -430,7 +447,7 @@ export const page = query({
           previous,
           held: isOwner && row.held ? true : undefined,
           ...(archived ? { archived: true } : {}),
-          ...stageField(row, asset),
+          ...(stage ? { stage } : {}),
         });
       }
     }
@@ -480,13 +497,18 @@ export const page = query({
       if (entry.hidden && !isOwner && !items.some((item) => item.styleId === entry.styleId)) continue;
       let cover: string | undefined;
       const coverId = style.coverAssetIds[0];
-      const coverAsset = coverId ? await getAsset(coverId) : null;
-      if (coverAsset) {
-        const media = await mediaOf(ctx, coverAsset);
-        cover = media.thumbs.find((thumb) => thumb.w >= 400)?.src ?? media.thumbs[0]?.src;
+      const cachedCover = coverId ? items.find((item) => item.assetId === coverId) : undefined;
+      if (cachedCover) {
+        cover = cachedCover.thumbs.find((thumb) => thumb.w >= 400)?.src ?? cachedCover.thumbs[0]?.src;
       } else {
-        const first = items.find((item) => item.styleId === style._id);
-        cover = first?.thumbs.find((thumb) => thumb.w >= 400)?.src ?? first?.thumbs[0]?.src;
+        const coverAsset = coverId ? await getAsset(coverId) : null;
+        if (coverAsset) {
+          const media = await mediaOf(ctx, coverAsset);
+          cover = media.thumbs.find((thumb) => thumb.w >= 400)?.src ?? media.thumbs[0]?.src;
+        } else {
+          const first = items.find((item) => item.styleId === style._id);
+          cover = first?.thumbs.find((thumb) => thumb.w >= 400)?.src ?? first?.thumbs[0]?.src;
+        }
       }
       styles.push({
         id: style._id,
@@ -2250,6 +2272,7 @@ export const promote = reviewOwnerMutation({
           if (match) { styleId = match; break; }
         }
       }
+      const mediaCache = buildReviewMediaCache(asset);
       const existing = (await ctx.db
         .query("reviewItems")
         .withIndex("by_version_asset", (q) => q.eq("versionId", draft._id).eq("assetId", assetId))
@@ -2260,6 +2283,7 @@ export const promote = reviewOwnerMutation({
           ...(args.note !== undefined ? { note: args.note.trim() || undefined } : {}),
           ...(args.held !== undefined ? { held: args.held || undefined } : {}),
           ...(args.stage !== undefined ? { stage: args.stage ?? undefined } : {}),
+          ...(mediaCache ? { mediaCache } : {}),
         });
         if (styleId) moves.push({ assetId, styleId, previousStyleId: existing.styleId });
         updated += 1;
@@ -2277,6 +2301,7 @@ export const promote = reviewOwnerMutation({
         note: args.note?.trim() || undefined,
         held: args.held || undefined,
         stage: args.stage ?? undefined,
+        ...(mediaCache ? { mediaCache } : {}),
         addedAt: Date.now(),
       });
       added += 1;
@@ -2649,6 +2674,7 @@ export const replaceItemAsset = signedOwnerMutation({
       await ctx.db.patch(row._id, {
         assetId: args.assetId,
         previousAssetIds: [...(row.previousAssetIds ?? []), row.assetId],
+        mediaCache: buildReviewMediaCache(asset),
       });
     }
     return { draftLabel: draft.label };
@@ -3168,6 +3194,50 @@ export const roundMailData = internalQuery({
       fresh: shown.filter((row) => !before.has(row.assetId)).length,
       styles: new Set(shown.map((row) => row.styleId).filter(Boolean)).size,
       reviewers: project.reviewers.map((row) => ({ email: row.email, name: row.name })),
+    };
+  },
+});
+
+/**
+ * Populate compact `mediaCache` on existing reviewItems in batches so large
+ * review rounds stop reading thousands of full `assets` docs on every render.
+ */
+export const backfillMediaCache = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    limit: v.optional(v.number()),
+  },
+  returns: v.object({
+    scanned: v.number(),
+    patched: v.number(),
+    cursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const numItems = Math.max(10, Math.min(200, Math.floor(args.limit ?? 150)));
+    const page = await ctx.db
+      .query("reviewItems")
+      .paginate({ cursor: args.cursor ?? null, numItems });
+    let patched = 0;
+    const assetCache = new Map<Id<"assets">, Doc<"assets"> | null>();
+    for (const row of page.page) {
+      if (row.mediaCache !== undefined) continue;
+      let asset = assetCache.get(row.assetId);
+      if (asset === undefined) {
+        asset = await ctx.db.get(row.assetId);
+        assetCache.set(row.assetId, asset);
+      }
+      if (!asset) continue;
+      const cache = buildReviewMediaCache(asset);
+      if (!cache) continue;
+      await ctx.db.patch(row._id, { mediaCache: cache });
+      patched += 1;
+    }
+    return {
+      scanned: page.page.length,
+      patched,
+      cursor: page.continueCursor,
+      isDone: page.isDone,
     };
   },
 });

@@ -1444,10 +1444,6 @@ export function GalleryDashboard({
       ? { ownerUserId }
       : "skip",
   );
-  const folderAssetCounts = useQuery(
-    api.assets.folderAssetCounts,
-    canAccessMyGallery && supportQueriesOn ? { ownerUserId } : "skip",
-  );
   const folderNameById = useMemo(
     () =>
       new Map<string, string>(
@@ -1515,12 +1511,15 @@ export function GalleryDashboard({
     setDebouncedAssetSearchQuery("");
     setSemanticError(undefined);
   }, []);
+  // folders (api.folders.listFolders) already carries the exact denormalized
+  // memberCount on every row — derive counts from it instead of subscribing to
+  // api.assets.folderAssetCounts and reading the folders table twice.
   const folderCountById = useMemo(
     () =>
       new Map<string, number>(
-        (folderAssetCounts ?? []).map((entry) => [entry.folderId, entry.count]),
+        (folders ?? []).map((folder) => [folder._id, folder.memberCount ?? 0]),
       ),
-    [folderAssetCounts],
+    [folders],
   );
   // Card badges: where a piece is filed, plus what it is. A section
   // sub-collection (Dear Annete / Characters) badges as its PARENT and hands
@@ -6111,7 +6110,7 @@ export function GalleryDashboard({
         ownerUserId={ownerUserId}
         folders={emptyPromptFolders}
         assetCountById={folderCountById}
-        ready={folderAssetCounts !== undefined}
+        ready={folders !== undefined}
         onDelete={handleDeleteFolder}
       />
     )}
