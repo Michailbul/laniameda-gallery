@@ -284,7 +284,7 @@ function HomeScreen({ ownerUserId, deck, loading, pending, online, day, since, s
           covers={overview?.covers.shuffle} busy={loading === "Shuffle"} onClick={() => onStart("shuffle", "Shuffle")} />
         <DeckTile label="Clean up" sub={overview ? `Strays · ${overview.cleanup.toLocaleString("en")}` : "Strays"}
           covers={overview?.covers.cleanup} busy={loading === "Clean up"} onClick={() => onStart("cleanup", "Clean up")} />
-        <DeckTile label="New" sub={overview ? `Last two weeks · ${overview.newCount >= 1000 ? "1,000+" : overview.newCount}` : "Last two weeks"}
+        <DeckTile label="New" sub={overview ? `Last two weeks · ${overview.newCount >= 200 ? "200+" : overview.newCount}` : "Last two weeks"}
           covers={overview?.covers.new} busy={loading === "New"} onClick={() => onStart("new", "New")} />
       </div>
 

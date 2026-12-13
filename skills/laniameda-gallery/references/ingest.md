@@ -3,6 +3,9 @@
 Read SKILL.md first. Resolve the object: media, Skill, collection/World, native
 Story, X bookmark or YouTube reference. These are separate contracts. Human
 direction governs filing/publication; a valid API payload alone is not permission.
+Never blindly upload ALL files from a local folder or generation round: whenever
+possible, show candidates on a local review board first so Michael marks what to
+upload, avoiding unused files and unnecessary Convex DB I/O and storage costs.
 
 ## Media and collections
 

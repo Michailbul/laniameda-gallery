@@ -500,8 +500,11 @@ export const overview = signedOwnerQuery({
     }
     let newCount = 0;
     const newest: Doc<"assets">[] = [];
+    // Cap at 200 full asset reads per owner id (UI displays "200+" at the cap)
+    // instead of pulling 1,000 full documents on every /swipe overview load.
+    const NEW_COUNT_CAP = 200;
     for (const candidate of resolveUserIdCandidates(owner)) {
-      const rows = await ctx.db.query("assets").withIndex("by_owner_createdAt", (q) => q.eq("ownerUserId", candidate).gte("createdAt", (args.now ?? Date.now()) - NEW_WINDOW_MS)).order("desc").take(1000);
+      const rows = await ctx.db.query("assets").withIndex("by_owner_createdAt", (q) => q.eq("ownerUserId", candidate).gte("createdAt", (args.now ?? Date.now()) - NEW_WINDOW_MS)).order("desc").take(NEW_COUNT_CAP);
       newCount += rows.length;
       newest.push(...rows.slice(0, 3));
     }

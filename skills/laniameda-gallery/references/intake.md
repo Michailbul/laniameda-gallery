@@ -1,5 +1,11 @@
 # Inspiration intake: Michael throws it, the agent files and processes it
 
+**Rule — review locally before uploading (set 13 Dec 2026):** Never blindly upload ALL
+files from a local folder, generation round, or bulk dump into the gallery. Whenever
+possible, present candidate files on a local review board first so Michael can mark
+what to upload, and only upload what he keeps or explicitly asks to save. This keeps
+unused files out of the vault and avoids unnecessary Convex DB I/O and storage spend.
+
 Michael sends raw material (screenshots, photos, phone imports, links, a folder,
 a post) with a short note naming the project, sometimes only a word ("Anya",
 "cars", "NOISE"). The agent turns that into finished gallery entries without

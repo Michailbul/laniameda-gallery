@@ -133,13 +133,31 @@ export const syncInbox = async (ctx: MutationCtx, owner: string) => {
   }
 
   let through = row.through;
-  const pending = await assetsAfter(ctx, owner, row.through, SCAN);
+  // Probe in escalating batches so an hourly tick with an unanswered head item
+  // reads 1 asset instead of 150 full asset documents.
+  let remaining = SCAN;
   let stopped = false;
-  for (const asset of pending) {
-    if (!(await isDone(ctx, asset))) { through = Math.max(row.through, asset.createdAt - 1); stopped = true; break; }
-    through = asset.createdAt;
+  for (const batchSize of [1, 16, SCAN]) {
+    if (remaining <= 0) break;
+    const take = Math.min(batchSize, remaining);
+    const pending = await assetsAfter(ctx, owner, through, take);
+    if (pending.length === 0) break;
+    remaining -= pending.length;
+    for (const asset of pending) {
+      if (!(await isDone(ctx, asset))) {
+        through = Math.max(through, asset.createdAt - 1);
+        stopped = true;
+        break;
+      }
+      through = asset.createdAt;
+    }
+    if (stopped || pending.length < take) break;
+    // If a full batch ended inside one millisecond, back up 1 ms so nothing at
+    // that timestamp is skipped on the next pass.
+    if (remaining <= 0 && pending[0]!.createdAt !== pending.at(-1)!.createdAt) {
+      through = Math.max(row.through, pending.at(-1)!.createdAt - 1);
+    }
   }
-  if (!stopped && pending.length === SCAN) through = Math.max(row.through, pending.at(-1)!.createdAt - 1);
   if (through !== row.through || scannedThrough !== row.scannedThrough) {
     await ctx.db.patch(row._id, { through, scannedThrough, updatedAt: Date.now() });
   }
@@ -159,14 +177,26 @@ export const rewindInbox = async (ctx: MutationCtx, owner: string, asset: Doc<"a
  */
 export const inboxSingles = async (ctx: Ctx, owner: string, through: number, take: number, skip?: Set<string>) => {
   const out: Doc<"assets">[] = [];
-  const rows = await assetsAfter(ctx, owner, through, SCAN);
-  let more = rows.length === SCAN;
-  for (const asset of rows) {
-    if (skip?.has(asset._id) || await isDone(ctx, asset)) continue;
-    const job = mjJobOf(asset.fileName, asset.sourceUrl);
-    if (job && (await gridOf(ctx, owner, job))?.open) continue;
-    if (out.length >= take) { more = true; break; }
-    out.push(asset);
+  const firstTake = Math.min(SCAN, Math.max(take * 2, 24));
+  let rows = await assetsAfter(ctx, owner, through, firstTake);
+  let more = rows.length === firstTake;
+  const collect = async (list: Doc<"assets">[]) => {
+    for (const asset of list) {
+      if (skip?.has(asset._id) || await isDone(ctx, asset)) continue;
+      const job = mjJobOf(asset.fileName, asset.sourceUrl);
+      if (job && (await gridOf(ctx, owner, job))?.open) continue;
+      if (out.length >= take) { more = true; return true; }
+      out.push(asset);
+    }
+    return false;
+  };
+  const hitLimit = await collect(rows);
+  if (!hitLimit && out.length < take && rows.length === firstTake && firstTake < SCAN) {
+    // Only escalate to the full SCAN when the initial probe didn't fill `take`.
+    const seen = new Set(rows.map((asset) => asset._id));
+    rows = await assetsAfter(ctx, owner, through, SCAN);
+    more = rows.length === SCAN;
+    await collect(rows.filter((asset) => !seen.has(asset._id)));
   }
   return { assets: out, more };
 };

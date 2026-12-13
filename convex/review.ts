@@ -343,17 +343,32 @@ export const page = query({
 
     // "New" = not in the round before the shown one (the current round when
     // the draft is shown).
+    let previousVersionId: Id<"reviewVersions"> | undefined;
     let previousAssets = new Set<string>();
     if (shown) {
       const before = shown.status === "draft"
         ? allVersions.find((row) => row._id === project.currentVersionId)
         : [...published].reverse().find((row) => row.number < shown!.number);
-      if (before) previousAssets = new Set((await itemsOf(ctx, before._id)).map((row) => row.assetId));
+      if (before) {
+        previousVersionId = before._id;
+        previousAssets = new Set((await itemsOf(ctx, before._id)).map((row) => row.assetId));
+      }
     }
 
     // The owner's archive read once, shared by the items and the draft counts
     // (one read per frame broke the 2048-frame CASSANDRA draft, 7 Dec 2026).
     const isArchivedAsset = await archivedLookup(ctx, project.ownerUserId);
+
+    // Deduplicate full `assets` document reads across visible items, previous
+    // versions, and style covers — and skip held/archived/hidden-concept rows
+    // for non-owners before loading their asset documents.
+    const assetCache = new Map<Id<"assets">, Doc<"assets"> | null>();
+    const getAsset = async (assetId: Id<"assets">) => {
+      if (assetCache.has(assetId)) return assetCache.get(assetId) ?? null;
+      const doc = await ctx.db.get(assetId);
+      assetCache.set(assetId, doc);
+      return doc;
+    };
 
     const items: Infer<typeof pageItemValidator>[] = [];
     let shownRows: Doc<"reviewItems">[] = [];
@@ -361,25 +376,38 @@ export const page = query({
       const rows = await itemsOf(ctx, shown._id);
       shownRows = rows;
       const codeOf = uniqueCodes(rows.map((row) => row.assetId));
-      const assets = await Promise.all(rows.map((row) => ctx.db.get(row.assetId)));
-      for (let index = 0; index < rows.length; index += 1) {
-        const row = rows[index]!;
-        const asset = assets[index];
-        if (!asset) continue;
+
+      const candidates: Array<{ row: Doc<"reviewItems">; archived: boolean }> = [];
+      const idsToLoad = new Set<Id<"assets">>();
+      for (const row of rows) {
         // A held frame is the owner's alone: never on a reviewer's page.
         if (row.held && !isOwner) continue;
-        // References hidden by the art director: only he sees them.
-        if (!isOwner && hiddenReference(project, row, asset)) continue;
-        // Archived (D) frames are out of the review: the owner sees them
-        // grayed out, everyone else (and the owner's director preview) not at all.
+        // References hidden by the art director when explicitly staged as concept.
+        if (!isOwner && project.referencesHidden && row.stage === "concept") continue;
+        // Archived (D) frames are out of the review for non-owners.
         const archived = await isArchivedAsset(row.assetId);
         if (archived && !isOwner) continue;
+        candidates.push({ row, archived });
+        idsToLoad.add(row.assetId);
+      }
+
+      const uniqueIds = [...idsToLoad];
+      const loaded = await Promise.all(uniqueIds.map((id) => ctx.db.get(id)));
+      for (let i = 0; i < uniqueIds.length; i += 1) {
+        assetCache.set(uniqueIds[i]!, loaded[i] ?? null);
+      }
+
+      for (const { row, archived } of candidates) {
+        const asset = assetCache.get(row.assetId) ?? null;
+        if (!asset) continue;
+        // References hidden by the art director (model-derived concept stage).
+        if (!isOwner && hiddenReference(project, row, asset)) continue;
         const media = await mediaOf(ctx, asset);
         let previous: Array<{ assetId: Id<"assets">; thumb?: string }> | undefined;
         if (row.previousAssetIds?.length) {
           previous = [];
           for (const previousId of row.previousAssetIds) {
-            const earlier = await ctx.db.get(previousId);
+            const earlier = await getAsset(previousId);
             if (!earlier) continue;
             const earlierMedia = await mediaOf(ctx, earlier);
             previous.push({ assetId: previousId, thumb: earlierMedia.thumbs[earlierMedia.thumbs.length - 1]?.src });
@@ -421,9 +449,13 @@ export const page = query({
         else if (row.held) waiting.add(row.assetId);
         else sending.add(row.assetId);
       }
-      const currentAssets = project.currentVersionId
-        ? new Set((await itemsOf(ctx, project.currentVersionId)).map((row) => row.assetId as string))
-        : new Set<string>();
+      const currentAssets = !project.currentVersionId
+        ? new Set<string>()
+        : project.currentVersionId === previousVersionId
+          ? previousAssets
+          : project.currentVersionId === shown?._id
+            ? new Set(shownRows.map((row) => row.assetId as string))
+            : new Set((await itemsOf(ctx, project.currentVersionId)).map((row) => row.assetId as string));
       draftChange = {
         added: [...sending].filter((id) => !currentAssets.has(id)).length,
         removed: [...currentAssets].filter((id) => !sending.has(id)).length,
@@ -448,7 +480,7 @@ export const page = query({
       if (entry.hidden && !isOwner && !items.some((item) => item.styleId === entry.styleId)) continue;
       let cover: string | undefined;
       const coverId = style.coverAssetIds[0];
-      const coverAsset = coverId ? await ctx.db.get(coverId) : null;
+      const coverAsset = coverId ? await getAsset(coverId) : null;
       if (coverAsset) {
         const media = await mediaOf(ctx, coverAsset);
         cover = media.thumbs.find((thumb) => thumb.w >= 400)?.src ?? media.thumbs[0]?.src;
@@ -1249,19 +1281,34 @@ export const setOpenSignIn = mutation({
 });
 
 /** The review page records who visited and when (reviewers only). */
+const VISIT_WRITE_THROTTLE_MS = 10 * 60 * 1000;
+
 export const recordVisit = mutation({
   args: { slug: v.string(), name: v.optional(v.string()), pictureUrl: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { project, viewer } = await requireViewer(ctx, args.slug);
     if (viewer.role === "owner" || !viewer.email) return null;
-    if (!project.reviewers.some((row) => row.email === viewer.email)) return null;
+    const existing = project.reviewers.find((row) => row.email === viewer.email);
+    if (!existing) return null;
     const now = Date.now();
+    const nextName = existing.name ?? args.name?.trim().slice(0, 120);
+    const nextPicture = args.pictureUrl?.slice(0, 500) ?? existing.pictureUrl;
+    // Avoid patching reviewProjects on frequent reloads — every patch
+    // invalidates live review:page subscriptions across open tabs.
+    if (
+      nextName === existing.name &&
+      nextPicture === existing.pictureUrl &&
+      existing.lastSeenAt !== undefined &&
+      now - existing.lastSeenAt < VISIT_WRITE_THROTTLE_MS
+    ) {
+      return null;
+    }
     const reviewers = project.reviewers.map((row) => row.email === viewer.email
       ? {
           ...row,
-          name: row.name ?? args.name?.trim().slice(0, 120),
-          pictureUrl: args.pictureUrl?.slice(0, 500) ?? row.pictureUrl,
+          name: nextName,
+          pictureUrl: nextPicture,
           lastSeenAt: now,
         }
       : row);
