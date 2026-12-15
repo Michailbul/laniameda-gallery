@@ -494,7 +494,7 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
                 <dt><kbd>O</kbd><kbd>↵</kbd></dt><dd>Open large</dd>
                 <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Next and previous frame</dd>
                 <dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Earlier or later round</dd>
-                <dt><kbd>,</kbd><kbd>.</kbd></dt><dd>Previous and next style</dd>
+                {isOwner ? (<><dt><kbd>,</kbd><kbd>.</kbd></dt><dd>Previous and next style</dd></>) : null}
                 <dt><kbd>−</kbd><kbd>+</kbd></dt><dd>Smaller or larger frames</dd>
                 <dt><kbd>⌘</kbd><kbd>click</kbd></dt><dd>Select frames</dd>
                 <dt><kbd>⇧</kbd><kbd>drag</kbd></dt><dd>Select with a box</dd>
@@ -513,7 +513,7 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
         </div>
       ) : null}
 
-      <div className="rv-stylebar">
+      <div className="rv-stylebar" data-bare={styles.length === 0 && !onNewStyle ? "" : undefined}>
         {styles.length > 0 ? (
           <div className="rv-carousel" data-l={carouselEdges.left ? "" : undefined} data-r={carouselEdges.right ? "" : undefined}>
           {carouselEdges.left ? (
@@ -641,6 +641,7 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
         <div className="rv-tools">
           {kindSwitch}
           {modeSwitch}
+          {isOwner ? (
           <button
             type="button"
             ref={filterRef}
@@ -654,7 +655,8 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
             {isOwner && filterCounts.new > 0 ? <span className="rv-badge">{filterCounts.new}</span> : null}
             <ChevronDown size={11} />
           </button>
-          {filterOpen ? (
+          ) : null}
+          {isOwner && filterOpen ? (
             <Floating anchorRef={filterRef} popRef={filterPop} placement="bottom-end" role="menu">
               {options.map(([value, label]) => (
                 <button

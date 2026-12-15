@@ -10,7 +10,6 @@ import {
   type FeedbackFilter, type FrameKind, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem, type ReviewMode,
   type ReviewPage, type ReviewSection, type ReviewVersion, type Verdict, type ViewState,
 } from "@/lib/review-client";
-import { templateWords } from "@/lib/mj-recipe";
 import { reviewTheme } from "@/lib/review-theme";
 import { Grid, type GridGroup, type StyleMark, type TileAction, type TileMark } from "./Grid";
 import { FRAMES_DRAG, KindSwitch, ModeSwitch, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
@@ -410,7 +409,17 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   });
 
   // ---------------------------------------------------------- view
-  const [view, setView] = useState<ViewState>(() => initialView(initialSearch, initialPage));
+  const [rawView, setView] = useState<ViewState>(() => initialView(initialSearch, initialPage));
+  // Styles are Michael's alone (16 Dec 2026: "drop the styles concept for
+  // the directors, it confuses; for them just images"). Anyone else reads
+  // frames by place: no style book, no kinds, no filters, no style headings.
+  const stylesOn = isOwner;
+  const view = useMemo<ViewState>(
+    () => (stylesOn || (rawView.mode === "folders" && !rawView.style && rawView.kind === "all" && rawView.filter === "all")
+      ? rawView
+      : { ...rawView, mode: "folders", style: "", kind: "all", filter: "all" }),
+    [rawView, stylesOn],
+  );
   const pushNext = useRef(false);
   const pushedOpen = useRef(false);
   // The address names a round only when it is not the current one.
@@ -583,7 +592,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           title: row.label,
           styleId: row.id as string,
           kicker: isOwner && row.hidden ? "hidden" : undefined,
-          line: isOwner ? row.line?.trim() || templateWords(recipeByStyle.get(row.id)?.recipes[0]?.prompt) || undefined : undefined,
           recipe: isOwner ? recipeByStyle.get(row.id)?.recipes[0] : undefined,
           items: byStyle.get(row.id)!,
         }));
@@ -596,7 +604,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         .map((row) => ({ key: row.id as string, title: row.name, kicker: SECTION_SINGULAR[row.section], items: visible.filter((item) => item.folderId === row.id) }))
         .filter((group) => group.items.length > 0);
     }
-    if (folder && !style) {
+    if (folder && !style && stylesOn) {
       // "All styles": one section per style, in carousel order.
       const out: GridGroup[] = page.styles
         .map((row) => ({ key: row.id as string, title: row.label, styleId: row.id as string, recipe: isOwner ? recipeByStyle.get(row.id)?.recipes[0] : undefined, items: visible.filter((item) => item.styleId === row.id) }))
@@ -647,21 +655,21 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         .filter((group) => group.items.length > 0);
     }
     return [{ key: "frames", items: visible }];
-  }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, recipeByStyle]);
+  }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle]);
 
   // Every group splits into References (Seedream compositions and details)
   // and Stylistic (Midjourney / Niji looks) (Michael, 8 and 10 Dec 2026; first
   // only Locations). The order is stable inside a kind, so the open view and
   // the keys step through the same bands. One kind on screen needs no bands.
   const groups = useMemo<GridGroup[]>(() => {
-    if (view.kind !== "all" || listView) return baseGroups;
+    if (!stylesOn || view.kind !== "all" || listView) return baseGroups;
     const rank = (item: ReviewItem) => (item.stage === "concept" ? 0 : item.stage === "final" ? 1 : 2);
     return baseGroups.map((group) => ({
       ...group,
       stages: true,
       items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
     }));
-  }, [baseGroups, view.kind, listView]);
+  }, [baseGroups, view.kind, listView, stylesOn]);
 
   // The open view steps through the style a frame was opened in.
   const bookScope = useMemo(() => {
@@ -678,11 +686,13 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   // styles, a list): each tile names its style on hover. The owner reads the
   // world style's name, everyone else the review label (page.styles.name is
   // already that split). Never in the style book: its headings say it.
+  // The cast always names its style on hover, for everyone (Michael, 16 Dec
+  // 2026: "the cast hover should have styles"); elsewhere only Michael sees it.
   const styleNames = useMemo(() => {
     const used = new Set(visible.map((item) => item.styleId ?? ""));
-    if (used.size < 2) return undefined;
+    if (view.section !== "characters" && (!stylesOn || used.size < 2)) return undefined;
     return new Map(page.styles.map((row) => [row.id as string, row.name]));
-  }, [visible, page.styles]);
+  }, [visible, page.styles, view.section, stylesOn]);
 
   const flatIds = useMemo(
     () => groups.flatMap((group) => group.items.map((item) => item.assetId as string)),
@@ -975,7 +985,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     {
       target: ".rv-nav, .rv-menu-btn",
       title: "Grouped by location",
-      body: "Every place of the film, grouped by area. Pick one to see that place in all the styles we are trying.",
+      body: "Every place of the film, grouped by area. Pick one to see all its frames.",
     },
     {
       target: '[data-tour="mode"]',
@@ -1303,6 +1313,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       compose: () => setComposeSignal((value) => value + 1),
       // − smaller frames, + larger (S / M / L).
       stepStyle: (delta: number) => {
+        if (!stylesOn) return;
         const order = ["", ...styleChips.map((row) => row.slug)];
         const at = Math.max(0, order.indexOf(style ? view.style : ""));
         onStyle(order[(at + delta + order.length) % order.length]!);
@@ -1650,14 +1661,17 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     items: group.items,
   }));
   const modeFolderLabel = inFantasies ? (activeFantasyWorld ? "Folders" : "Worlds") : sectionLabel;
-  const modeSwitch = useMemo(() => <ModeSwitch mode={view.mode} folderLabel={modeFolderLabel} onMode={onMode} />, [view.mode, modeFolderLabel, onMode]);
+  const modeSwitch = useMemo(
+    () => (stylesOn ? <ModeSwitch mode={view.mode} folderLabel={modeFolderLabel} onMode={onMode} /> : null),
+    [stylesOn, view.mode, modeFolderLabel, onMode],
+  );
   // The kind switch shows once there is a choice: references on screen, or
   // always for the art director (his eye hides them from everyone else).
   const kindSwitch = useMemo(
-    () => (isOwner || kindCounts.references > 0 || view.kind !== "all"
+    () => (stylesOn
       ? <KindSwitch kind={view.kind} counts={kindCounts} onKind={onKind} hidden={referencesHidden} onHidden={isOwner ? onReferencesHidden : undefined} />
       : null),
-    [isOwner, kindCounts, view.kind, onKind, referencesHidden, onReferencesHidden],
+    [stylesOn, isOwner, kindCounts, view.kind, onKind, referencesHidden, onReferencesHidden],
   );
   // Where Add frames lands by default: the folder and style on screen, the kind shown.
   const addDefaults = {
@@ -1701,7 +1715,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       <div className="rv-main">
         <TopBar
           mediaBase={page.mediaBase}
-          styles={styleChips}
+          styles={stylesOn ? styleChips : []}
           style={style ? view.style : ""}
           allCount={scope.length}
           onStyle={onStyle}
@@ -1825,7 +1839,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                 styleCopy={isOwner ? styleCopy : undefined}
                 onStyleVerdict={canVote ? applyStyleVerdict : undefined}
                 styleNames={styleNames}
-                referencesHidden={referencesHidden}
                 onDragFrames={isOwner ? onDragFrames : undefined}
                 onDragEnd={isOwner ? onDragEnd : undefined}
               />
@@ -1909,7 +1922,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
             next={openPosition < lightboxIds.length - 1 ? index.byAsset.get(lightboxIds[openPosition + 1]!) : undefined}
             mediaBase={page.mediaBase}
             folderName={index.folderById.get(openItem.folderId)?.name ?? ""}
-            styleLabel={page.styles.find((row) => row.id === openItem.styleId)?.label}
+            styleLabel={stylesOn || index.folderById.get(openItem.folderId)?.section === "characters" ? page.styles.find((row) => row.id === openItem.styleId)?.label : undefined}
             sectionLabel={SECTION_SINGULAR[index.folderById.get(openItem.folderId)?.section ?? view.section]}
             roundLabel={shownVersion?.label}
             mine={mineOf(openItem.assetId)}
