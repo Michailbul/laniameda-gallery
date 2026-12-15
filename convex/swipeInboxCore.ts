@@ -133,30 +133,22 @@ export const syncInbox = async (ctx: MutationCtx, owner: string) => {
   }
 
   let through = row.through;
-  // Probe in escalating batches so an hourly tick with an unanswered head item
-  // reads 1 asset instead of 150 full asset documents.
-  let remaining = SCAN;
-  let stopped = false;
-  for (const batchSize of [1, 16, SCAN]) {
-    if (remaining <= 0) break;
-    const take = Math.min(batchSize, remaining);
-    const pending = await assetsAfter(ctx, owner, through, take);
-    if (pending.length === 0) break;
-    remaining -= pending.length;
-    for (const asset of pending) {
+  // Enlarge the same indexed prefix so a probe never skips siblings with
+  // the same timestamp. Only check decisions for the newly exposed suffix.
+  let checked = 0;
+  probes: for (const take of [1, 16, SCAN]) {
+    const pending = await assetsAfter(ctx, owner, row.through, take);
+    for (const asset of pending.slice(checked)) {
       if (!(await isDone(ctx, asset))) {
-        through = Math.max(through, asset.createdAt - 1);
-        stopped = true;
-        break;
+        through = asset.createdAt - 1;
+        break probes;
       }
-      through = asset.createdAt;
     }
-    if (stopped || pending.length < take) break;
-    // If a full batch ended inside one millisecond, back up 1 ms so nothing at
-    // that timestamp is skipped on the next pass.
-    if (remaining <= 0 && pending[0]!.createdAt !== pending.at(-1)!.createdAt) {
-      through = Math.max(row.through, pending.at(-1)!.createdAt - 1);
-    }
+    if (!pending.length) break;
+    const last = pending.at(-1)!.createdAt;
+    through = pending.length < take ? last : last - 1;
+    if (pending.length < take) break;
+    checked = pending.length;
   }
   if (through !== row.through || scannedThrough !== row.scannedThrough) {
     await ctx.db.patch(row._id, { through, scannedThrough, updatedAt: Date.now() });

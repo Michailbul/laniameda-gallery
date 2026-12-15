@@ -1,10 +1,7 @@
-import { describe, expect, test, beforeAll, afterAll } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { buildImageEditMessages, editTimeline, parseImageEditAnswer, runNames, takesToShow } from "../lib/mj-image-edit-chat";
 import { agentCapOf, DEFAULT_AGENT_CAP_USD, editThreadTitle, imageEditUpdateSchema } from "../lib/mj-image-edit-contract";
-import { pictureFor, resolveActions } from "../lib/server/image-edit-run";
-import { withExtensionGalleryReader, requireAgentAuth, requireAgentReader } from "../lib/server/agent-auth";
-import { imageEditGallery } from "../lib/server/image-edit-gallery";
-
+import { pictureFor, resolveActions, runForAgent } from "../lib/server/image-edit-run";
 await import("../extension/image-edit-consent.js");
 const consent = (globalThis as unknown as { SaveToGalleryEditConsent: { galleryConsent(s: string): boolean | undefined } }).SaveToGalleryEditConsent.galleryConsent;
 describe("Gallery consent", () => {
@@ -90,36 +87,18 @@ describe("the edit timeline", () => {
   });
 });
 
-describe("authenticated Gallery delegation", () => {
-  const oldToken = process.env.EXTENSION_API_TOKEN; const oldOwner = process.env.EXTENSION_OWNER_USER_ID;
-  const request = () => new Request("https://gallery.example/api/extension/image-edit-gallery", { headers: { "x-extension-token": "test-extension-secret" } });
-  beforeAll(() => { process.env.EXTENSION_API_TOKEN = "test-extension-secret"; process.env.EXTENSION_OWNER_USER_ID = "image-edit-test"; });
-  afterAll(() => {
-    if (oldToken === undefined) delete process.env.EXTENSION_API_TOKEN; else process.env.EXTENSION_API_TOKEN = oldToken;
-    if (oldOwner === undefined) delete process.env.EXTENSION_OWNER_USER_ID; else process.env.EXTENSION_OWNER_USER_ID = oldOwner;
+// Bun shares mock.module replacements between suites. The route suites stub
+// agent-auth, so run these permission checks with a fresh module registry.
+test("image edit delegation uses the real Gallery permissions", async () => {
+  const child = Bun.spawn([process.execPath, "test", "./tests/fixtures/image-edit-delegation.ts"], {
+    stdout: "pipe", stderr: "pipe",
   });
-  test("invalid extension token cannot delegate", async () => {
-    expect(() => withExtensionGalleryReader(new Request("https://gallery.example"), async () => 1)).toThrow("Unauthorized");
-  });
-  test("scope is read-only and cannot leak into a concurrent request", async () => {
-    const outside = new Request("https://gallery.example");
-    await Promise.all([
-      withExtensionGalleryReader(request(), async () => {
-        expect((await requireAgentReader(outside)).ownerUserId).toBe("image-edit-test");
-        await expect(requireAgentAuth(outside, "gallery:write")).rejects.toThrow("lacks gallery:write");
-        await expect(requireAgentAuth(outside, "gallery:delete")).rejects.toThrow("lacks gallery:delete");
-      }),
-      expect(requireAgentReader(outside)).rejects.toThrow("Missing bearer"),
-    ]);
-    await expect(requireAgentReader(outside)).rejects.toThrow("Missing bearer");
-  });
-  test("MCP uses actual registered schemas and refuses generation and writes", async () => {
-    const tools = await imageEditGallery(request()) as Array<{ name: string; inputSchema: unknown }>;
-    expect(tools.some(t => t.name === "open_world" && t.inputSchema)).toBe(true);
-    expect(tools.some(t => /^(save|delete|edit_asset|reply)/.test(t.name))).toBe(false);
-    await expect(imageEditGallery(request(), { name: "edit_asset", arguments: {} })).rejects.toThrow("only has reading access");
-  });
-});
+  const [code, output, errors] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ]);
+  if (code !== 0) throw new Error(output + errors);
+  expect(code).toBe(0);
+}, 30000);
 
 describe("a free agent: several runs, its own references, chained steps", () => {
   const runs = [{ _id: "run1", modelName: "Seedream 5.5", instruction: "Add the window", count: 1, status: "done", estimateUsd: 0.03, source: {}, createdAt: 1,
@@ -135,6 +114,19 @@ describe("a free agent: several runs, its own references, chained steps", () => 
     expect(resolved[1]).toMatchObject({ type: "run", after: 1, refs: ["original"], model: "nano-3", count: 2 });
     expect(resolved[2]).toMatchObject({ type: "run", original: true });
     expect(resolved[2]).not.toHaveProperty("take");
+  });
+  test("explicitly empty references and omitted references produce different edit requests", async () => {
+    const source = { url: "https://example.com/frame" };
+    const refs = [{ url: "https://example.com/ref" }];
+    const thread = { _id: "t", model: "seedream-5.5", count: 1, source, activeSource: source, refs };
+    const calls: unknown[] = [];
+    const client = { mutation: async (_fn: unknown, args: { refs: unknown[] }) => {
+      calls.push(args.refs);
+      return { runId: "fake", estimateUsd: 0 };
+    } };
+    await runForAgent(client as never, "owner", thread, [], { prompt: "Edit", refs: [] }, "empty");
+    await runForAgent(client as never, "owner", thread, [], { prompt: "Edit" }, "default");
+    expect(calls).toEqual([[], refs]);
   });
   test("the agent names its references", () => {
     const thread = { _id: "t", model: "seedream-5.5", count: 1, source: { url: "https://x.r2.dev/orig" }, activeSource: { url: "https://x.r2.dev/orig" },

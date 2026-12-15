@@ -88,8 +88,9 @@ export function SkillsView({
   }) as SkillCardData[] | undefined;
   const needsServerFilter =
     !debouncedQuery &&
-    (selectedTags.length > 0 || Boolean(folderId)) &&
-    (allSkills?.length ?? 0) >= SKILLS_LIMIT;
+    // Section exclusions run after the server's limit. Only the folder
+    // index can find older members outside that window.
+    (Boolean(folderId) || (selectedTags.length > 0 && (allSkills?.length ?? 0) >= SKILLS_LIMIT));
   const filteredSkills = useQuery(
     api.skills.listSkills,
     needsServerFilter
@@ -182,17 +183,16 @@ export function SkillsView({
   }, [allSkills, collections]);
 
   const clientFilteredSkills = useMemo(() => {
-    if (!allSkills || needsServerFilter || (selectedTags.length === 0 && !folderId)) return undefined;
+    if (!allSkills || needsServerFilter || selectedTags.length === 0) return undefined;
     const required = selectedTags.map(canonical);
     return allSkills.filter((skill) => {
-      if (folderId && !(skill.folderIds ?? []).includes(folderId)) return false;
       if (required.length > 0) {
         const have = new Set(skill.tagNames.map(canonical));
         if (!required.every((tag) => have.has(tag))) return false;
       }
       return true;
     });
-  }, [allSkills, folderId, needsServerFilter, selectedTags]);
+  }, [allSkills, needsServerFilter, selectedTags]);
 
   const source = debouncedQuery
     ? searchResults

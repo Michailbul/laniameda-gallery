@@ -9,7 +9,9 @@ import { buildReviewMediaCache, invalidateReviewMediaCacheForAsset } from "../co
 import { getShowcaseHome } from "../convex/showcase";
 import { listSkills } from "../convex/skills";
 import { listStorybooks } from "../convex/storybooks";
-import { syncInbox } from "../convex/swipeInboxCore";
+import { markWriterFailed } from "../convex/mjThreads";
+import { applyCardThumbnail, applyThumbVariants } from "../convex/thumbnailBackfill";
+import { inboxSingles, syncInbox } from "../convex/swipeInboxCore";
 import { INBOX_START } from "../lib/swipe";
 import { callAsOwner } from "./helpers/call-as-owner";
 import { createMockConvexMutationCtx } from "./helpers/mock-convex-context";
@@ -190,6 +192,19 @@ describe("showcase:getShowcaseHome featured reel", () => {
 });
 
 describe("swipe inbox progressive probing", () => {
+  for (const answered of [1, 16, 149]) {
+    test(`keeps a pending save tied with ${answered} answered saves`, async () => {
+      const { db, ctx } = createMockConvexMutationCtx();
+      const createdAt = INBOX_START + 1000;
+      const asset = { ownerUserId: OWNER, kind: "image", tagIds: [], createdAt };
+      for (let i = 0; i < answered; i++) await db.insert("assets", { ...asset, assetRole: "bookmark" });
+      const id = await db.insert("assets", asset);
+      const { through } = await syncInbox(ctx as never, OWNER);
+      const singles = await inboxSingles(ctx as never, OWNER, through, 1);
+      expect(singles.assets.map(row => row._id)).toEqual([id]);
+    });
+  }
+
   test("hourly syncInbox reads 1 asset instead of 150 when the head item is still unanswered", async () => {
     const harness = createMockConvexMutationCtx();
     const baseTime = INBOX_START + 10_000;
@@ -216,6 +231,19 @@ describe("swipe inbox progressive probing", () => {
 });
 
 describe("review:page and recordVisit read/write cuts", () => {
+  test("thumbnail repairs invalidate only the matching review media", async () => {
+    const { db, ctx } = createMockConvexMutationCtx();
+    const assetId = await db.insert("assets", { ownerUserId: OWNER, kind: "image" });
+    const row = await db.insert("reviewItems", { assetId, mediaCache: { thumbs: [] } });
+    const other = await db.insert("reviewItems", { assetId: "other", mediaCache: { thumbs: [] } });
+    await callAsOwner(applyThumbVariants)(ctx, { assetId, thumbVariants: [] });
+    expect((await db.get(row))?.mediaCache).toBeUndefined();
+    await db.patch(row, { mediaCache: { thumbs: [] } });
+    await callAsOwner(applyCardThumbnail)(ctx, { assetId, thumbR2Key: "card", thumbWidth: 480, thumbHeight: 240, thumbSize: 1024 });
+    expect((await db.get(row))?.mediaCache).toBeUndefined();
+    expect((await db.get(other))?.mediaCache).toBeDefined();
+  });
+
   test("non-owner review:page skips reading held, archived, and concept asset docs; owner draft avoids double-reading current round", async () => {
     const harness = createMockConvexMutationCtx();
     const projectId = await harness.db.insert("reviewProjects", {
@@ -359,6 +387,23 @@ describe("review:page and recordVisit read/write cuts", () => {
 });
 
 describe("mjQueue:listQueue omitBatches and queueHead", () => {
+  test("a failed older message changes the head without scanning the thread", async () => {
+    const { db, ctx } = createMockConvexMutationCtx({ indexOrder: {
+      "mjThreadMessages.by_owner_batchKey_updatedAt": ["ownerUserId", "batchKey", "updatedAt"],
+    } });
+    const args = { ownerUserId: OWNER, batch: "Test" };
+    const fields = { ...args, batchKey: "test", role: "michael", status: "waiting", text: "Adjust" };
+    const id = await db.insert("mjThreadMessages", { ...fields, createdAt: 1 });
+    await db.insert("mjThreadMessages", { ...fields, createdAt: 2, updatedAt: 2 });
+    const before = await callAsOwner(queueHead)(ctx, args);
+    await callAsOwner(markWriterFailed)(ctx, { ownerUserId: OWNER, messageId: id, error: "No writer" });
+    db.resetReads();
+    const after = await callAsOwner(queueHead)(ctx, args);
+    expect(after).not.toEqual(before);
+    expect(db.reads.mjThreadMessages?.docs).toBe(1);
+    expect(await callAsOwner(queueHead)(ctx, args)).toBe(after);
+  });
+
   test("omitBatches reads only the requested thread and queueHead reads 1 queue row", async () => {
     const harness = createMockConvexMutationCtx();
     for (let i = 0; i < 40; i += 1) {

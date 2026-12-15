@@ -177,6 +177,23 @@
     const n = ref && numbers.get(ref.runId);
     return n ? `r${n}t${ref.index + 1}` : "";
   }
+  // Resolve the writer's picture names in the same order as the server.
+  // An omitted list uses the card's references. An empty list means none.
+  function actionRefs(names, thread, runs) {
+    if (!names) return undefined;
+    const numbers = runNumbers(runs);
+    return names.map((name) => {
+      const text = name.trim();
+      const image = /^image\s*(\d{1,2})$/i.exec(text);
+      if (/^(the )?original$/i.test(text)) return thread.source;
+      if (image) return thread.refs?.[Number(image[1]) - 2];
+      if (/^https:\/\/\S+$/.test(text)) return { url: text };
+      const entry = flattenTakes(runs).find(({ run, take }) =>
+        takeName(numbers, { runId: run._id, index: take.index }) === text.toLowerCase());
+      if (entry?.take.status === "done" && entry.take.url) return { url: entry.take.url };
+      return undefined;
+    });
+  }
   // The most one agent answer may spend running an edit by itself (the
   // gallery's DEFAULT_AGENT_CAP_USD is the default; 0 = it only suggests).
   const CAP_CHOICES = [[0, "Nothing: it only suggests"], [0.2, "Up to $0.20 a send"], [0.5, "Up to $0.50 a send"], [1, "Up to $1 a send"], [2, "Up to $2 a send"], [5, "Up to $5 a send"], [10, "Up to $10 a send"]];
@@ -225,7 +242,7 @@
   // Merged, not replaced: a second load keeps the running copy's open/close hooks.
   globalScope.SaveToGalleryFastHelper = Object.assign(globalScope.SaveToGalleryFastHelper || {}, {
     placeBeside, barWithImage, frameUrls, urlFromDrop, anyInFlight, flattenTakes, stepSelection, fantasyNote, priceText, ago,
-    runNumbers, takeName, timelineOf, CAP_CHOICES, splitCommandText, reattach, tailChips, folderChoices, savesToText,
+    runNumbers, takeName, actionRefs, timelineOf, CAP_CHOICES, splitCommandText, reattach, tailChips, folderChoices, savesToText,
   });
 
   const panelMode = typeof location !== "undefined" && location.protocol === "chrome-extension:" && location.pathname.endsWith("/image-edit.html");
@@ -628,7 +645,16 @@
   // The agent's offers, done on your click.
   function runAction(action) {
     const found = action.take && takeOf(action.take);
-    return run({ instruction: action.prompt, model: action.model || state.model, count: action.count || 1, ...(found ? { source: sourceOfTake(found.run, found.take) } : {}) });
+    const refs = actionRefs(action.refs, state.thread, state.runs);
+    if ((action.take && (!found?.take.url || found.take.status !== "done")) || refs?.some((ref) => !ref?.url && !ref?.r2Key)) {
+      setLine("A requested picture is unavailable. Check the references before running.", "err");
+      paintChat();
+      return;
+    }
+    const source = found ? sourceOfTake(found.run, found.take)
+      : action.original ? sourceFromFrame(state.thread.source, state.thread.key) : undefined;
+    return run({ instruction: action.prompt, model: action.model || state.model, count: action.count || 1,
+      source, refs: refs?.map((ref) => refFromThread(ref).upload) });
   }
   async function queueAction(message, i, action, button) {
     if (state.queued.has(`${message.id}:${i}`)) return;

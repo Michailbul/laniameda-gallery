@@ -508,13 +508,13 @@ async function insertMessage(ctx: MutationCtx, owner: string, thread: { batchKey
     ownerUserId: owner, batchKey: thread.batchKey, batch: thread.batch, worldKey: thread.worldKey,
     role: input.role, author: input.author.slice(0, 80), text: body,
     changes: changes.length ? changes : undefined, run: input.run, replyTo: input.replyTo,
-    status: input.role === "michael" ? "waiting" : undefined, model: input.model?.slice(0, 80), createdAt: now,
+    status: input.role === "michael" ? "waiting" : undefined, model: input.model?.slice(0, 80), createdAt: now, updatedAt: now,
   });
   if (input.role === "agent") {
     // An answer closes the message it replies to; one with no replyTo closes every waiting one.
     const waiting = (await messageRows(ctx, owner, thread.batchKey, 40)).filter((row) => row.role === "michael" && row.status === "waiting");
     for (const row of waiting) {
-      if (!input.replyTo || row._id === input.replyTo) await ctx.db.patch(row._id, { status: "answered", error: undefined });
+      if (!input.replyTo || row._id === input.replyTo) await ctx.db.patch(row._id, { status: "answered", error: undefined, updatedAt: now });
     }
   }
   return (await ctx.db.get(id))!;
@@ -558,7 +558,10 @@ export const postMessage = ownerMutation({
 
 async function markFailed(ctx: MutationCtx, owner: string, messageId: string, error: string) {
   const row = await messageFor(ctx, owner, messageId);
-  if (row.status === "waiting") await ctx.db.patch(row._id, { error: error.trim().slice(0, 300) || "The writer failed." });
+  const reason = error.trim().slice(0, 300) || "The writer failed.";
+  if (row.status === "waiting" && row.error !== reason) {
+    await ctx.db.patch(row._id, { error: reason, updatedAt: Math.max(Date.now(), (row.updatedAt ?? row.createdAt) + 1) });
+  }
   return null;
 }
 

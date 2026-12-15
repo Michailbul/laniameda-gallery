@@ -57,6 +57,12 @@ export async function GET(request: Request) {
       return corsJson({ ok: true, head });
     }
     const omitBatches = Boolean(input.batch) && params.get("omitBatches") === "1";
+    // Matching the current bar and preparing Next need only the items.
+    // Avoid re-reading the same thread for its chat, runs and revision.
+    if (omitBatches && params.get("itemsOnly") === "1") {
+      const result = await client.query(api.mjQueue.listQueue, { ownerUserId, ...input, omitBatches: true });
+      return etagJson(request, { ok: true, ...result }, CORS_HEADERS);
+    }
     const own = input.batch && !input.archived;
     const [result, thread, look, head] = await Promise.all([
       client.query(api.mjQueue.listQueue, { ownerUserId, ...input, ...(omitBatches ? { omitBatches: true } : {}) }),

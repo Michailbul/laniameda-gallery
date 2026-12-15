@@ -1379,3 +1379,18 @@ of a thread in pages of 250, sent ones too). `queueItems` takes `fresh` to start
 a new thread. Extension route POST actions `fork`, `params`, `deleteThread`.
 `--niji 6`/`7` (or bare) is composed as `--v 8.2` without `--cref`; `--niji 8` and later stay as written; profile `n9iqix8` is
 stripped everywhere.
+
+## Review media and queue refresh
+
+Review items can carry a compact `mediaCache` of stable image keys, dimensions
+and the stage inferred from the model. Media that needs signed storage URLs
+stays live. Promotion and replacement build the cache. The internal
+`review:backfillMediaCache` fills missing entries in cursor pages. Thumbnail
+repairs, media changes, source or model corrections and deletion clear affected
+entries through `reviewItems.by_asset`. The next read uses the live asset.
+
+The extension polls `mjQueue:queueHead` for a revision before fetching a queue.
+Thread messages have an optional `updatedAt` indexed by owner and thread so a
+writer failure on an earlier message also changes the revision. Existing
+messages keep their creation time for display. A single thread can be read
+with `omitBatches` to avoid scanning the owner's queue again.

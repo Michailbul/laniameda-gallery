@@ -57,7 +57,7 @@ export const invalidateReviewMediaCacheForAsset = async (
   const rows = await ctx.db
     .query("reviewItems")
     .withIndex("by_asset", (q) => q.eq("assetId", assetId))
-    .take(200);
+    .collect();
   for (const row of rows) {
     if (row.mediaCache !== undefined) {
       await ctx.db.patch(row._id, { mediaCache: undefined });

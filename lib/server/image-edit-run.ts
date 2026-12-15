@@ -65,7 +65,7 @@ export async function runForAgent(client: Client, ownerUserId: string, thread: F
   const model = action.model && fastModelById(action.model) ? action.model : thread.model;
   const count = Math.min(FAST_LIMITS.count, Math.max(1, Math.floor(action.count || thread.count || 1)));
   // The pictures after the frame (image 2, image 3 …): the ones the agent chose, else the thread's own.
-  const chosen = action.refs?.length ? action.refs.map(name => pictureFor(name, thread, runs)) : undefined;
+  const chosen = action.refs?.map(name => pictureFor(name, thread, runs));
   if (chosen?.some(p => !p)) return { skipped: `A reference it named is not there: ${action.refs!.filter((_, i) => !chosen[i]).join(", ")}.` };
   const refs: Picture[] = chosen ? (chosen as Picture[]) : (thread.refs || []).slice(0, FAST_LIMITS.refs);
   let source: Frame = action.original ? thread.source : thread.activeSource;

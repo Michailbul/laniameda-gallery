@@ -215,12 +215,9 @@
     if (quiet && state.head && !state.error && state.headBatch === (threadKey || "")) {
       const headRes = await call({ method: "GET", query: { head: "1", ...(threadKey ? { batch: threadKey } : {}) } });
       if (headRes.ok && typeof headRes.head === "string" && headRes.head === state.head) return;
-      if (headRes.ok && typeof headRes.head === "string") {
-        state.head = headRes.head;
-        state.headBatch = threadKey || "";
-      }
     }
     const res = await call({ method: "GET", query: {} });
+    if (threadKey !== state.batchKey) return;
     state.loading = false;
     if (!res.ok) {
       if (quiet && state.items.length) return;
@@ -240,15 +237,20 @@
       // The thread's moodboards and profiles by name come once per thread opened.
       const wantLook = state.look?.batchKey !== threadKey;
       const own = await call({ method: "GET", query: { batch: threadKey, omitBatches: "1", ...(wantLook ? { look: "1" } : {}) } });
-      if (own.ok && own.look && own.look.batchKey === threadKey) state.look = own.look;
-      if (own.ok && Array.isArray(own.items)) {
-        items = items.filter((item) => item.batchKey !== threadKey).concat(own.items);
+      if (threadKey !== state.batchKey) return;
+      if (!own.ok || !Array.isArray(own.items)) {
+        // Keep the last complete thread and revision. The next poll retries.
+        if (quiet && state.items.length) return;
+        state.error = "Could not load this thread. Try refreshing.";
+        render();
+        return;
       }
-      if (own.ok && own.thread && own.thread.batchKey === threadKey) thread = own.thread;
-      if (own.ok && typeof own.head === "string") {
-        state.head = own.head;
-        state.headBatch = threadKey;
-      }
+      if (own.look?.batchKey === threadKey) state.look = own.look;
+      items = items.filter((item) => item.batchKey !== threadKey).concat(own.items);
+      if (own.thread?.batchKey === threadKey) thread = own.thread;
+      // The server can return the items without chat if threadState failed.
+      state.head = thread && typeof own.head === "string" ? own.head : "";
+      state.headBatch = threadKey;
     } else if (typeof res.head === "string") {
       state.head = res.head;
       state.headBatch = "";
@@ -2864,6 +2866,7 @@
     if (!plan.hasChanges) { draft.error = "Change something first."; render(); return; }
     state.rerunning = true;
     render();
+    let targets = open;
     let changedCount = open.length;
     if (Object.keys(plan.recipe).length) {
       const body = { action: "editThread", batch: state.batchKey, recipe: plan.recipe };
@@ -2875,15 +2878,29 @@
         render();
         return;
       }
-      changedCount = res.changed || changedCount;
+      changedCount = res.changed ?? changedCount;
+      if (plan.postParams || plan.postSrefs) {
+        // editThread returns counts. A full params patch built from the
+        // pre-edit cards would undo the recipe we just saved.
+        const current = await call({ method: "GET", query: { batch: body.batch, omitBatches: "1", itemsOnly: "1" } });
+        const ids = new Set(open.map((item) => item.id));
+        targets = current.ok && Array.isArray(current.items)
+          ? current.items.filter((item) => ids.has(item.id) && (item.status === "queued" || item.status === "injected"))
+          : [];
+      }
     }
-    if (plan.postParams || plan.postSrefs) {
-      await applyPostRerunChanges(open, plan);
+    let failed = open.length - targets.length;
+    if (targets.length && (plan.postParams || plan.postSrefs)) {
+      const result = await applyPostRerunChanges(targets, plan);
+      failed += result.paramFailed + result.srefFailed;
     }
     state.rerunning = false;
     const changed = rerunChanges(draft).join(". ");
     state.rerun = null;
-    state.message = `Changed ${changedCount} prompts not sent yet: ${changed}. No new run.`;
+    state.message = failed
+      ? "Some edits could not be applied. Check the refreshed prompts before sending."
+      : `Changed ${changedCount} prompts not sent yet: ${changed}. No new run.`;
+    state.head = "";
     state.signature = "";
     void refresh({ quiet: true });
     render();

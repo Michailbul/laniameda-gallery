@@ -218,16 +218,20 @@ export const queueHead = ownerQuery({
       }
     }
     let latestMsg = 0;
+    let latestMsgId = "";
     let latestRun = 0;
     const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
     if (batchKey) {
       for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
         const msg = await ctx.db
           .query("mjThreadMessages")
-          .withIndex("by_owner_batchKey_createdAt", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+          .withIndex("by_owner_batchKey_updatedAt", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
           .order("desc")
           .first();
-        if (msg && msg.createdAt > latestMsg) latestMsg = msg.createdAt;
+        if (msg && (msg.updatedAt ?? msg.createdAt) >= latestMsg) {
+          latestMsg = msg.updatedAt ?? msg.createdAt;
+          latestMsgId = msg._id;
+        }
         const run = await ctx.db
           .query("mjThreadRuns")
           .withIndex("by_owner_batchKey_run", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
@@ -236,7 +240,7 @@ export const queueHead = ownerQuery({
         if (run && run.createdAt > latestRun) latestRun = run.createdAt;
       }
     }
-    return `${latestItem}:${latestItemId}:${latestMsg}:${latestRun}`;
+    return `${latestItem}:${latestItemId}:${latestMsg}:${latestMsgId}:${latestRun}`;
   },
 });
 
