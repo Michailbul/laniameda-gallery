@@ -1,18 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { HeroRotation } from "./world-brand";
+import { WorldWordmark } from "./world-wordmark";
 import { WorldLayers } from "./world-layers";
-
-// The opening takes turns through several layered frames. Only the frame on
-// screen and the one after it are mounted: the next one loads while the
-// current one holds, then crossfades in. The first frame is server-rendered
-// and traces the mark; the rest arrive once the page has settled. Turns pause
-// while the hero is off screen, the tab is hidden, or a hand is on the bars;
-// with reduced motion, on Save-Data or a 2g/3g link the frames turn only on a
-// click. Frames marked `wide` are left out on tall (phone) screens.
-
-const FADE_MS = 1800;
 
 const subscribeMedia = (query: string) => (notify: () => void) => {
   const list = window.matchMedia(query);
@@ -55,131 +46,82 @@ export function WorldRotation({
   const { seconds } = rotation;
   const count = slides.length;
 
-  const [currentKey, setCurrentKey] = useState(slides[0]?.base ?? "");
-  const [leavingKey, setLeavingKey] = useState<string | null>(null);
-  const [ready, setReady] = useState<Record<string, boolean>>({});
+  const [selected, setSelected] = useState(slides[0].base);
+  const [pending, setPending] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(true);
-  const [held, setHeld] = useState(false);
-  const [cycle, setCycle] = useState(0);
-  // A frame picked by hand that has not loaded yet: it is mounted and turned to when it lands.
-  const [wanted, setWanted] = useState<string | null>(null);
-
-  const found = slides.findIndex((slide) => slide.base === currentKey);
-  const index = found < 0 ? 0 : found;
-  const current = slides[index]?.base ?? "";
-  const next = slides[(index + 1) % count]?.base ?? "";
-  const currentReady = Boolean(ready[current]);
-  const auto = count > 1 && !reduce && !lean;
-
-  // The latest state for timer and load callbacks.
-  const live = useRef({ current, next, ready, wanted, due: false });
-  useEffect(() => {
-    live.current = { ...live.current, current, next, ready, wanted };
-  });
+  const current = slides.find((slide) => slide.base === selected) ?? slides[0];
+  const index = slides.indexOf(current);
+  const next = slides[(index + 1) % count];
+  const incoming = slides.find((slide) => slide.base === pending && slide !== current);
+  const autoplay = count > 1 && !reduce && !lean;
+  const running = autoplay && !paused && active && visible && settled && !incoming;
 
   useEffect(() => {
-    const onVisibility = () => setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    const update = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
   }, []);
 
-  const go = (to: string) => {
-    const from = live.current.current;
-    if (to === from) return;
-    live.current.due = false;
-    setWanted(null);
-    setLeavingKey(from);
-    setCurrentKey(to);
-    setCycle((value) => value + 1);
-  };
-  const goRef = useRef(go);
   useEffect(() => {
-    goRef.current = go;
-  });
-
-  // Hold the current frame; then turn, or turn the moment the next frame lands.
-  const running = auto && active && visible && !held && currentReady;
-  useEffect(() => {
-    live.current.due = false;
     if (!running) return;
-    const timer = window.setTimeout(() => {
-      const now = live.current;
-      if (now.wanted !== null) return;
-      if (now.ready[now.next]) goRef.current(now.next);
-      else now.due = true;
-    }, seconds * 1000);
+    const timer = window.setTimeout(() => setPending(next.base), seconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [running, current, seconds, cycle]);
+  }, [running, next.base, seconds]);
 
-  useEffect(() => {
-    if (leavingKey === null) return;
-    const timer = window.setTimeout(() => setLeavingKey(null), FADE_MS + 100);
-    return () => window.clearTimeout(timer);
-  }, [leavingKey]);
-
-  const markReady = (key: string) => {
-    setReady((value) => (value[key] ? value : { ...value, [key]: true }));
-    const now = live.current;
-    if (now.wanted === key) go(key);
-    else if (now.due && now.next === key) go(key);
-  };
-
-  const mounted = new Set<string>([current]);
-  if (leavingKey !== null) mounted.add(leavingKey);
-  if (auto && settled && currentReady) mounted.add(next);
-  if (wanted !== null) mounted.add(wanted);
+  function choose(step: number) {
+    setFailed(false);
+    setPaused(true);
+    setPending(slides[(index + step + count) % count].base);
+  }
 
   return (
     <>
-      <h1 className="wp-sr">{name}</h1>
-      {rotation.slides.map((slide, i) =>
-        mounted.has(slide.base) ? (
-          <div
-            key={slide.base}
-            className="wp-slide"
-            aria-hidden
-            data-on={(slide.base === current && ready[slide.base]) || undefined}
-            data-push={slide.base === current || slide.base === leavingKey || undefined}
-            data-first={(i === 0 && cycle === 0) || undefined}
-          >
-            <WorldLayers
-              slug={slug}
-              name={name}
-              hero={slide}
-              active={active && (slide.base === current || slide.base === leavingKey)}
-              draw={i === 0 && cycle === 0}
-              heading={false}
-              onReady={() => markReady(slide.base)}
-            />
-          </div>
-        ) : null,
-      )}
+      {slides.map((slide) => slide === current || slide === incoming ? (
+        <div key={slide.base} className="wp-slide" aria-hidden data-on={slide === current}>
+          <WorldLayers
+            hero={slide}
+            active={active && visible && slide === current}
+            onReady={() => {
+              if (slide !== incoming) return;
+              setSelected(slide.base);
+              setPending(null);
+            }}
+            onFailure={() => {
+              if (slide !== incoming) return;
+              setPending(null);
+              setPaused(true);
+              setFailed(true);
+            }}
+          />
+        </div>
+      ) : null)}
+      <WorldWordmark
+        slug={slug} as="h1"
+        name={name}
+        className="wp-opening-mark"
+        style={{
+          left: `${current.title.x}%`,
+          top: `${current.title.t}%`,
+          width: `min(${current.title.w + 3}vw, 40svh)`,
+        }}
+      />
       {count > 1 && (
-        <div
-          className="wp-turns"
-          role="group"
-          aria-label="Opening frames"
-          onPointerEnter={() => setHeld(true)}
-          onPointerLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={() => setHeld(false)}
-        >
-          {slides.map((slide, i) => (
-            <button
-              key={slide.base}
-              type="button"
-              className="wp-turn"
-              aria-label={slide.label ?? `Frame ${i + 1}`}
-              aria-current={slide.base === current || undefined}
-              onClick={() => (ready[slide.base] ? go(slide.base) : setWanted(slide.base))}
-              style={{ ["--wp-turn-s" as string]: `${seconds}s` }}
-            >
-              <i
-                key={slide.base === current ? `on-${cycle}` : "off"}
-                data-run={(slide.base === current && running) || undefined}
-              />
+        <div className="wp-turns" role="group" aria-label="Opening frames">
+          <button type="button" aria-label="Previous frame" onClick={() => choose(-1)}>←</button>
+          <span aria-live="polite" aria-busy={!!incoming}>
+            {failed ? "Retry" : incoming ? "···" : String(index + 1).padStart(2, "0")}
+            <span aria-hidden> / </span>{String(count).padStart(2, "0")}
+            <span className="sr-only">{failed ? "Frame unavailable" : current.label}</span>
+          </span>
+          <button type="button" aria-label="Next frame" onClick={() => choose(1)}>→</button>
+          {autoplay && (
+            <button type="button" aria-label={paused ? "Play opening" : "Pause opening"}
+              onClick={() => { setPaused(!paused); setFailed(false); setPending(null); }}>
+              {paused ? "▷" : "Ⅱ"}
             </button>
-          ))}
+          )}
         </div>
       )}
     </>

@@ -19,16 +19,15 @@ type Mark = { viewBox: string; d: string };
 
 /**
  * An opening hero made of depth planes cut from one still (back to front,
- * p0 … pN under `base`, each as -1200, plain 2400 and -4k WebP). The mark
- * sits after plane `title.z`; x / t / w are % of the still.
+ * p0 … pN under `base`, each as -1200, plain 2400 and -4k WebP). The mark uses
+ * viewport-relative percentages so it stays outside the moving planes.
  */
 export type LayeredHero = {
   base: string;
   w: number;
   h: number;
   planes: number[];
-  /** phone: the mark's top on tall screens, in svh (default near the top). */
-  title: { x: number; t: number; w: number; z: number; phone?: number };
+  title: { x: number; t: number; w: number };
   petals?: boolean;
   /** Warm sparks rising instead of petals. */
   embers?: boolean;
@@ -73,7 +72,7 @@ const daSlide = (
   w: 2400,
   h: 1333,
   planes: PLANES,
-  title: { z: 4, ...title },
+  title,
   petals: fx === "petals",
   embers: fx === "embers",
   og: OG,
@@ -96,7 +95,7 @@ const DA_SLIDES: LayeredHero[] = [
     w: 2400,
     h: 1023,
     planes: PLANES,
-    title: { x: 50, t: 8, w: 22, z: 4 },
+    title: { x: 50, t: 8, w: 22 },
     petals: true,
     og: OG,
     label: "The fallen giant in the crimson field",
