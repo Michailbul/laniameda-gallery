@@ -138,7 +138,9 @@ export const writeViewState = (state: ViewState, mode: "replace" | "push" = "rep
     else params.set(key, value);
   };
   // Both views share one layout and keep folder, style, filter and size.
+  // Fantasies opens world by world, so its Styles view is spelled out.
   if (state.mode === "folders") params.set("mode", "locations");
+  else if (state.section === "fantasies") params.set("mode", "styles");
   else params.delete("mode");
   set("s", state.section, "");
   params.set("f", state.folder || "all");

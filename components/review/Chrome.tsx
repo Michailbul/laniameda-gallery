@@ -9,16 +9,10 @@ import {
 import { Faces, type Person } from "./people";
 import type { StyleMark } from "./Grid";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Menu, Plus } from "./icons";
-import { Sparkles } from "lucide-react";
 import { AllFoldersIcon, FolderIcon } from "./folder-icons";
 import { Floating, usePopover } from "./Floating";
 import { StyleTalk } from "./StyleTalk";
-import {
-  FANTASY_FACET_LABEL,
-  FacetIcon,
-  fantasyFacetOf,
-  type FantasyWorld,
-} from "./FantasiesStudio";
+import { FacetIcon, fantasyFacetOf, fantasyFolderLabel, fantasyIndexLabel, type FantasyWorld } from "./FantasiesStudio";
 
 // The page chrome: the folder nav on the left and the bar on top (rounds as
 // milestones in the middle, then styles, the feedback filter and frame
@@ -105,99 +99,84 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     <aside className="rv-side" aria-label="Folders">
       <div className="rv-brand">
         <h1>{title}</h1>
-        <p>{inFantasies ? "Fantasies · Anthology Studio" : subtitle?.trim() || "Art direction review"}</p>
+        <p>{subtitle?.trim() || "Art direction review"}</p>
       </div>
 
-      {coreSections.length > 1 ? (
-        <div className="rv-seg" role="group" aria-label="Section" data-count={coreSections.length}>
+      {sections.length > 1 ? (
+        // Fantasies sits in the same switch as the three real-world sections,
+        // on its own row under them (Michael, 15 Dec 2026: like the main page).
+        <div className="rv-seg" role="group" aria-label="Section" data-count={coreSections.length} data-fan={hasFantasies ? "" : undefined}>
           {coreSections.map((value) => (
             <button key={value} type="button" aria-pressed={value === section} onClick={() => onSection(value)}>
               {SECTION_LABEL[value]}
               <b>{sectionCounts[value] ?? 0}</b>
             </button>
           ))}
+          {hasFantasies ? (
+            <button type="button" className="fan" aria-pressed={inFantasies} onClick={() => onSection("fantasies")}>
+              {SECTION_LABEL.fantasies}
+              <b>{fantasiesTotal}</b>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
-      {hasFantasies ? (
-        <button
-          type="button"
-          className="rv-fan-portal"
-          aria-pressed={inFantasies}
-          onClick={() => onSection("fantasies")}
-        >
-          <span className="rv-fan-portal-glow" aria-hidden="true" />
-          <span className="rv-fan-portal-ic" aria-hidden="true">
-            <Sparkles size={15} strokeWidth={2} />
-          </span>
-          <span className="rv-fan-portal-tx">
-            <strong>Fantasies</strong>
-            <small>{fantasyWorlds.length} anthology {fantasyWorlds.length === 1 ? "world" : "worlds"}</small>
-          </span>
-          <span className="rv-fan-portal-cnt">{fantasiesTotal}</span>
-        </button>
-      ) : null}
-
       {inFantasies ? (
-        <nav className="rv-nav rv-fan-nav" aria-label="Fantasy worlds">
+        <nav className="rv-nav" aria-label="Fantasy worlds">
           <button
             type="button"
-            className="rv-folder rv-folder-all rv-fan-all"
+            className="rv-folder rv-folder-all"
             aria-current={folder === null && !activeFantasyWorld}
             data-empty={sectionTotal === 0 ? "" : undefined}
             onClick={() => onFantasyWorld("")}
           >
-            <Sparkles className="ic" size={15} strokeWidth={1.8} aria-hidden="true" />
+            <AllFoldersIcon />
             All fantasies
             <span className="n">{sectionTotal}</span>
           </button>
 
           {fantasyWorlds.map((world) => {
-            const worldActive = activeFantasyWorld === world.slug && folder === null;
-            const worldHasActiveChild = Boolean(folder && world.folders.some((row) => row.id === folder.id));
+            const open = activeFantasyWorld === world.slug;
             return (
-              <div
-                key={world.slug}
-                className="rv-fan-group"
-                data-open={worldActive || worldHasActiveChild ? "" : undefined}
-                role="group"
-                aria-label={world.name}
-              >
+              <div key={world.slug} role="group" aria-label={world.name}>
                 <button
                   type="button"
-                  className="rv-fan-wbtn"
-                  aria-current={worldActive}
+                  className="rv-folder rv-fan-world"
+                  aria-current={open && folder === null}
+                  aria-expanded={open}
                   data-empty={world.counts.total === 0 ? "" : undefined}
                   onClick={() => onFantasyWorld(world.slug)}
                 >
-                  <span className="rv-fan-wdot" aria-hidden="true" />
+                  <span className="ix" aria-hidden="true">{fantasyIndexLabel(world)}</span>
                   <span className="nm">{world.name}</span>
                   {world.fresh ? <span className="dot" title="New feedback" /> : null}
                   <span className="n">{world.counts.total}</span>
                 </button>
-                <div className="rv-fan-subs">
-                  {world.folders.map((row) => {
-                    const count = folderCounts.get(row.id) ?? 0;
-                    const current = folder?.id === row.id;
-                    const facet = fantasyFacetOf(row);
-                    return (
-                      <button
-                        key={row.id}
-                        type="button"
-                        className="rv-folder rv-fan-sub"
-                        aria-current={current}
-                        data-empty={count === 0 ? "" : undefined}
-                        onClick={() => onFolder(row.slug)}
-                        {...dropProps(row.id)}
-                      >
-                        <FacetIcon facet={facet} size={13} />
-                        <span className="nm">{FANTASY_FACET_LABEL[facet]}</span>
-                        {freshFolders.has(row.id) ? <span className="dot" title="New feedback" /> : null}
-                        <span className="n">{count}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {open ? (
+                  <div className="rv-fan-subs">
+                    {world.folders.map((row) => {
+                      const count = folderCounts.get(row.id) ?? 0;
+                      const current = folder?.id === row.id;
+                      return (
+                        <button
+                          key={row.id}
+                          type="button"
+                          className="rv-folder rv-fan-sub"
+                          aria-current={current}
+                          data-empty={count === 0 ? "" : undefined}
+                          onClick={() => onFolder(row.slug)}
+                          {...dropProps(row.id)}
+                        >
+                          <FacetIcon facet={fantasyFacetOf(row)} size={14} />
+                          <span className="nm">{fantasyFolderLabel(row, world.name)}</span>
+                          {freshFolders.has(row.id) ? <span className="dot" title="New feedback" /> : null}
+                          <span className="n">{count}</span>
+                        </button>
+                      );
+                    })}
+                    {world.note ? <div className="rv-folder-note">{world.note}</div> : null}
+                  </div>
+                ) : null}
               </div>
             );
           })}
