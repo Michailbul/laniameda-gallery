@@ -2374,7 +2374,7 @@ export function GalleryDashboard({
           includeDescendants: browsingWorldFolder || undefined,
           mergeOwners: menuFilterActive || Boolean(effectiveSelectedFolderId) || undefined,
           skipHiddenCollections: !effectiveSelectedFolderId || undefined,
-          slim: true,
+          slim: !searchThreadText,
         }
       : "skip" as const;
   const minePagedAssets = usePaginatedQuery(
@@ -2416,7 +2416,7 @@ export function GalleryDashboard({
           modelName: selectedModelName ?? undefined,
           kind: mediaKind ?? undefined,
           onlyLiked: likedOnly || undefined,
-          slim: true,
+          slim: !searchThreadText,
         }
       : "skip",
     { initialNumItems: 60 },
@@ -5623,6 +5623,14 @@ export function GalleryDashboard({
         selectedImage.bookmark,
     };
   }, [activeSlideId, liveReadExpected, liveSelectedAsset, selectedImage]);
+  const detailSlides = useMemo(() => {
+    if (!carouselImages || !liveSelectedAsset?.promptText || liveSelectedAsset._id !== activeSlideId) {
+      return carouselImages;
+    }
+    return carouselImages.map((slide) => slide.id === activeSlideId
+      ? { ...slide, prompt: liveSelectedAsset.promptText }
+      : slide);
+  }, [activeSlideId, carouselImages, liveSelectedAsset]);
 
   // ── Collection thumbnail ───────────────────────────────────────────────────
   // A collection's card image can come from any piece inside it (the detail
@@ -7398,7 +7406,7 @@ export function GalleryDashboard({
           >
             <GalleryDetailPanel
               image={selectedImageLive ?? selectedImage}
-              carouselImages={carouselImages}
+              carouselImages={detailSlides}
               slideIndex={slideIndex}
               onSlideIndexChange={setSlideIndex}
               variant="modal"
@@ -7456,7 +7464,7 @@ export function GalleryDashboard({
             <div className="h-[calc(100%-20px)] overflow-y-auto">
               <GalleryDetailPanel
                 image={selectedImageLive ?? selectedImage}
-                carouselImages={carouselImages}
+                carouselImages={detailSlides}
                 slideIndex={slideIndex}
                 onSlideIndexChange={setSlideIndex}
                 {...expandedDetailProps}

@@ -1424,6 +1424,9 @@ export const updateAssetMetadata = ownerMutation({
       ingestSource: args.ingestSource,
       ...agentDescriptionPatch(args.agentDescription, args.agentDescriptionSource),
     });
+    if (asset.sourceUrl !== args.sourceUrl || asset.modelName !== args.modelName) {
+      await invalidateReviewMediaCacheForAsset(ctx, asset._id);
+    }
     // Primary-collection move keeps the asset's other memberships intact
     // (previously this replaced/cleared the alias while links drifted).
     await setPrimaryAssetFolder(ctx, ownerUserId, asset, args.folderId);
@@ -1624,6 +1627,9 @@ export const adminUpdateAsset = mutation({
         ? (args.ingestSource ?? undefined)
         : asset.ingestSource,
     });
+    if (hasOwn(args, "modelName") || hasOwn(args, "sourceUrl") || hasOwn(args, "kind")) {
+      await invalidateReviewMediaCacheForAsset(ctx, asset._id);
+    }
     if (hasOwn(args, "folderId")) {
       // `asset` still carries the pre-patch folderId, which is exactly the
       // previous primary this helper needs to swap out.
@@ -1632,6 +1638,7 @@ export const adminUpdateAsset = mutation({
 
     await ctx.scheduler.runAfter(0, reindexAssetAction, {
       assetId: args.assetId,
+      textEdit: !hasOwn(args, "sourceUrl") && !hasOwn(args, "kind"),
     });
 
     const promptIdsToSync = Array.from(
@@ -5332,6 +5339,7 @@ export const mergeDuplicateAssets = internalMutation({
     }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(keeper.asset._id, patch);
+      if (patch.sourceUrl) await invalidateReviewMediaCacheForAsset(ctx, keeper.asset._id);
     }
     await syncPublicCollectionMembership(ctx, keeper.asset._id);
     await recountFolderMembers(ctx, Array.from(keeperFolderIds) as Id<"folders">[]);

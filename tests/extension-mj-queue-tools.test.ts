@@ -138,6 +138,7 @@ describe("thread params", () => {
       { id: "b", status: "injected", styleRefs: [anchor, codeRef] },
       { id: "c", status: "sent", styleRefs: [anchor] },
     ];
+    expect(Q().styleRefKey(scene1)).toBe(Q().styleRefKey(Q().cleanRefForSave(scene1)));
     const summary = Q().threadStyleRefs(items);
     expect(summary.total).toBe(2);
     expect(summary.withSrefs).toBe(2);

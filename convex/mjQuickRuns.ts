@@ -147,8 +147,11 @@ const releaseFollowers = async (ctx: MutationCtx, run: Run, takes: Take[], statu
     const index = takes.findIndex((take) => take.status === "done" && (take.r2Key || take.falUrl));
     const take = index >= 0 ? takes[index] : undefined;
     if (status !== "done" || !take) {
-      await ctx.db.patch(next._id, { waitingFor: undefined, status: "error", error: "The run it builds on brought nothing back.",
-        takes: next.takes.map((row) => ({ ...row, status: "error" as const, error: "The run it builds on brought nothing back." })), finishedAt: Date.now(), updatedAt: Date.now() });
+      // Settle via the same path as a provider failure so downstream
+      // steps also finish without submitting a job.
+      await writeTakes(ctx, next, next.takes.map((row) => ({
+        ...row, status: "error", error: "The run it builds on brought nothing back.",
+      })), { waitingFor: undefined });
       continue;
     }
     await ctx.db.patch(next._id, {

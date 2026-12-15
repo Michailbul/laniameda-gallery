@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.1 (15 Dec 2026)
+
+- The queue checks for changes every 30 seconds. Failed refreshes retry, and writer errors appear in the open thread.
+- Combined edits keep the new aspect ratio and other settings. Removing a Gallery style reference leaves the others in place.
+- Manual image edits use the proposed original or take and the requested references, including an empty list.
+
 ## 0.53.0 (12 Dec 2026)
 
 - MJ Queue: mass-drop any parameter, a specific style ref (`--sref`), all style

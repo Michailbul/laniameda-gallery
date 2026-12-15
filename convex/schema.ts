@@ -74,7 +74,8 @@ export default defineSchema({
   mjThreadRuns: defineTable(mjThreadRunFields)
     .index("by_owner_batchKey_run", ["ownerUserId", "batchKey", "run"]),
   mjThreadMessages: defineTable(mjThreadMessageFields)
-    .index("by_owner_batchKey_createdAt", ["ownerUserId", "batchKey", "createdAt"]),
+    .index("by_owner_batchKey_createdAt", ["ownerUserId", "batchKey", "createdAt"])
+    .index("by_owner_batchKey_updatedAt", ["ownerUserId", "batchKey", "updatedAt"]),
   // Production briefs of a project (convex/projects.ts): what the director or
   // producers sent (a design brief, the storyboard, the script, photo sets),
   // with who sent it, when and why, its private files and its pictures.

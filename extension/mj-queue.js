@@ -420,7 +420,11 @@
 
   // ── Style refs (--sref) & profiles across a thread ──
 
-  const styleRefKey = (ref) => space(ref && (ref.url || ref.code || ref.assetId)).toLowerCase();
+  // A gallery URL can expire or disappear on save. Match the same asset
+  // before and after the API strips its display URL.
+  const styleRefKey = (ref) => ref?.assetId
+    ? `asset:${String(ref.assetId).replace(/^asset:/, "")}`.toLowerCase()
+    : space(ref && (ref.url || ref.code)).toLowerCase();
 
   function cleanRefForSave(ref) {
     if (!ref) return null;
@@ -1361,7 +1365,7 @@
       const key = await threadOf("");
       let item = null;
       if (key) {
-        const res = await askBackground({ method: "GET", query: { batch: key } });
+        const res = await askBackground({ method: "GET", query: { batch: key, omitBatches: "1", itemsOnly: "1" } });
         if (active) return;
         if (res.ok) item = bestMatch(value, (res.items || []).filter((entry) => entry.batchKey === key));
       }
@@ -1580,7 +1584,7 @@
     if (fromPanel) return fromPanel;
     const key = await threadOf(batchKey);
     if (!key) return { ok: false, error: "Open a thread in the MJ Queue panel first." };
-    const res = await askBackground({ method: "GET", query: { batch: key } });
+    const res = await askBackground({ method: "GET", query: { batch: key, omitBatches: "1", itemsOnly: "1" } });
     if (!res.ok) return { ok: false, error: `Could not read the queue. ${String(res.error || "").slice(0, 80)}` };
     const items = (res.items || [])
       .filter((item) => item.batchKey === key)

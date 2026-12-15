@@ -144,6 +144,7 @@ export const mjThreadMessageFields = {
   replyTo: v.optional(v.id("mjThreadMessages")),
   status: v.optional(v.union(v.literal("waiting"), v.literal("answered"))),
   error: v.optional(v.string()),
+  updatedAt: v.optional(v.number()),
   model: v.optional(v.string()),
   createdAt: v.number(),
 };

@@ -146,7 +146,8 @@ test("no public Convex function trusts a caller-supplied ownerUserId", () => {
     ];
     for (const match of exports) {
       const body = source.slice(match.index! + match[0].length);
-      const argsBlock = body.slice(0, body.indexOf("handler"));
+      // An owner in the return value (review:uploadTarget) is not caller input.
+      const argsBlock = body.split(/\b(?:returns|handler)\s*:/, 1)[0]!;
       const validatorName = argsBlock.match(/args:\s*(\w+)/)?.[1];
       const validatorSource = validatorName
         ? (source.match(new RegExp(`const ${validatorName} = v\\.object\\(\\{[\\s\\S]*?\\n\\}\\);`))?.[0] ?? "")

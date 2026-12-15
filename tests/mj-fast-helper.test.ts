@@ -8,6 +8,7 @@ import { buildEditInput, editModelById, estimateEditUsd } from "../lib/edit-mode
 type Take = { index: number; status: string; review?: string };
 type Run = { _id: string; count: number; modelName: string; instruction: string; status: string; takes: Take[] };
 type PageApi = {
+  actionRefs: (names: string[] | undefined, thread: unknown, runs: unknown[]) => unknown[] | undefined;
   placeBeside: (rect: { left: number; right: number; top: number; bottom: number }, view: { width: number; height: number }, size: { width: number; height: number }) => { x: number; y: number };
   barWithImage: (bar: string, url: string) => string;
   frameUrls: (tile: { jobId: string; index: number } | null, rendered: string) => string[];
@@ -34,6 +35,16 @@ beforeAll(async () => {
 });
 
 const JOB = "0f3c2a1b-4d5e-6f70-8192-a3b4c5d6e7f8";
+
+test("manual runs resolve the proposed pictures in order and never replace an empty list", () => {
+  const thread = { source: { url: "original" }, refs: [{ url: "second" }] };
+  const runs = [{ _id: "a", takes: [{ index: 0, status: "done", url: "result" }] }];
+  expect(page().actionRefs(["image 2", "original", "r1t1", "https://gallery.example/ref"], thread, runs))
+    .toEqual([thread.refs[0], thread.source, { url: "result" }, { url: "https://gallery.example/ref" }]);
+  expect(page().actionRefs([], thread, runs)).toEqual([]);
+  expect(page().actionRefs(undefined, thread, runs)).toBeUndefined();
+  expect(page().actionRefs(["r1t2"], thread, runs)).toEqual([undefined]);
+});
 
 describe("models", () => {
   test("Seedream 5.5 is the default, then Krea 3, GPT Flare and Nano Banana 3 on keys 1–4, all on fal", () => {

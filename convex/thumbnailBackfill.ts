@@ -1,3 +1,4 @@
+import { invalidateReviewMediaCacheForAsset } from "./reviewCacheCore";
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -111,6 +112,7 @@ export const applyThumbVariants = internalMutation({
     const asset = await ctx.db.get(args.assetId);
     if (!asset) return null;
     await ctx.db.patch(args.assetId, { thumbVariants: args.thumbVariants });
+    await invalidateReviewMediaCacheForAsset(ctx, args.assetId);
     return null;
   },
 });
@@ -142,6 +144,7 @@ export const applyCardThumbnail = internalMutation({
       ...(args.thumbVariants ? { thumbVariants: args.thumbVariants } : {}),
       ...(fillDimensions ? { width: args.width, height: args.height } : {}),
     });
+    await invalidateReviewMediaCacheForAsset(ctx, args.assetId);
     return null;
   },
 });

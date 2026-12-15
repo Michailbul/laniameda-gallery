@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { create, read, update } from "../convex/mjImageEdits";
-import { startRun } from "../convex/mjQuickRuns";
+import { startRun, takeFailed } from "../convex/mjQuickRuns";
 
 type Row = Record<string, unknown> & { _id: string; _creationTime: number };
 function fixture() {
@@ -36,6 +36,19 @@ describe("edit thread persistence and generation retries", () => {
     const first = await f.call(startRun, args); const retry = await f.call(startRun, args);
     expect(first.runId).toBe(retry.runId); expect(f.scheduled).toHaveLength(1);
     expect(f.rows.get(thread._id)?.runIds).toEqual([first.runId]);
+  });
+  test("a failed first run settles the whole chain without starting followers", async () => {
+    const f = fixture();
+    const thread = await f.call(create, { key: "chain", source });
+    const args = { threadId: thread._id, source, model: "seedream-5.5", instruction: "Light", count: 1, refs: [] };
+    const a = await f.call(startRun, args);
+    const b = await f.call(startRun, { ...args, after: a.runId });
+    const c = await f.call(startRun, { ...args, after: b.runId });
+    await f.call(takeFailed, { runId: a.runId, index: 0, error: "Failed" });
+    for (const id of [b.runId, c.runId]) {
+      expect(f.rows.get(String(id))).toMatchObject({ status: "error", costUsd: 0, waitingFor: undefined });
+    }
+    expect(f.scheduled).toHaveLength(1);
   });
   test("an old reply retry cannot roll a newer prompt draft back", async () => {
     const f = fixture(); const thread = await f.call(create, { key: "frame-one", source });
