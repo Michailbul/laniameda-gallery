@@ -4,7 +4,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { KIND_LABEL, KIND_LINE, LIST_COLORS, mediaUrl, srcSetOf, thumbAtLeast, type ListKey, type ReviewItem, type Verdict } from "@/lib/review-client";
 import { Check } from "./icons";
-import { templateWords } from "@/lib/mj-recipe";
 import { CopyText, RecipeSpec, type StyleRecipeRows } from "./Recipe";
 import { Avatar, Faces, facesTitle, type Person } from "./people";
 import { StyleTalk } from "./StyleTalk";
@@ -93,8 +92,6 @@ type GridProps = {
    * else), shown on the tile on hover only.
    */
   styleNames?: Map<string, string>;
-  /** Owner only: references are hidden from everyone else (their band says so). */
-  referencesHidden?: boolean;
   /** Owner only: frames can be dragged onto a folder in the left nav. */
   onDragFrames?: (ids: string[], data: DataTransfer) => void;
   onDragEnd?: () => void;
@@ -149,7 +146,7 @@ function bandsOf(group: GridGroup, items: Placed[]): Array<{ key: string; title?
 }
 
 export function Grid(props: GridProps) {
-  const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames, referencesHidden, onDragFrames, onDragEnd } = props;
+  const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames, onDragFrames, onDragEnd } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
@@ -375,17 +372,9 @@ export function Grid(props: GridProps) {
             </div>
           ) : null}
           {group.line ? <p className="rv-sec-line" title={group.line}>{group.line}</p> : null}
-          {group.recipe ? <RecipeSpec recipe={group.recipe} showWords={group.line !== templateWords(group.recipe.prompt)} /> : null}
+          {group.recipe ? <RecipeSpec recipe={group.recipe} showWords={false} /> : null}
           {bandsOf(group, items).map((band) => (
             <div key={band.key} className="rv-band" data-stage={band.key}>
-              {band.title ? (
-                <div className="rv-band-h">
-                  <span className="t">{band.title}</span>
-                  <span className="l">{band.line}</span>
-                  <span className="n">{band.count}</span>
-                  {referencesHidden && band.key === "concept" ? <span className="hid">Only you see these</span> : null}
-                </div>
-              ) : null}
               <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
                 {band.items.map(({ item, position }) => {
                   const mark = marks.get(item.assetId);
