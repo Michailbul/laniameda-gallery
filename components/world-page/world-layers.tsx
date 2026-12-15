@@ -1,78 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { LayeredHero } from "./world-brand";
-import { WorldWordmark } from "./world-wordmark";
-
-// The opening hero as a stack of depth planes cut from one still: the planes
-// drift against each other on the pointer (tilt on phones) and push apart as
-// the hero scrolls away. The world's mark sits inside the stack, so the
-// nearest plane passes in front of it. Only whole planes move.
-//
-// The stack is fitted by CSS (cover, centred), so the first paint is right
-// before any script runs; the script only adds the drift.
-
+// The mark lives outside this moving stack so it stays inside the viewport.
 const srcSetFor = (base: string, index: number) =>
   `${base}/p${index}-1200.webp 1200w, ${base}/p${index}.webp 2400w, ${base}/p${index}-4k.webp 4096w`;
 
 export function WorldLayers({
-  slug,
-  name,
   hero,
   active,
-  draw = true,
-  heading = true,
   onReady,
+  onFailure,
 }: {
-  slug: string;
-  name: string;
   hero: LayeredHero;
-  /** On screen: the drift and the petals run. */
   active: boolean;
-  /** Trace the mark (the first frame of the page only). */
-  draw?: boolean;
-  /** The mark is the page's h1 (off when a rotation holds its own heading). */
-  heading?: boolean;
-  /** Called once every plane is in. */
   onReady?: () => void;
+  onFailure?: () => void;
 }) {
   const stack = useRef<HTMLDivElement>(null);
   const petals = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
   const activeRef = useRef(active);
-  const onReadyRef = useRef(onReady);
+  const callbacks = useRef({ onReady, onFailure });
   useEffect(() => {
-    onReadyRef.current = onReady;
-  }, [onReady]);
-  useEffect(() => {
-    if (ready) onReadyRef.current?.();
-  }, [ready]);
-  useEffect(() => {
+    callbacks.current = { onReady, onFailure };
     activeRef.current = active;
-  }, [active]);
+  }, [active, onReady, onFailure]);
 
-  // Show the stack once every plane is in, so it never paints half-built.
+  // The opening paints progressively. Later frames only replace a complete
+  // frame once all planes decode. Ignore stale loads after a second selection.
   useEffect(() => {
     const node = stack.current;
     if (!node) return;
-    const images = [...node.querySelectorAll("img")];
-    let left = images.filter((image) => !image.complete).length;
-    if (!left) {
-      const frame = requestAnimationFrame(() => setReady(true));
-      return () => cancelAnimationFrame(frame);
-    }
-    const done = () => {
-      left -= 1;
-      if (left <= 0) setReady(true);
-    };
-    images.forEach((image) => {
-      if (!image.complete) {
-        image.addEventListener("load", done, { once: true });
-        image.addEventListener("error", done, { once: true });
-      }
-    });
-    const timer = window.setTimeout(() => setReady(true), 3500);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    const images = Array.from(node.querySelectorAll("img"));
+    Promise.all(images.map((image) => image.decode())).then(
+      () => { if (!cancelled) callbacks.current.onReady?.(); },
+      () => { if (!cancelled) callbacks.current.onFailure?.(); },
+    );
+    return () => { cancelled = true; };
   }, []);
 
   // Drift: pointer or tilt, a slow idle sway, and a push on scroll.
@@ -106,7 +71,7 @@ export function WorldLayers({
       py += (ty - py) * 0.05;
       const scale = node.clientWidth / hero.w;
       const rect = section?.getBoundingClientRect();
-      const span = rect ? Math.max(1, rect.height - window.innerHeight) : 1;
+      const span = rect ? Math.max(1, rect.height) : 1;
       const p = rect ? Math.min(1, Math.max(0, -rect.top / span)) : 0;
       const t = (now - t0) / 1000;
       const ix = Math.sin(t * 0.23) * 0.35;
@@ -219,13 +184,11 @@ export function WorldLayers({
     };
   }, [hero.petals, hero.embers]);
 
-  const { title } = hero;
   return (
     <>
       <div
         ref={stack}
         className="wp-layers"
-        data-ready={ready || undefined}
         data-phone={hero.phone ? true : undefined}
         style={{
           ["--wp-layers-ratio" as string]: `${hero.w} / ${hero.h}`,
@@ -245,25 +208,6 @@ export function WorldLayers({
             depth={depth}
             base={hero.base}
             phone={Boolean(hero.phone)}
-            title={
-              index === title.z ? (
-                <div className="wp-layers-title-plane" data-depth={(depth + 0.08).toFixed(2)}>
-                  <WorldWordmark
-                    slug={slug}
-                    name={name}
-                    as={heading ? "h1" : "div"}
-                    draw={draw}
-                    className="wp-layers-title"
-                    style={{
-                      left: `${title.x}%`,
-                      top: `${title.t}%`,
-                      width: `${title.w}%`,
-                      ...(title.phone != null ? { ["--wp-title-phone" as string]: `${title.phone}svh` } : {}),
-                    }}
-                  />
-                </div>
-              ) : null
-            }
           />
         ))}
       </div>
@@ -277,14 +221,12 @@ function LayerPlane({
   depth,
   base,
   phone,
-  title,
 }: {
   index: number;
   depth: number;
   base: string;
   /** A portrait crop exists for tall screens. */
   phone: boolean;
-  title: React.ReactNode;
 }) {
   const img = (
     // eslint-disable-next-line @next/next/no-img-element -- planes are static, sized by srcset
@@ -310,7 +252,6 @@ function LayerPlane({
       ) : (
         img
       )}
-      {title}
     </>
   );
 }

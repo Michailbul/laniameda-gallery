@@ -16,8 +16,7 @@ type IdleWindow = Window & {
 
 /**
  * The opening hero: the world's first hero insert full screen (or split, or
- * a triptych), the drawn wordmark and one line. It holds for a screen and a
- * half of scroll, pushes in slowly and goes to black before the wall.
+ * a triptych), the drawn wordmark and one line. Rotating openings lead directly to the wall.
  *
  * The poster is the first paint; a film is attached once the page has
  * settled (later on phones, never on Save-Data or 2g/3g), and a full-size
@@ -78,6 +77,7 @@ export function WorldHero({
   return (
     <section
       className="wp-hero"
+      data-opening={!!rotation || undefined}
       id="top"
       ref={section}
       data-offscreen={!onScreen || undefined}
@@ -88,7 +88,7 @@ export function WorldHero({
           {rotation ? (
             <WorldRotation slug={slug} name={name} rotation={rotation} active={onScreen} settled={settled} />
           ) : (
-            layered && <WorldLayers slug={slug} name={name} hero={layered} active={onScreen} />
+            layered && <WorldLayers hero={layered} active={onScreen} />
           )}
           {!layered && opening && (
             <InsertFrames
@@ -102,7 +102,7 @@ export function WorldHero({
           )}
         </div>
         <div className="wp-hero-shade" />
-        {!layered && (
+        {!rotation && (
           <div className="wp-hero-title">
             <WorldWordmark slug={slug} name={name} as="h1" className="wp-hero-mark" draw />
           </div>
@@ -125,7 +125,9 @@ export function WorldHero({
             {sound ? "Sound on" : "Sound off"}
           </button>
         )}
-        <div className="wp-hero-black" aria-hidden />
+        {rotation ? (
+          <a href="#wall" className="wp-explore">Explore frames <span aria-hidden>↓</span></a>
+        ) : <div className="wp-hero-black" aria-hidden />}
       </div>
     </section>
   );
