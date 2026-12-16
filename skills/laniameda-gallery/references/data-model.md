@@ -1,5 +1,12 @@
 # Data model
 
+## World soundtracks
+
+A world root can have one audio file in `worldSoundtracks`, indexed by folder.
+The owner manages it from Soundtrack beside the world name. New uploads and
+replacements are private. Only an explicit share on a showcased world adds
+`soundtrackUrl` to the pitch page. Audio stays out of asset grids and counts.
+
 ## Image agent: several runs per answer, chained runs (extension 0.52.0, 9 Dec 2026)
 
 One agent answer may start up to six `mjQuickRuns` (1–4 takes each) inside the

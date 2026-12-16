@@ -899,6 +899,15 @@ export default defineSchema({
     .index("by_owner_normalizedLabel", ["ownerUserId", "normalizedLabel"])
     .index("by_owner_tagId", ["ownerUserId", "tagId"])
     .index("by_owner_sortOrder", ["ownerUserId", "sortOrder"]),
+  // Separate from folder lists so a private track never travels with a collection.
+  worldSoundtracks: defineTable({
+    folderId: v.id("folders"),
+    storageId: v.id("_storage"),
+    name: v.string(),
+    shared: v.boolean(),
+  })
+    .index("by_folder", ["folderId"])
+    .index("by_storage", ["storageId"]),
   folders: defineTable({
     ownerUserId: v.optional(v.string()),
     name: v.string(),

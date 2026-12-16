@@ -1,3 +1,4 @@
+import { deleteWorldSoundtrack } from "./worldSoundtracks";
 import { folderScopeValidator, projectDetailsValidator } from "./projectValidators";
 import { recordWorldChange, worldIdOfFolder } from "./worldCore";
 import {
@@ -764,6 +765,7 @@ export const cascadeDeleteFolder = async (
     });
   }
 
+  await deleteWorldSoundtrack(ctx, folderId);
   await ctx.db.delete(folderId);
   return {
     assetsUpdated: dedupeById(assets).length,

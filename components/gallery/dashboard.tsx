@@ -84,6 +84,10 @@ import {
 import { CollectionViewActions } from "./collection-view-actions";
 import { StyleScopeSwitcher } from "./style-scope-switcher";
 // The world page's styles strip: its own chunk, loaded once a world is open.
+const WorldSoundtrack = dynamic(
+  () => import("./world-soundtrack").then(module => module.WorldSoundtrack),
+  { ssr: false },
+);
 const WorldStylesStrip = dynamic(
   () => import("@/components/styles/world-styles-strip").then((module) => module.WorldStylesStrip),
   { ssr: false },
@@ -6753,8 +6757,20 @@ export function GalleryDashboard({
                   segments={breadcrumbSegments}
                   after={
                     // A world with a public page: the signed-in owner's /w/<slug> is this vault.
-                    canManageFoldersInCurrentView && activeWorldRoot?.slug && activeWorldRoot.showcased ? (
-                      <WorldPitchLink path={`/w/${encodeURIComponent(activeWorldRoot.slug)}`} />
+                    canManageFoldersInCurrentView && activeWorldRoot ? (
+                      <>
+                        {activeWorldRoot.slug && activeWorldRoot.showcased && (
+                          <WorldPitchLink path={`/w/${encodeURIComponent(activeWorldRoot.slug)}`} />
+                        )}
+                        {!activeWorldRoot.kind && (activeWorldKey || (activeWorldRoot.slug && activeWorldRoot.showcased)) && (
+                          <WorldSoundtrack
+                            key={activeWorldRoot._id}
+                            ownerUserId={ownerUserId}
+                            folderId={activeWorldRoot._id as Id<"folders">}
+                            hasPitch={Boolean(activeWorldRoot.slug && activeWorldRoot.showcased)}
+                          />
+                        )}
+                      </>
                     ) : null
                   }
                   trailing={

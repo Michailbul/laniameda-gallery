@@ -146,6 +146,7 @@ import type * as videoRefs from "../videoRefs.js";
 import type * as worldCore from "../worldCore.js";
 import type * as worldCounts from "../worldCounts.js";
 import type * as worldPage from "../worldPage.js";
+import type * as worldSoundtracks from "../worldSoundtracks.js";
 import type * as worldStyleValidators from "../worldStyleValidators.js";
 import type * as worldStyles from "../worldStyles.js";
 import type * as worlds from "../worlds.js";
@@ -296,6 +297,7 @@ declare const fullApi: ApiFromModules<{
   worldCore: typeof worldCore;
   worldCounts: typeof worldCounts;
   worldPage: typeof worldPage;
+  worldSoundtracks: typeof worldSoundtracks;
   worldStyleValidators: typeof worldStyleValidators;
   worldStyles: typeof worldStyles;
   worlds: typeof worlds;
