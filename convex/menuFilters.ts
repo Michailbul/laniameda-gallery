@@ -2,10 +2,8 @@ import { query, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { canonicalTagKey, findTagIdsByCanonicalKeys } from "./helpers";
-import {
-  canActorAccessOwnerUserId,
-  resolveUserIdCandidates,
-} from "./authz";
+import { canActorAccessOwnerUserId } from "./authz";
+import { listOwnerMenuFilters, pendingMenuCount, resolveTagIdsForNames, scheduleMenuCounts } from "./menuFilterCounts";
 import { ownerMutation, ownerQuery } from "./actor";
 import { publicCollectionCountsReady } from "./publicCollectionCounts";
 
@@ -40,7 +38,7 @@ const menuFilterResultValidator = v.object({
   // reference surfaces.
   missingFolder: v.optional(v.boolean()),
   sortOrder: v.number(),
-  count: v.number(),
+  count: v.optional(v.number()),
 });
 
 const requireOwnerUserId = (raw: string) => {
@@ -76,42 +74,6 @@ const getOwnedMenuFilter = async (
   return entry;
 };
 
-const listOwnerMenuFilters = async (ctx: QueryCtx, ownerUserId: string) => {
-  const rows: Doc<"menuFilters">[] = [];
-  const seen = new Set<string>();
-  for (const ownerCandidate of resolveUserIdCandidates(ownerUserId)) {
-    const rowsForOwner = await ctx.db
-      .query("menuFilters")
-      .withIndex("by_owner_sortOrder", (q) =>
-        q.eq("ownerUserId", ownerCandidate).gte("sortOrder", Number.MIN_SAFE_INTEGER),
-      )
-      .collect();
-    for (const row of rowsForOwner) {
-      if (seen.has(row._id)) continue;
-      seen.add(row._id);
-      rows.push(row);
-    }
-  }
-  return rows.sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt,
-  );
-};
-
-// Every tags-table doc whose canonical name matches one of the entry's names
-// (pre-resolved via the by_canonicalKey index).
-const resolveTagIdsForNames = (
-  tagIdsByKey: Map<string, Id<"tags">[]>,
-  tagNames: string[] | undefined,
-) => {
-  const ids: Id<"tags">[] = [];
-  for (const name of tagNames ?? []) {
-    const key = canonicalTagKey(name);
-    if (!key) continue;
-    ids.push(...(tagIdsByKey.get(key) ?? []));
-  }
-  return Array.from(new Set(ids));
-};
-
 // Distinct asset ids reachable through a folder, read from the assetFolders
 // join rows ONLY (tiny docs — never the fat asset documents). The gallery's
 // folder filter also honors the legacy assets.folderId alias, but membership
@@ -120,6 +82,7 @@ const resolveTagIdsForNames = (
 const collectFolderMemberAssetIds = async (
   ctx: QueryCtx,
   folderId: Id<"folders">,
+  limit: number,
 ) => {
   const memberIds = new Set<Id<"assets">>();
   const links = await ctx.db
@@ -127,36 +90,11 @@ const collectFolderMemberAssetIds = async (
     .withIndex("by_folder_createdAt", (q) =>
       q.eq("folderId", folderId).gte("createdAt", 0),
     )
-    .collect();
+    .take(limit);
   for (const link of links) {
     memberIds.add(link.assetId);
   }
-  return memberIds;
-};
-
-// Distinct asset ids carrying any of the given tags, read from the assetTags
-// join rows ONLY. Tags (and their links) are not owner-scoped tables; in this
-// single-owner vault every link points at the owner's assets, so the count
-// matches the owner-scoped grid exactly. If the app ever grows real
-// multi-tenancy these counts become upper bounds and should move to an
-// owner-scoped index — the grid itself stays correct either way.
-const collectTaggedAssetIds = async (
-  ctx: QueryCtx,
-  tagIds: Id<"tags">[],
-) => {
-  const assetIds = new Set<Id<"assets">>();
-  for (const tagId of tagIds) {
-    const links = await ctx.db
-      .query("assetTags")
-      .withIndex("by_tag_createdAt", (q) =>
-        q.eq("tagId", tagId).gte("createdAt", 0),
-      )
-      .collect();
-    for (const link of links) {
-      assetIds.add(link.assetId);
-    }
-  }
-  return assetIds;
+  return { memberIds, reads: links.length };
 };
 
 const buildMenuFilters = async (
@@ -176,12 +114,22 @@ const buildMenuFilters = async (
       .filter((key) => key.length > 0);
     const tagIdsByKey = await findTagIdsByCanonicalKeys(ctx, wantedKeys);
 
-    // Counting never touches the fat asset documents in the owner ("mine")
-    // scope — every count comes from the small assetTags / assetFolders join
-    // rows, and a collection's count from the folder's own stored memberCount
-    // (kept exact by every membership write, see folderHelpers). That keeps
-    // this query's read bandwidth far below a full-vault scan AND stops it
-    // re-running on unrelated asset edits.
+    // A single fallback budget for legacy mappings without stored counts.
+    // Omit pending totals if we cannot determine the exact count.
+    let remaining = 1_000;
+    const countUncached = async (ids: Id<"tags">[]) => {
+      const assets = new Set<Id<"assets">>();
+      for (const id of ids) {
+        if (!remaining) return undefined;
+        const links = await ctx.db.query("assetTags")
+          .withIndex("by_tag_createdAt", (q) => q.eq("tagId", id).gte("createdAt", 0))
+          .take(remaining);
+        remaining -= links.length;
+        if (!remaining) return undefined;
+        for (const link of links) assets.add(link.assetId);
+      }
+      return assets.size;
+    };
     // The public scope reads the isPublic slice once, only when a pill needs
     // it, and counts tag pills off those rows' tagIds: the very field the
     // grid filter matches on, so no tag link rows are read on top.
@@ -212,26 +160,27 @@ const buildMenuFilters = async (
     };
     const publicCountsReady = isPublic ? await publicCollectionCountsReady(ctx) : false;
     const countFolder = async (folder: Doc<"folders">) => {
-      if (!isPublic) {
-        return folder.memberCount ??
-          (await collectFolderMemberAssetIds(ctx, folder._id)).size;
-      }
-      if (publicCountsReady && folder.publicMemberCount !== undefined) {
+      if (!isPublic && folder.memberCount !== undefined) return folder.memberCount;
+      if (isPublic && publicCountsReady && folder.publicMemberCount !== undefined) {
         return folder.publicMemberCount;
       }
-      return await countPublicMembers(await collectFolderMemberAssetIds(ctx, folder._id));
+      if (!remaining) return undefined;
+      const { memberIds, reads } = await collectFolderMemberAssetIds(ctx, folder._id, remaining);
+      remaining -= reads;
+      if (!remaining) return undefined;
+      return isPublic ? await countPublicMembers(memberIds) : memberIds.size;
     };
 
     const results = [];
     for (const entry of entries) {
       if (entry.kind === "tag") {
         const tagIds = resolveTagIdsForNames(tagIdsByKey, entry.tagNames);
-        const count =
-          tagIds.length === 0
-            ? 0
-            : isPublic
-              ? await countPublicTagged(tagIds)
-              : (await collectTaggedAssetIds(ctx, tagIds)).size;
+        let count: number | undefined;
+        if (!tagIds.length) count = 0;
+        else if (isPublic) count = await countPublicTagged(tagIds);
+        else if (entry.countThrough === undefined) {
+          count = entry.assetCount ?? await countUncached(tagIds);
+        }
         results.push({
           _id: entry._id,
           label: entry.label,
@@ -339,16 +288,19 @@ export const createMenuFilter = ownerMutation({
       -1,
     );
     const now = Date.now();
-    return await ctx.db.insert("menuFilters", {
+    const id = await ctx.db.insert("menuFilters", {
       ownerUserId,
       label,
       kind: args.kind,
       tagNames: args.kind === "tag" ? tagNames : undefined,
+      ...(args.kind === "tag" ? pendingMenuCount : {}),
       folderId: args.kind === "collection" ? args.folderId : undefined,
       sortOrder: maxOrder + 1,
       createdAt: now,
       updatedAt: now,
     });
+    if (args.kind === "tag") await scheduleMenuCounts(ctx, ownerUserId);
+    return id;
   },
 });
 
@@ -377,6 +329,8 @@ export const updateMenuFilter = ownerMutation({
       const tagNames = normalizeTagNames(args.tagNames);
       await assertValidMapping(ctx, ownerUserId, "tag", tagNames, undefined);
       patch.tagNames = tagNames;
+      Object.assign(patch, pendingMenuCount);
+      await scheduleMenuCounts(ctx, ownerUserId);
     }
     if (entry.kind === "collection" && args.folderId !== undefined) {
       await assertValidMapping(ctx, ownerUserId, "collection", [], args.folderId);

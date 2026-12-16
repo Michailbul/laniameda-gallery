@@ -271,6 +271,12 @@ tag cloud never renders. Each pill is either:
   collapse), or
 - `kind: "collection"` with a `folderId`.
 
+Owner tag pills store an exact distinct-asset `assetCount`. Asset tag
+writes update the OR predicate once per asset. New or remapped filters count
+in bounded pages. While `countThrough` marks an unfinished scan, the menu
+still returns the full filter mapping and may omit `count` until ready.
+Public totals stay separate. Prompt and design usage never contributes.
+
 Pills are Michael's navigation. An agent reads them to learn which tags matter
 to him, and never creates or reorders them unless asked.
 

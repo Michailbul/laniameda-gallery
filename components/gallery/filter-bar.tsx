@@ -39,7 +39,7 @@ export interface MenuFilterItem {
   /** The backing collection was deleted — the pill can never match, so it is
    *  kept out of the menu row and only shown (flagged) in the admin panel. */
   missingFolder?: boolean;
-  count: number;
+  count?: number;
 }
 
 // A top-level collection the viewer can leave out of the main grid. Hiding one
@@ -1024,7 +1024,7 @@ function MenuFilterPill({
           <FolderOpen className="h-2.5 w-2.5" aria-hidden />
         ) : null}
         {entry.label}
-        {entry.count > 0 ? (
+        {(entry.count ?? 0) > 0 ? (
           <span style={{ opacity: 0.5, fontSize: "8px", fontWeight: 800 }}>
             {entry.count}
           </span>

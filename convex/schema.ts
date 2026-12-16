@@ -1044,6 +1044,10 @@ export default defineSchema({
     kind: v.union(v.literal("tag"), v.literal("collection")),
     // "tag" kind: names resolved via canonicalTagKey against tags.name.
     tagNames: v.optional(v.array(v.string())),
+    // Distinct owner assets matching any tag. While rebuilding, only
+    // assets through this immutable _creationTime have been counted.
+    assetCount: v.optional(v.number()),
+    countThrough: v.optional(v.number()),
     // "collection" kind: the folder whose membership this pill filters to.
     folderId: v.optional(v.id("folders")),
     sortOrder: v.number(),

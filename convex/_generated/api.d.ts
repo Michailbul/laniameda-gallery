@@ -73,6 +73,7 @@ import type * as inventoryExport from "../inventoryExport.js";
 import type * as lockedPromptValidators from "../lockedPromptValidators.js";
 import type * as lockedPrompts from "../lockedPrompts.js";
 import type * as membershipAudit from "../membershipAudit.js";
+import type * as menuFilterCounts from "../menuFilterCounts.js";
 import type * as menuFilters from "../menuFilters.js";
 import type * as midjourneySrefs from "../midjourneySrefs.js";
 import type * as mjImageEditValidators from "../mjImageEditValidators.js";
@@ -222,6 +223,7 @@ declare const fullApi: ApiFromModules<{
   lockedPromptValidators: typeof lockedPromptValidators;
   lockedPrompts: typeof lockedPrompts;
   membershipAudit: typeof membershipAudit;
+  menuFilterCounts: typeof menuFilterCounts;
   menuFilters: typeof menuFilters;
   midjourneySrefs: typeof midjourneySrefs;
   mjImageEditValidators: typeof mjImageEditValidators;
