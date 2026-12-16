@@ -6,11 +6,12 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   LIST_COLORS, LIST_KEYS, SECTION_LABEL, SECTION_SINGULAR, downloadFrames, copyText, emptyLists, isTyping, kindShows, plural, readLists,
-  readViewState, reviewBase, slugOf, thumbAtLeast, writeLists, writeViewState,
+  readViewState, reviewBase, reviewRoundLabels, slugOf, thumbAtLeast, writeLists, writeViewState,
   type FeedbackFilter, type FrameKind, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem,
   type ReviewPage, type ReviewSection, type ReviewVersion, type Verdict, type ViewState,
 } from "@/lib/review-client";
 import { reviewTheme } from "@/lib/review-theme";
+import { MAIN_CAST, characterNav } from "@/lib/review-characters";
 import { Grid, type GridGroup, type StyleMark, type TileAction, type TileMark } from "./Grid";
 import { FRAMES_DRAG, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
 import { Plus } from "./icons";
@@ -153,6 +154,7 @@ function buildIndex(page: ReviewPage) {
 // Where the page opens in a section: the folder with the most frames in the
 // round (CASSANDRA: School), not the first in script order.
 function landingFolder(index: ReturnType<typeof buildIndex>, section: ReviewSection) {
+  if (section === "characters") return undefined;
   let best: (typeof index.folders)[number] | undefined;
   let bestCount = 0;
   for (const row of index.folders) {
@@ -175,11 +177,16 @@ function initialView(search: string, page: ReviewPage): ViewState {
   // Styles is the default; Fantasies opens world by world (Michael, 15 Dec 2026).
   const mode = parsed.mode ?? (section === "fantasies" ? "folders" : "styles");
   let folder = parsed.folder;
-  // Styles opens on every place; Fantasies on all its worlds; Locations on the first full folder.
-  if (folder === undefined) folder = section === "fantasies" || mode === "styles" ? "" : firstFull?.slug ?? "";
+  // Keep old links useful after the last sheet leaves a character folder.
+  // An explicit All or Discarded request still opens that view.
+  const requested = inSection.find((row) => row.slug === folder);
+  const retired = section === "characters" && folder && folder !== MAIN_CAST && parsed.filter !== "archived"
+    && (!requested || !index.itemsByFolder.get(requested.id)?.some((item) => !item.archived));
+  if (section === "characters" && (folder === undefined || folder === MAIN_CAST || retired)) folder = MAIN_CAST;
+  else if (folder === undefined) folder = section === "fantasies" || mode === "styles" ? "" : firstFull?.slug ?? "";
   else if (folder && !inSection.some((row) => row.slug === folder)) folder = section === "fantasies" ? "" : firstFull?.slug ?? "";
   const world = section === "fantasies" ? (parsed.world ?? "") : "";
-  const style = parsed.style && index.styleBySlug.has(parsed.style) ? parsed.style : "";
+  const style = !retired && parsed.style && index.styleBySlug.has(parsed.style) ? parsed.style : "";
   return {
     section,
     folder,
@@ -222,7 +229,11 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const livePage = live && !("denied" in live) ? live : undefined;
   const [held, setHeld] = useState(() => ({ page: initialPage, key: argsKey }));
   if (livePage && (livePage !== held.page || held.key !== argsKey)) setHeld({ page: livePage, key: argsKey });
-  const page = livePage ?? held.page;
+  const roundPage = livePage ?? held.page;
+  const page = useMemo(() => {
+    const versions = reviewRoundLabels(roundPage.versions);
+    return versions === roundPage.versions ? roundPage : { ...roundPage, versions };
+  }, [roundPage]);
   const loadingRound = !livePage && held.key !== argsKey;
   const lostAccess = live === null || (live !== undefined && "denied" in live);
 
@@ -299,6 +310,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const isArchived = useCallback(
     (assetId: string) => isOwner && (archivedOverride.get(assetId) ?? Boolean(index.byAsset.get(assetId)?.archived)),
     [isOwner, archivedOverride, index],
+  );
+  const characters = useMemo(
+    () => characterNav(index.folders, index.itemsByFolder, (id) => isArchived(id) && !keptInPlace.has(id)),
+    [index, isArchived, keptInPlace],
+  );
+  const sectionCounts = useMemo(
+    () => ({ ...index.sectionCounts, characters: characters.total }),
+    [index, characters.total],
   );
 
   // ---------------------------------------------------------- approve (owner, 1)
@@ -441,9 +460,11 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       setView((current) => ({
         ...current,
         section: parsed.section ?? current.section,
-        folder: parsed.folder ?? "",
+        folder: parsed.folder ?? (parsed.section === "characters" ? MAIN_CAST : ""),
         world: parsed.world ?? "",
         open: parsed.open ?? "",
+        style: parsed.style ?? "",
+        filter: parsed.filter ?? "all",
         mode: parsed.mode ?? "styles",
       }));
     };
@@ -463,9 +484,19 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     [index.folders, index.itemsByFolder, page.styles, freshFolders],
   );
 
-  const folder: ReviewFolder | null = view.folder
+  const rawFolder: ReviewFolder | null = view.folder
     ? index.folders.find((row) => row.section === view.section && row.slug === view.folder) ?? null
     : null;
+  const folder = rawFolder && characters.hasRoster
+    ? characters.names.get(rawFolder.id) ?? rawFolder
+    : rawFolder;
+  const navAreas = useMemo(() => {
+    const areas = index.areas[view.section];
+    if (view.section !== "characters" || !characters.hasRoster) return areas;
+    return [...characters.areas, ...areas.map((group) => ({
+      ...group, folders: group.folders.filter((row) => !characters.cast.has(row.id)),
+    })).filter((group) => group.folders.length)];
+  }, [index.areas, view.section, characters]);
   const activeFantasyWorld = useMemo(() => {
     if (view.section !== "fantasies") return null;
     if (folder) return fantasyWorlds.find((w) => w.folders.some((row) => row.id === folder.id)) ?? null;
@@ -483,19 +514,39 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [recipeRows]);
   const listView = isOwner && viewingList && lists.items[viewingList].length ? viewingList : null;
   const listSet = useMemo(() => new Set(listView ? lists.items[listView] : []), [listView, lists]);
+  const inCharacters = view.section === "characters";
+  const showArchive = view.filter === "archived";
+  const mainCast = inCharacters && !listView && view.folder === MAIN_CAST && characters.hasRoster;
 
   const scope = useMemo(() => {
     if (listView) return page.items.filter((item) => listSet.has(item.assetId));
-    if (folder) return index.itemsByFolder.get(folder.id) ?? [];
+    const sheets = (id: string) => {
+      const all = index.itemsByFolder.get(id) ?? [];
+      const cast = characters.hasRoster && characters.cast.get(id);
+      // Discarded sheets stay reachable from Show → Discarded. Untagged
+      // studies stay in All characters, out of the selected comparisons.
+      return cast ? [...cast, ...all.filter((item) => isArchived(item.assetId) && !keptInPlace.has(item.assetId))] : all;
+    };
+    if (folder) return sheets(folder.id);
+    if (mainCast) return characters.roster.flatMap((row) => sheets(row.id));
     if (activeFantasyWorld) return activeFantasyWorld.folders.flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
     return index.folders.filter((row) => row.section === view.section).flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
-  }, [index, folder, activeFantasyWorld, view.section, listView, listSet, page.items]);
+  }, [index, folder, activeFantasyWorld, view.section, listView, listSet, page.items, mainCast, characters, isArchived, keptInPlace]);
+
+  // Keep the full scope for the Discarded filter, but don't put an archived
+  // cover or a style with no visible frames back above the current sheets.
+  const chipScope = useMemo(() => {
+    if (!inCharacters || listView) return scope;
+    return scope.filter((item) => showArchive
+      ? isArchived(item.assetId)
+      : !isArchived(item.assetId) || keptInPlace.has(item.assetId));
+  }, [scope, inCharacters, listView, showArchive, isArchived, keptInPlace]);
 
   // A style is a filter only while it has frames in what is open: none left in the
   // shown round, or none in this folder (Michael, 8 Dec 2026: the storyboard folders
   // read "No frames here yet" under a style they have no frames in), shows them all.
   const style =
-    styleRow && index.roundStyles.has(styleRow.id) && scope.some((item) => item.styleId === styleRow.id) ? styleRow : null;
+    styleRow && index.roundStyles.has(styleRow.id) && chipScope.some((item) => item.styleId === styleRow.id) ? styleRow : null;
 
   const styleChips = useMemo(() => {
     const counts = new Map<string, number>();
@@ -505,7 +556,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     // its characters, never the style's own cover from another section.
     const pictures = new Map<string, string>();
     const spare = new Map<string, string>();
-    for (const item of scope) {
+    for (const item of chipScope) {
       if (!item.styleId) continue;
       counts.set(item.styleId, (counts.get(item.styleId) ?? 0) + 1);
       const src = thumbAtLeast(item.thumbs, 400)?.src;
@@ -522,7 +573,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         cover: pictures.get(row.id) ?? spare.get(row.id) ?? row.cover,
         slug: slugOf(row.label), count: counts.get(row.id) ?? 0, roundCount: index.roundStyleCounts.get(row.id) ?? 0,
       }));
-  }, [scope, page.styles, index, isArchived]);
+  }, [chipScope, page.styles, index, isArchived]);
 
   const styleScoped = useMemo(() => (style ? scope.filter((item) => item.styleId === style.id) : scope), [scope, style]);
   const styled = useMemo(
@@ -637,8 +688,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         .filter((group) => group.items.length > 0);
     }
     if (!folder) {
-      return index.folders
-        .filter((row) => row.section === view.section)
+      const rows = mainCast ? characters.roster : navAreas.flatMap((group) => group.folders);
+      return rows
         .map((row) => ({
           key: row.id as string,
           title: row.name,
@@ -648,11 +699,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         .filter((group) => group.items.length > 0);
     }
     return [{ key: "frames", items: visible }];
-  }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle]);
+  }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle, mainCast, characters.roster, navAreas]);
 
   // One block of frames per section: the References / Stylistic split went
   // with its headings (Michael, 16 Dec 2026).
   const groups = baseGroups;
+  const castLayout = !listView && !showArchive && (mainCast || (folder && characters.hasRoster && characters.cast.has(folder.id)))
+    ? visible.length === 1 ? "single" : mainCast ? "overview" : "compare"
+    : undefined;
 
   // The open view steps through the style a frame was opened in.
   const bookScope = useMemo(() => {
@@ -674,7 +728,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const styleNames = useMemo(() => {
     const used = new Set(visible.map((item) => item.styleId ?? ""));
     if (view.section !== "characters" && (!stylesOn || used.size < 2)) return undefined;
-    return new Map(page.styles.map((row) => [row.id as string, row.name]));
+    return new Map(page.styles.map((row) => [row.id as string, view.section === "characters" ? row.label : row.name]));
   }, [visible, page.styles, view.section, stylesOn]);
 
   const flatIds = useMemo(
@@ -899,7 +953,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const onSection = useCallback((section: ReviewSection) => {
     setViewingList(null);
     // Fantasies opens world by world; back on the main page, by style as always.
-    if (section === "fantasies") {
+    if (section === "characters") {
+      changeView({ section, folder: MAIN_CAST, world: "", style: "", filter: "all", mode: "folders" }, { clear: true });
+    } else if (section === "fantasies") {
       changeView({ section, folder: "", world: "", style: "", mode: "folders" }, { clear: true });
     } else {
       const first = landingFolder(index, section);
@@ -919,22 +975,33 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [changeView]);
   const onFolder = useCallback((slugValue: string) => {
     setViewingList(null);
-    const matched = slugValue ? index.folders.find((row) => row.slug === slugValue) : undefined;
+    const matched = slugValue ? index.folders.find((row) => row.section === view.section && row.slug === slugValue) : undefined;
     const nextWorld =
       matched && matched.section === "fantasies"
         ? slugOf(fantasyWorldNameOf(matched))
         : view.section === "fantasies"
           ? ""
           : view.world;
-    changeView({ folder: slugValue, world: nextWorld }, { clear: true });
+    const resetCast = view.section === "characters" && (!slugValue || slugValue === MAIN_CAST);
+    const clearStyle = view.section === "characters" && matched && style &&
+      !(characters.cast.get(matched.id) ?? index.itemsByFolder.get(matched.id))?.some((item) => item.styleId === style.id);
+    changeView({
+      folder: slugValue,
+      world: nextWorld,
+      ...(resetCast || clearStyle ? { style: "" } : {}),
+      ...(resetCast ? { filter: "all" as const } : {}),
+    }, { clear: true });
     setNavOpen(false);
     window.scrollTo({ top: 0 });
-  }, [changeView, index.folders, view.section, view.world]);
+  }, [changeView, index, view.section, view.world, characters.cast, style]);
   const onStyle = useCallback((slugValue: string) => {
     changeView({ style: slugValue });
     window.scrollTo({ top: 0 });
   }, [changeView]);
-  const onFilter = useCallback((filter: FeedbackFilter) => changeView({ filter }), [changeView]);
+  const onFilter = useCallback((filter: FeedbackFilter) => {
+    const switchArchive = view.section === "characters" && (filter === "archived") !== showArchive;
+    changeView(switchArchive ? { filter, style: "" } : { filter }, { clear: switchArchive });
+  }, [changeView, showArchive, view.section]);
   const onSize = useCallback((size: GridSize) => changeView({ size }), [changeView]);
 
   // ---------------------------------------------------------- tour (first visit)
@@ -1028,7 +1095,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const onViewList = useCallback((key: ListKey | null) => {
     setViewingList(key);
     // A list is shown in the folder view.
-    if (key) setView((current) => (current.mode === "folders" ? current : { ...current, mode: "folders" }));
+    if (key) setView((current) => ({ ...current, mode: "folders", filter: "all", style: "" }));
     clearSelection();
     window.scrollTo({ top: 0 });
   }, [clearSelection]);
@@ -1608,7 +1675,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           : activeFantasyWorld.name
       : byStyleView
         ? style ? style.label : folder ? folder.name : "All styles"
-        : folder ? folder.name : `All ${sectionLabel.toLowerCase()}`;
+        : folder ? folder.name : mainCast ? "Main cast" : `All ${sectionLabel.toLowerCase()}`;
   // The PDF of the Locations view: its sections, in the order on screen.
   const viewPdfGroups = groups.map((group) => ({
     key: group.key,
@@ -1629,6 +1696,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       className="rv"
       data-theme={reviewTheme(slug)}
       data-realm={inFantasies ? "fantasies" : undefined}
+      data-cast={castLayout}
       data-size={view.size}
       data-nav={navOpen ? "" : undefined}
       {...fileDrop}
@@ -1640,10 +1708,13 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         subtitle={page.project.subtitle}
         sections={index.sections}
         section={view.section}
-        sectionCounts={index.sectionCounts}
-        areas={index.areas[view.section]}
+        sectionCounts={sectionCounts}
+        characters={inCharacters ? characters : undefined}
+        mainCast={mainCast}
+        showArchive={showArchive}
+        areas={navAreas}
         folder={listView ? null : folder}
-        folderCounts={index.folderCounts}
+        folderCounts={inCharacters ? (showArchive ? characters.discarded : characters.counts) : index.folderCounts}
         freshFolders={freshFolders}
         fantasyWorlds={fantasyWorlds}
         activeFantasyWorld={activeFantasyWorld?.slug ?? ""}
@@ -1659,9 +1730,10 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       <div className="rv-main">
         <TopBar
           mediaBase={page.mediaBase}
+          castSheets={Boolean(castLayout)}
           styles={stylesOn ? styleChips : []}
           style={style ? view.style : ""}
-          allCount={scope.length}
+          allCount={chipScope.length}
           onStyle={onStyle}
           filter={view.filter}
           filterCounts={filterCounts}
@@ -1704,7 +1776,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           <div key={page.versionId ?? "none"} className="rv-fadein">
             <div className="rv-head">
               <div>
-                <div className="kick">{headKick}</div>
+                <div className="kick">{showArchive && inCharacters ? "Discarded · " : ""}{headKick}</div>
                 <h2>{headTitle}</h2>
               </div>
               <Milestones
@@ -1761,6 +1833,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
             ) : (
               <Grid
                 groups={groups}
+                castLayout={castLayout}
                 marks={marks}
                 people={people}
                 selected={selected}

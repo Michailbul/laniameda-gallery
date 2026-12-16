@@ -45,8 +45,17 @@ export function Milestones({ versions, shownId, isOwner, directorName, onPick }:
     const box = scrollRef.current;
     const node = box?.querySelector<HTMLElement>("[data-on]");
     if (!box || !node) return;
-    box.scrollTo({ left: node.offsetLeft - box.clientWidth / 2 + node.offsetWidth / 2, behavior: "smooth" });
-  }, [shownId]);
+    const reveal = () => {
+      const bounds = box.getBoundingClientRect();
+      const active = node.getBoundingClientRect();
+      if (active.left >= bounds.left + 12 && active.right <= bounds.right - 12) return;
+      box.scrollLeft += active.left - bounds.left + (active.width - bounds.width) / 2;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(box);
+    reveal();
+    return () => observer.disconnect();
+  }, [shownId, n, draftShown]);
 
   const showTip = (event: React.PointerEvent | React.FocusEvent, title: string, body: string) => {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();

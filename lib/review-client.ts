@@ -13,6 +13,22 @@ export type ReviewItem = ReviewPage["items"][number];
 export type ReviewFolder = ReviewPage["folders"][number];
 export type ReviewStyle = ReviewPage["styles"][number];
 export type ReviewVersion = ReviewPage["versions"][number];
+
+// Draft numbers count records. Published labels may have skipped numbers.
+// Only advance the automatic draft label. Existing links and deliberate names
+// still refer to the same round id, and no publication happens here.
+export function reviewRoundLabels<T extends Pick<ReviewVersion, "status" | "number" | "label">>(versions: T[]): T[] {
+  const draft = versions.find((row) => row.status === "draft");
+  if (!draft || draft.label !== `v0.${draft.number}`) return versions;
+  let latest = 0;
+  for (const row of versions) {
+    if (row.status !== "published" || !/^v0\.\d+$/.test(row.label)) continue;
+    const serial = Number(row.label.slice(3));
+    if (Number.isSafeInteger(serial)) latest = Math.max(latest, serial);
+  }
+  if (latest < draft.number) return versions;
+  return versions.map((row) => row === draft ? { ...row, label: `v0.${latest + 1}` } : row);
+}
 export type ReviewSection = ReviewFolder["section"];
 export type Verdict = "like" | "dislike";
 export type Thumb = { src: string; w: number };
