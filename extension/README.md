@@ -41,8 +41,8 @@ midjourney.com a QUEUE pill sits bottom-right with the number left to send.
   and puts the next one in; **Restore** brings a skipped one back.
 - **Test** (⌥⇧T on the bar prompt, or on a card or thread header): the same
   prompt once per profile of its world plus once with no profile, as a new
-  "Test · …" thread. **Random ×N** (1–2 profiles, up to 1 moodboard) and
-  **Extreme ×N** (up to 3 profiles, 2 moodboards) make N mixes of one prompt.
+  "Test · …" thread. **Random ×N** uses your selected level and **Extreme ×N**
+  uses WILD. Both make up to N distinct drafts, subject to the locks and available boards.
 - Thread settings: stylize slider, Raw/Standard, aspect, chaos, weird and exp
   for every prompt still to send ("mixed" when they differ). **Delete thread**
   removes every prompt of the thread from the gallery after a confirm.
@@ -65,7 +65,14 @@ are composed as `--v 8.2`, and the AndromedaCartoon profile is stripped.
   moodboards at the **random level** (0.42): **MB** only the moodboard changes,
   **P** only the profiles, **MB+P** 1–2 profiles + one moodboard, **WILD** 1–3
   profiles + 0–2 moodboards. The level pill beside ⟳ Random cycles them in one
-  click; **⌥⇧R** is always WILD. Words and params stay.
+  click. **⌥⇧R** selects WILD for the next roll.
+- The dock, Rerun and queue share a parameter control. Click **Params off**
+  to switch to **+ Params** and vary settings with the mix. Click again for
+  **Params only** to keep the current boards, profiles and style references.
+  A third click restores **Params off**. Each roll varies numeric Stylize,
+  Chaos, Weird, Experimental and Style Weight values already present. The
+  range extends half the current value in each direction, with a minimum
+  radius of 5% of the scale. Words, model, aspect, seed and speed stay fixed.
 - **LOCK** (beside the level) locks the profiles and moodboards in the prompt:
   every ⌥R, Rerun and queue Random keeps them and randomizes around them.
   Click again to unlock. Locks are per world, and locked chips wear a LOCK tag.

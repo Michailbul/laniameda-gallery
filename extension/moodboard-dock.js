@@ -195,8 +195,7 @@
   }
 
   // A new mix for the prompt: different from `currentCodes` when the pool
-  // allows it. The prompt keeps its words and every other setting; only its
-  // profile flag changes. An empty prompt gets no text (the mix is armed).
+  // allows it. Creative parameters vary only when enabled. An empty prompt gets no text (the mix is armed).
   // `random` = { level, locks }: the level and this world's locked codes; the
   // extreme mode (⌥⇧R) is the WILD level.
   function rerollPrompt(promptText, currentCodes, pool, mode, rng, random) {
@@ -204,14 +203,15 @@
     if (!api) return null;
     const avoid = api.signature(currentCodes || []);
     const mix = random && api.mixAt
-      ? api.mixAt(pool, { level: mode === "extreme" ? "wild" : random.level, locks: random.locks || [], current: currentCodes || [], avoid, rng })
+      ? api.mixAt(pool, { level: mode === "extreme" ? "wild" : random.level, locks: random.locks || [], current: currentCodes || [], avoid, rng, command: promptText, paramMode: random.params })
       : api.pickMix(pool, mode, { avoid, rng });
+    if (random?.params === "only") return { mix, text: api.varyParams(promptText, rng) };
     if (!mix.codes.length) return null;
     if (!wordsOf(promptText)) return { mix, text: null };
     // A flag already in the prompt keeps its place; a new one goes before the
     // other settings.
     const text = flagCodes(promptText).length ? setProfileFlag(promptText, mix.codes) : api.withCodes(promptText, mix.codes);
-    return { mix, text };
+    return { mix, text: random?.params === "plus" ? api.varyParams(text, rng) : text };
   }
 
   // Inputs, text areas and editable boxes, also inside another extension
@@ -758,7 +758,7 @@
   let packs = null;
   let presetBox = null;
   let saveButton = null;
-  let randomButton = null, levelButton, lockButton;
+  let randomButton = null, levelButton, lockButton, paramsButton;
   let saveInput = null;
   let note = null;
   let noteTimer = null;
@@ -1430,9 +1430,11 @@
       if (isArmed) chip.dataset.next = "next";
       else delete chip.dataset.next;
     }
-    if (randomButton) randomButton.hidden = !state.profiles.length && !state.moodboards.length;
-    if (levelButton) levelButton.hidden = randomButton.hidden;
-    if (lockButton) lockButton.hidden = randomButton.hidden;
+    const emptyPool = !state.profiles.length && !state.moodboards.length;
+    if (randomButton) randomButton.hidden = emptyPool && !wordsOf(value);
+    if (paramsButton) paramsButton.hidden = randomButton.hidden;
+    if (levelButton) levelButton.hidden = emptyPool;
+    if (lockButton) lockButton.hidden = emptyPool;
     paintRandom();
     const selection = currentSelection();
     const hasSelection = Boolean(selection.codes.length || selection.params || selection.packs.length);
@@ -1582,6 +1584,9 @@
     if (!R?.levelOf || !levelButton) return;
     const level = R.levelOf(state.random.level);
     const info = R.LEVELS.find((entry) => entry.key === level);
+    paramsButton.textContent = R.paramLabel(state.random.params);
+    paramsButton.title = R.PARAM_HINT;
+    paramsButton.classList.toggle("stg-mb-lock--on", Boolean(state.random.params));
     levelButton.textContent = info.label;
     levelButton.dataset.level = level;
     levelButton.title = `Random level: ${info.name}. ${info.hint}\nClick: MB → P → MB+P → WILD. ⌥R rolls at this level, ⌥⇧R always WILD.`;
@@ -1619,24 +1624,35 @@
   /* ── Random: a new mix of the world's profiles and moodboards ── */
 
   // ⌥R / ⟳ Random (random limits), ⌥⇧R / shift-click (extreme). With words
-  // in the prompt only its profile flag changes; an empty prompt is armed
+  // in the prompt the mix applies immediately. An empty prompt is armed
   // with the mix, the same as picking chips. Each press avoids the mix the
   // prompt has now.
   function rerollMix(mode) {
     if (!textarea || !textarea.isConnected) return;
     const pool = mixPool(state.profiles, state.moodboards);
-    if (!pool.profiles.length && !pool.boards.length) {
-      showNote("No profiles or moodboards in this world yet");
+    if (!pool.profiles.length && !pool.boards.length && state.random.params !== "only") {
+      showNote("No profiles or moodboards here. Choose Params only to vary settings.");
       return;
     }
     const value = textarea.value;
     const live = Boolean(wordsOf(value));
     const R = globalScope.SaveToGalleryRandomize;
-    const random = R?.levelOf ? { level: R.levelOf(state.random.level), locks: R.locksOf(state.random, state.worldKey) } : null;
+    const random = R?.levelOf ? { params: state.random.params, level: R.levelOf(state.random.level), locks: R.locksOf(state.random, state.worldKey) } : null;
     const result = rerollPrompt(value, live ? flagCodes(value) : nextCodes(), pool, mode, undefined, random);
     if (!result) {
       showNote("Nothing to mix in this world yet");
       return;
+    }
+    if (random?.params === "only") {
+      if (!live || result.text === value) return showNote("Add a numeric style setting to vary first");
+      writeTextareaValue(textarea, result.text);
+      textarea.focus();
+      showNote("Settings varied · same profiles and moodboards");
+      return;
+    }
+    if (live && R.signature(flagCodes(value)) === R.signature(result.mix.codes) &&
+        R.withCodes(value, []) === R.withCodes(result.text, [])) {
+      return showNote("No different mix available. Check locks or enable + Params.");
     }
     const flag = `-p ${result.mix.codes.join(" ")}`;
     rememberSelection(flag);
@@ -2443,6 +2459,15 @@
       const info = R.LEVELS.find((entry) => entry.key === state.random.level);
       showNote(`Random level · ${info.label}: ${info.hint}`);
     });
+    paramsButton = el("button", "stg-mb-random stg-mb-params", "Params off");
+    paramsButton.type = "button";
+    paramsButton.hidden = true;
+    paramsButton.addEventListener("mousedown", (event) => event.preventDefault());
+    paramsButton.addEventListener("click", () => {
+      const R = globalScope.SaveToGalleryRandomize;
+      setRandom({ ...state.random, params: R.nextParams(state.random.params) });
+      showNote(R.paramLabel(state.random.params) + " · " + R.PARAM_HINT);
+    });
     lockButton = el("button", "stg-mb-random stg-mb-lock", "Lock");
     lockButton.type = "button";
     lockButton.hidden = true;
@@ -2470,7 +2495,7 @@
     saveInput.addEventListener("blur", () => closeSave(false));
     note = el("span", "stg-mb-note");
     note.hidden = true;
-    meta.append(world, presetBox, saveButton, saveInput, randomButton, levelButton, lockButton, note, activeLabel);
+    meta.append(world, presetBox, saveButton, saveInput, randomButton, levelButton, paramsButton, lockButton, note, activeLabel);
     if (packs) meta.appendChild(packs.toggle);
 
     snapshot = el("div", "stg-mb-snap");

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanMidjourneyMoodboardId } from "@/lib/moodboards";
 import { etagJson } from "@/lib/server/etag-json";
 import { makeFunctionReference } from "convex/server";
 
@@ -37,6 +38,7 @@ type BoardRow = {
   styleTag?: string;
   status?: string;
   mjCode?: string;
+  mjMoodboardId?: string;
   mjUrl?: string;
   itemCount?: number;
   updatedAt?: number;
@@ -64,10 +66,15 @@ const shortNameOf = (name: string) => {
 
 const toMoodboardDtos = (rows: unknown) =>
   (Array.isArray(rows) ? (rows as BoardRow[]) : [])
-    .filter((board) => typeof board.mjCode === "string" && board.mjCode.trim())
+    .filter((board) => board.status !== "archived")
     .map((board) => {
+      const id = cleanMidjourneyMoodboardId(board.mjMoodboardId ?? "");
+      const code = board.mjCode?.trim() || (/^\d+$/.test(id) ? `m${id}` : "");
+      return { board, code };
+    })
+    .filter(({ code }) => code)
+    .map(({ board, code }) => {
       const name = board.name ?? "";
-      const code = String(board.mjCode).trim();
       const previews = (board.previewItems ?? [])
         .filter((item) => item.kind !== "video")
         .map((item) => ({

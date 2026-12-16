@@ -73,12 +73,13 @@
   // The command that goes in the bar. sref: "keep" | "none" | "random" | a code.
   // level: mb | p | mix | wild (mj-randomize.js); locks: codes that always ride.
   // Without a level (older callers) the moodboard switch decides, as before.
-  function rerunCommand({ command, pool, srefs, moodboard = true, level, locks = [], sref = "keep", R, rng = Math.random }) {
+  function rerunCommand({ command, pool, srefs, moodboard = true, level, paramMode, locks = [], sref = "keep", R, rng = Math.random }) {
     const current = R.codesIn(command);
     const avoid = R.signature(current);
-    const mix = level || (locks && locks.length)
-      ? R.mixAt(pool, { level: level || (moodboard ? "mix" : "p"), locks, current, avoid, rng })
+    const mix = level || paramMode || (locks && locks.length)
+      ? R.mixAt(pool, { level: level || (moodboard ? "mix" : "p"), locks, current, avoid, rng, command, paramMode })
       : R.rerunMix(pool, { moodboard, avoid, rng });
+    if (paramMode === "only") return { command: R.varyParams(command, rng), mix, sref: null };
     let srefMode = sref;
     let srefPick = null;
     if (sref === "random") {
@@ -89,7 +90,7 @@
       srefPick = (srefs || []).find((entry) => entry.code === sref) || { code: sref, label: sref };
     }
     const next = onCurrentVersion(R.withSref(R.withCodes(command, mix.codes), srefMode));
-    return { command: next, mix, sref: srefPick };
+    return { command: paramMode === "plus" ? R.varyParams(next, rng) : next, mix, sref: srefPick };
   }
 
   // How many prompt lines to keep so what sits under the prompt fits the row:
@@ -424,12 +425,14 @@
       <div class="bar" role="group" aria-label="Rerun with a random profile">
         <button class="go" type="button">${DICE}<span>Rerun random</span></button>
         <button class="pill lvl" type="button"><b></b></button>
+        <button class="pill params" type="button"></button>
         <button class="pill lock" type="button"><span class="t"></span></button>
         <select class="pill sref" aria-label="Style reference"></select>
         <span class="world"></span>
         <div class="note" aria-live="polite"></div>
       </div>`;
     const go = shadow.querySelector(".go");
+    const params = shadow.querySelector(".params");
     const lvl = shadow.querySelector(".lvl");
     const lock = shadow.querySelector(".lock");
     const select = shadow.querySelector(".sref");
@@ -451,6 +454,9 @@
       const R = Rz();
       const level = R ? R.levelOf(settings.random.level) : "mix";
       const info = R ? R.LEVELS.find((entry) => entry.key === level) : null;
+      params.textContent = R?.paramLabel(settings.random.params);
+      params.title = R?.PARAM_HINT;
+      params.classList.toggle("on", Boolean(settings.random.params));
       lvl.dataset.level = level;
       lvl.querySelector("b").textContent = info ? info.label : "MB+P";
       lvl.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: MB → P → MB+P → WILD. The same level drives the dock's ⌥R.`;
@@ -465,6 +471,11 @@
       worldEl.title = "The world whose profiles, moodboards and srefs are mixed in: the moodboard dock's world.";
       void srefsOf(settings.world).then((srefs) => srefOptions(select, srefs));
     };
+    params.addEventListener("click", () => {
+      settings.random = { ...settings.random, params: Rz().nextParams(settings.random.params) };
+      writeStore({ [STORE.random]: settings.random });
+      paintAll();
+    });
     lvl.addEventListener("click", () => {
       const R = Rz();
       if (!R) return;
@@ -503,25 +514,30 @@
     });
     host.__run = async () => {
       if (go.disabled) return;
-      if (!settings.world) return say("Pick a world in the moodboard dock first: its profiles and moodboards are what get mixed in.", true);
+      const random = settings.random;
+      const onlyParams = random.params === "only";
+      if (!onlyParams && !settings.world) return say("Pick a world in the moodboard dock first.", true);
       const area = findTextarea();
       if (!area) return say("No Imagine bar on this page. Open Create.", true);
       go.disabled = true;
       go.querySelector("span").textContent = "Reading…";
       try {
-        const [command, pool, srefs] = await Promise.all([commandOf(row), poolOf(settings.world), srefsOf(settings.world)]);
+        const [command, pool, srefs] = await Promise.all([commandOf(row), onlyParams ? null : poolOf(settings.world), onlyParams ? [] : srefsOf(settings.world)]);
         if (!command) return say("Could not read this job's prompt. Open the job once, then try again.", true);
-        if (!pool || !pool.profiles.length) return say(`No profiles in ${worldName(settings.world)} yet.`, true);
+        if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) return say(`No profiles or moodboards in ${worldName(settings.world)} yet.`, true);
         const R = globalScope.SaveToGalleryRandomize;
         const out = rerunCommand({
-          command, pool, srefs, sref: settings.sref, R,
-          level: R.levelOf(settings.random.level), locks: R.locksOf(settings.random, settings.world),
+          command, pool, srefs, sref: settings.sref, R, paramMode: random.params,
+          level: R.levelOf(random.level), locks: R.locksOf(random, settings.world),
         });
+        if (onlyParams && out.command === command) return say("This job has no numeric style settings to vary.", true);
+        if (!out.mix.codes.length && !onlyParams) return say("No compatible profiles or moodboards available.", true);
         // The moodboard dock must not add its remembered -p flag to this command.
         globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
         writeBar(area, out.command);
         area.focus();
         area.setSelectionRange(area.value.length, area.value.length);
+        if (onlyParams) return say("Settings varied. Press Enter to run it.");
         const names = pool.names || {};
         const label = (code) => `<b>${escapeHtml(names[code] || code)}</b>`;
         const locked = new Set(out.mix.locked || []);

@@ -6,14 +6,13 @@
 // Limits (Michael, 17 Nov 2026):
 //   random   1–2 profiles + at most 1 moodboard
 //   extreme  1–3 profiles + at most 2 moodboards
-// Profiles mix more freely than moodboards. AndromedaCartoon (n9iqix8) is
-// never picked.
+// Retired profiles are never picked.
 //
 // Levels and locks (Michael, 22 Nov 2026: "we should have multiple levels of
 // the random and easy way to one click control it. so we also can see how
 // random moodboards can affect the locked in profile(s)"). One setting for
 // the dock's ⌥R, the Rerun bar and the queue's Random, kept in
-// chrome.storage.local "stgRandom" = { level, locks: { [world]: [codes] } }:
+// chrome.storage.local "stgRandom" = { level, params?, locks: { [world]: [codes] } }:
 //   MB    only the moodboard changes (one random); profiles stay
 //   P     only the profiles change (1–2 random); moodboards stay
 //   MB+P  1–2 random profiles + one random moodboard
@@ -24,7 +23,7 @@
 (function registerRandomize(globalScope) {
   "use strict";
 
-  const BANNED_CODES = new Set(["n9iqix8"]);
+  const BANNED_CODES = new Set(["n9iqix8", "nhwnqau"]);
   const FLAG_PATTERN = /(^|\s)(--profile|--p|-p)((?:\s+[^\s-]\S*)+)/g;
   const BARE_P_PATTERN = /(^|\s)(--profile|--p|-p)(?=\s+--|\s*$)/g;
 
@@ -39,6 +38,29 @@
     { key: "mix", label: "MB+P", name: "Moodboard + profiles", hint: "1–2 random profiles and one random moodboard." },
     { key: "wild", label: "WILD", name: "Wild", hint: "1–3 random profiles and 0–2 random moodboards." },
   ];
+  // Shared by the dock, job reruns and queue variants. Old settings keep
+  // their original behaviour until the user opts in.
+  const PARAM_MODES = ["off", "plus", "only"];
+  const paramLabel = (mode) => ({ plus: "+ Params", only: "Params only" }[mode] || "Params off");
+  const nextParams = (mode) => PARAM_MODES[(PARAM_MODES.indexOf(mode || "off") + 1) % PARAM_MODES.length];
+  const PARAM_HINT = "Click to cycle: keep settings, vary them with the mix, or vary settings alone. Only existing Stylize, Chaos, Weird, Experimental and Style Weight values change.";
+  const PARAM_LIMIT = { s: 1000, stylize: 1000, c: 100, chaos: 100, w: 3000, weird: 3000, exp: 100, sw: 1000 };
+
+  // Sample a neighbourhood of the typed value. Exclude the current number
+  // directly so a roll at zero or at the upper limit still moves.
+  function varyParams(text, rng = Math.random) {
+    return text.replace(/(^|\s)--([a-z]+)(\s+)(\d+)(?=\s|$)/gi, (whole, lead, key, gap, digits) => {
+      const limit = PARAM_LIMIT[key.toLowerCase()];
+      const value = Number(digits);
+      if (!Number.isInteger(limit) || value > limit) return whole;
+      const radius = Math.max(Math.round(value / 2), limit / 20);
+      const min = Math.max(0, value - radius);
+      const max = Math.min(limit, value + radius);
+      const pick = between(min, max - 1, rng);
+      return `${lead}--${key}${gap}${pick >= value ? pick + 1 : pick}`;
+    });
+  }
+
   const LEVEL_KEYS = LEVELS.map((entry) => entry.key);
   const RANDOM_STORE = "stgRandom";
   // How many of each kind a level wants in total (locked ones count); null = that kind stays.
@@ -59,7 +81,7 @@
       const list = clean(Array.isArray(codes) ? codes : []);
       if (list.length) locks[world] = list;
     }
-    return { level: levelOf(value.level), locks };
+    return { level: levelOf(value.level), locks, ...(value.params === "plus" || value.params === "only" ? { params: value.params } : {}) };
   }
   const locksOf = (settings, world) => (settings && settings.locks && settings.locks[world]) || [];
   /** Lock these codes for the world, or unlock all when `codes` is empty. */
@@ -155,14 +177,21 @@
     const names = (pool && pool.names) || {};
     const seen = new Set();
     const out = [];
+    const { level, current, params = "", paramMode } = options;
     const locks = clean(options.locks);
+    const avoid = signature(current);
     for (let attempt = 0; out.length < count && attempt < count * 8; attempt += 1) {
-      // Locked codes ride in every variant (Random = MB+P, Extreme = WILD, around them).
-      const mix = locks.length ? mixAt(pool, { level: mode === "extreme" ? "wild" : "mix", locks, rng }) : pickMix(pool, mode, { rng });
-      const sig = signature(mix.codes);
-      if (seen.has(sig) && attempt < count * 6) continue;
+      const mix = mixAt(pool, { level: mode === "extreme" ? "wild" : level, locks, current, avoid, rng, command: params, paramMode });
+      const varied = paramMode === "only" || paramMode === "plus" ? varyParams(params, rng) : params;
+      const codes = signature(mix.codes);
+      if (!codes && paramMode !== "only") continue;
+      if (current && codes === avoid && varied === params) continue;
+      const sig = JSON.stringify([codes, varied]);
+      if (seen.has(sig)) continue;
       seen.add(sig);
-      out.push({ label: mix.codes.map((code) => names[code] || code).join(" + ") || "No profile", codes: mix.codes, boards: mix.boards, profiles: mix.profiles });
+      const label = mix.codes.map((code) => names[code] || code).join(" + ") || "No profile";
+      out.push({ label: label.slice(0, 120), codes: mix.codes, boards: mix.boards, profiles: mix.profiles,
+        ...(varied !== params ? { params: varied } : {}) });
     }
     return out;
   }
@@ -174,31 +203,46 @@
    */
   function mixAt(pool, options = {}) {
     const rng = options.rng || Math.random;
-    const counts = LEVEL_COUNTS[levelOf(options.level)];
-    const profiles = clean(pool && pool.profiles);
+    const niji = /(?:^|\s)--niji(?:\s|$)/i.test(options.command || "");
+    const counts = LEVEL_COUNTS[niji ? "mb" : levelOf(options.level)];
+    const profiles = niji ? [] : clean(pool && pool.profiles);
     const boards = clean(pool && pool.boards).filter((code) => !profiles.includes(code));
-    const isBoard = (code) => boards.includes(code);
-    const locked = clean(options.locks);
+    const isBoard = (code) => boards.includes(code) || /^m\d+$/i.test(code);
+    const eligible = (codes) => clean(codes).filter((code) => !niji || isBoard(code));
+    const locked = eligible(options.locks);
     const lockedBoards = locked.filter(isBoard);
     const lockedProfiles = locked.filter((code) => !isBoard(code));
-    const current = clean(options.current);
+    const current = options.paramMode === "only" ? clean(options.current) : eligible(options.current);
     const currentBoards = current.filter(isBoard);
     const currentProfiles = current.filter((code) => !isBoard(code));
+    if (options.paramMode === "only") return { profiles: currentProfiles, boards: currentBoards, codes: current, locked: [] };
     const avoid = options.avoid || "";
-    const fill = (range, kept, from) => {
-      if (!range) return kept;
+    // A changed profile (e.g. a lock) must not count as a moodboard
+    // change when the user explicitly chose MB.
+    const alternatives = boards.filter((code) => !currentBoards.includes(code));
+    const boardPool = avoid && counts === LEVEL_COUNTS.mb && alternatives.length ? alternatives : boards;
+    const fill = (range, kept, from, existing) => {
+      if (!range || !from.length) return kept.length ? kept : existing;
       const left = from.filter((code) => !kept.includes(code));
       const want = Math.max(0, between(range[0], range[1], rng) - kept.length);
       return [...kept, ...shuffle(left, rng).slice(0, Math.min(left.length, want))];
     };
     let best = null;
     for (let attempt = 0; attempt < 16; attempt += 1) {
-      const pickedBoards = counts.boards ? fill(counts.boards, lockedBoards, boards) : (lockedBoards.length ? lockedBoards : currentBoards);
-      const pickedProfiles = counts.profiles ? fill(counts.profiles, lockedProfiles, profiles) : (lockedProfiles.length ? lockedProfiles : currentProfiles);
+      const pickedBoards = fill(counts.boards, lockedBoards, boardPool, currentBoards);
+      const pickedProfiles = fill(counts.profiles, lockedProfiles, profiles, currentProfiles);
+      if (!pickedProfiles.length && !pickedBoards.length && counts.boards && boards.length) {
+        pickedBoards.push(boards[between(0, boards.length - 1, rng)]);
+      }
       best = { profiles: pickedProfiles, boards: pickedBoards, codes: [...pickedBoards, ...pickedProfiles], locked };
-      if (!avoid || signature(best.codes) !== avoid) break;
+      if (!avoid || signature(best.codes) !== avoid) return best;
     }
-    return best || { profiles: [], boards: [], codes: [], locked };
+    // A repeated RNG draw must not strand the user on the current board.
+    if (counts.boards && !lockedBoards.length) {
+      const alternative = alternatives[0];
+      if (alternative) return { ...best, boards: [alternative], codes: [alternative, ...best.profiles] };
+    }
+    return best;
   }
 
   // Rerun of a job from the Midjourney feed (mj-rerun.js): a random mix of
@@ -241,6 +285,7 @@
   }
 
   globalScope.SaveToGalleryRandomize = {
+    PARAM_HINT, paramLabel, nextParams, varyParams,
     LIMITS, BANNED_CODES, pickMix, signature, codesIn, withCodes, testSet, randomSet, rerunMix, srefsIn, withSref,
     LEVELS, LEVEL_KEYS, RANDOM_STORE, levelOf, nextLevel, randomSettings, locksOf, withLocks, mixAt,
   };

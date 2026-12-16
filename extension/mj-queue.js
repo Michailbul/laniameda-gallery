@@ -744,10 +744,10 @@
   }
 
   // Random and Extreme keep the world's locked codes (the dock's LOCK) in every variant.
-  function variantList(kind, pool, n, R, rng, locks) {
+  function variantList(kind, pool, n, R, rng, options = {}) {
     if (!R) return [];
     if (kind === "test") return R.testSet(pool, { includeNone: true });
-    return R.randomSet(pool, clampCount(n), kind === "extreme" ? "extreme" : "random", { ...(rng ? { rng } : {}), ...(locks && locks.length ? { locks } : {}) });
+    return R.randomSet(pool, clampCount(n), kind === "extreme" ? "extreme" : "random", { ...options, rng });
   }
 
   // What Test / Random copies: the queued item as it is (keeps its
@@ -773,7 +773,7 @@
       const stripped = R && R.codesIn(params).length ? R.withCodes(params, []) : undefined;
       return {
         action: "fork", itemId: source.item.id, batch, createdBy,
-        variants: variants.map((variant) => ({ title: variant.label, profileCodes: variant.codes, ...(stripped !== undefined ? { params: stripped } : {}) })),
+        variants: variants.map((variant) => ({ title: variant.label, profileCodes: variant.codes, ...(variant.params !== undefined || stripped !== undefined ? { params: variant.params ?? stripped } : {}) })),
       };
     }
     const fields = source.fields;
@@ -791,25 +791,35 @@
         imagePrompts: fields.imagePrompts.map(ref),
         styleRefs: fields.styleRefs.map(ref),
         profileCodes: variant.codes,
-        params: fields.params,
+        params: variant.params ?? fields.params,
       })),
     };
   }
 
   // Builds a Test / Random thread end to end. io: { listMoodboards(world),
-  // post(body), dockWorld(), locks?(world) }. Returns { ok, batch, batchKey, items, count }.
+  // post(body), dockWorld(), random }. Returns { ok, batch, batchKey, items, count }.
   async function makeVariantThread({ kind, n, item, barValue, worldKey, io, R = globalScope.SaveToGalleryRandomize, composeCommand }) {
     const source = variantSource(item, barValue, composeCommand);
     if (!source) return { ok: false, error: "Nothing to test: put a prompt in the bar first." };
     const world = space((source.item && source.item.worldKey) || worldKey);
-    if (!world) return { ok: false, error: "Pick a world in the dock first: Test uses the world's profiles." };
-    const listed = await io.listMoodboards(world);
+    if (!R) return { ok: false, error: "The randomizer is not loaded. Reload the extension." };
+    const settings = R.randomSettings(io.random);
+    const onlyParams = kind !== "test" && settings.params === "only";
+    if (!world && !onlyParams) return { ok: false, error: "Pick a world in the dock first." };
+    const listed = onlyParams ? {} : await io.listMoodboards(world);
     if (!listed || listed.ok === false) return { ok: false, error: `Could not read the world's profiles. ${String((listed && listed.error) || "").slice(0, 100)}` };
     const pool = poolFromMoodboards(listed);
-    if (!pool.profiles.length) return { ok: false, error: "This world has no Midjourney profiles yet." };
-    const locks = typeof io.locks === "function" ? await io.locks(world) : [];
-    const variants = variantList(kind, pool, n, R, undefined, locks);
-    if (!variants.length) return { ok: false, error: "The randomizer is not loaded. Reload the extension." };
+    if (kind === "test" && !pool.profiles.length) return { ok: false, error: "This world has no Midjourney profiles yet." };
+    const fields = source.mode === "item" ? source.item : source.fields;
+    const params = fields.params || "";
+    const current = [...(fields.profileCodes || []), ...R.codesIn(params)];
+    const variants = variantList(kind, pool, n, R, undefined, {
+      level: settings.level, locks: R.locksOf(settings, world), current, paramMode: settings.params,
+      params: R.withCodes(params, []),
+    });
+    if (!variants.length) return { ok: false, error: settings.params === "only"
+      ? "Add a numeric style setting to vary first."
+      : "No different mix available. Check the level, locks and world, or enable + Params." };
     const body = variantRequest({ kind, source, variants, worldKey: world, R });
     const res = await io.post(body);
     if (!res || !res.ok) return { ok: false, error: `Not saved. ${String((res && res.error) || "").slice(0, 120)}` };

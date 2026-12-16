@@ -81,6 +81,7 @@
     barValue: "",
     varying: "",
     variantCount: 4,
+    random: { level: "mix", locks: {} },
     autoNext: true,
     confirmDelete: "",
     deleting: false,
@@ -347,20 +348,6 @@
     });
   }
 
-  // The world's locked codes (the dock's or the Rerun bar's LOCK): Random and Extreme keep them.
-  function lockedCodes(world) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.get("stgRandom", (stored) => {
-          const R = globalScope.SaveToGalleryRandomize;
-          resolve(R?.locksOf ? R.locksOf(R.randomSettings(stored?.stgRandom), world) : []);
-        });
-      } catch {
-        resolve([]);
-      }
-    });
-  }
-
   function listMoodboards(world) {
     return new Promise((resolve) => {
       try {
@@ -405,7 +392,7 @@
       barValue: bar,
       worldKey: (source && source.worldKey) || (batch && batch.worldKey) || dock,
       composeCommand: (entry) => C().composeMjCommand(entry).command,
-      io: { listMoodboards, locks: lockedCodes, post: (body) => call({ method: "POST", body }) },
+      io: { listMoodboards, random: state.random, post: (body) => call({ method: "POST", body }) },
     });
     state.varying = "";
     if (!res.ok) {
@@ -1641,7 +1628,7 @@
         const label = kind === "test" ? "Test" : `${capital(kind)} ×${state.variantCount}`;
         const node = button(label, "mjq-btn--small mjq-btn--ghostline", () => runVariants(kind, { item }),
           kind === "test" ? "This prompt once per profile of its world, plus once with no profile, as a new thread. Nothing is sent."
-            : kind === "random" ? "This prompt with random profile mixes (1–2 profiles, up to 1 moodboard), as a new thread."
+            : kind === "random" ? "Make a new thread using your current random level, locks and parameter mode."
               : "This prompt with wilder mixes (up to 3 profiles, 2 moodboards), as a new thread.");
         node.disabled = busy;
         mixes.appendChild(node);
@@ -1933,7 +1920,7 @@
     const test = button(state.varying === "test" ? "Making…" : "Test", "mjq-btn--small", () => runVariants("test", { fromBar: true }),
       "The prompt in the bar (or this thread's next one) once per profile of its world, plus once with no profile, as a new thread. Nothing is sent (⌥⇧T on Midjourney).");
     const random = button(state.varying === "random" ? "Making…" : `Random ×${state.variantCount}`, "mjq-btn--small", () => runVariants("random", { fromBar: true }),
-      "The same words with random profile mixes (1–2 profiles, up to 1 moodboard), as a new thread. Nothing is sent.");
+      "Make up to this many different drafts at the selected level. Nothing is sent.");
     const extreme = button(state.varying === "extreme" ? "Making…" : `Extreme ×${state.variantCount}`, "mjq-btn--small", () => runVariants("extreme", { fromBar: true }),
       "Wilder mixes: up to 3 profiles and 2 moodboards, as a new thread. Nothing is sent.");
     for (const node of [test, random, extreme]) node.disabled = busy || (!items.length && !space(state.barValue));
@@ -1964,7 +1951,16 @@
       render();
     }, profiled.length ? `Take every profile and moodboard off the ${profiled.length} prompts not sent yet` : "No prompt left to send has a profile");
     clear.disabled = state.clearing || !profiled.length;
-    bar.append(test, random, extreme, count, on, dup, clear, del);
+    const R = globalScope.SaveToGalleryRandomize;
+    const changeRandom = (changes) => {
+      state.random = R.randomSettings({ ...state.random, ...changes });
+      remember({ stgRandom: state.random });
+      render();
+    };
+    const info = R.LEVELS.find((entry) => entry.key === state.random.level);
+    const level = button(info.label, "mjq-btn--small", () => changeRandom({ level: R.nextLevel(info.key) }), info.hint);
+    const params = button(R.paramLabel(state.random.params), "mjq-btn--small", () => changeRandom({ params: R.nextParams(state.random.params) }), R.PARAM_HINT);
+    bar.append(test, random, extreme, count, level, params, on, dup, clear, del);
     return bar;
   }
 
@@ -3336,6 +3332,10 @@
 
   // Pins follow him across his Chromes.
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.stgRandom) {
+      state.random = globalScope.SaveToGalleryRandomize.randomSettings(changes.stgRandom.newValue);
+      if (state.visible && !state.editingId) render();
+    }
     if (area === "sync" && changes[KEYS.pins]) {
       state.pins = normalizePins(changes[KEYS.pins].newValue);
       render();
@@ -3383,7 +3383,8 @@
     return { worlds: list(value?.worlds), threads: list(value?.threads) };
   }
 
-  chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext], (stored) => {
+  chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext, "stgRandom"], (stored) => {
+    state.random = globalScope.SaveToGalleryRandomize.randomSettings(stored?.stgRandom);
     state.autoNext = stored?.[KEYS.autoNext] !== false;
     state.variantCount = H().clampCount(stored?.[KEYS.variantCount] || 4);
     state.view = stored?.[KEYS.view] === "thread" ? "thread" : "threads";
