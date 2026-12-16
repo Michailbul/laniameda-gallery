@@ -1,6 +1,6 @@
 # Backend & Convex Setup
 
-Last updated: 2026-10-07
+Updated 16 December 2026
 
 ## Source of truth
 
@@ -24,7 +24,9 @@ Last updated: 2026-10-07
 | `agentTokens` | Scoped bearer tokens; private single-use OAuth exchange hashes |
 | `agentInstructions` | Private owner-scoped Skill policy documents with SHA revision guards |
 | `stories` | Native text ideas/scripts/locks with revision history |
-| `workflows`, `workflowFolders` | Internal reusable Skill storage and filing joins |
+| `skills`, `skillFolders` | Reusable Skill storage and filing joins |
+| `worldStyles`, `inspirationSources` | Named looks and preserved source references |
+| `assetClassifications`, `assetShelfFilings`, `pictureJudgments` | Tag answers, shelf choices and cached search judgments |
 | `assets` | Images and videos stored in Convex storage or linked by URL |
 | `prompts` | Prompt text plus model, workflow, folder, and tag metadata |
 | `folders` | Owner-scoped organization for prompts and assets |
@@ -90,14 +92,22 @@ AI_IMAGE_MODEL_NANO_BANANA_FAST=...
 
 ## Schema or contract changes
 
-Run this whenever backend contracts change:
+Use `bun run convex:dev` for the local backend. For a live change, verify
+the inherited environment and the intended deployment. Check other sessions
+and worktrees for outstanding Convex work. The canonical dev-labelled cloud
+serves real gallery data.
 
 ```bash
-bun run convex:dev # Authorized cloud push; this deployment serves real gallery data
 bun run typecheck
 bun run lint
 bun test
+bun run build
 ```
+
+Publish verified, requested backend changes with
+`bun scripts/convex-dev.ts --once --env-file <protected-env-file>`.
+Verify the result against the live gallery. Routine publication needs no
+separate confirmation. Keep migrations and backfills separate.
 
 If you change ingest contracts in any of these files, update `skills/laniameda-gallery/**` in the same change:
 

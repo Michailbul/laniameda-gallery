@@ -1,6 +1,6 @@
 # Development and skill synchronization
 
-Updated 7 October 2026. Use Bun. Read PROGRESS/OBSERVATIONS/schema and branch-local
+Updated 16 December 2026. Use Bun. Read PROGRESS/OBSERVATIONS/schema and branch-local
 feature documents before implementation. Historical PRDs do not initiate new work.
 
 ## Daily work
@@ -50,7 +50,8 @@ to iterate/fetch/filter complete pages instead of writing a new auth/HTTP bridge
 
 Contract changes update skill refs and data-model.md in the same change. Run
 lint/tests and relevant type/runtime checks; generated types must match backend
-functions/schema. Keep implementation docs on the feature branch. Ship tested changes within the requested scope.
+functions/schema. Keep implementation docs on the feature branch.
+Ship tested changes within the requested scope.
 Verify the live backend, hosted tools and installed client separately.
 
 See MCP_AGENT_ACCESS.md, AUTH.md and ENV_MATRIX.md for current boundaries.

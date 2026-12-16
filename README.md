@@ -7,12 +7,17 @@ organized so people and agents can find, reuse and preserve source provenance.
 
 - Media assets: images/videos with sources, descriptions, tags and linked prompts.
 - Skills: reusable techniques/recipes with text and optional prompt/media steps.
-- Worlds: story universes represented by root collections; collections group media
-  and Skills and support one child level. Exact rendering styles are tags.
+- Worlds are root collections with one child level. Named styles keep recipes,
+  frames and direction. Style tags filter assets and group moodboards.
 - Stories/Scripts: private text ideas, scripts and style locks with revision history.
 - X bookmarks: original post text and linked saved media.
 - YouTube references: separate video/channel research with copied stills and themes.
   Motion/Cinematography are tagged asset/Skill views.
+
+For creative work, use `open_world {world, direction: true}` for a short
+owner-only brief. The full inventory is available with `open_world {world}`.
+A search score estimates relevance to a question. Only the artist can
+promote a choice to a lasting rule.
 
 Start agents at /llms.txt, the canonical skills/laniameda-gallery/SKILL.md and
 authenticated Gallery MCP. Without a connector use the dependency-free Bun client.
@@ -36,7 +41,7 @@ You'll need:
 - A Telegram bot (`@BotFather`) for login
 - (Optional) A second Telegram bot for "Saved" notifications after ingest
 - A Cloudflare R2 bucket for media uploads (required for the extension drop desk)
-- (Optional) Gemini API key for semantic search embeddings
+- (Optional) AI Pro credentials in Convex for embeddings, descriptions and Decision 2
 
 ### Setup
 
@@ -67,7 +72,7 @@ NEXT_PUBLIC_CURATION_ADMIN_USER_IDS=<your numeric Telegram ID>,telegram:<your nu
 CURATION_ADMIN_SECRET=<any long random string>
 ```
 
-Run Convex dev (in one terminal):
+Start the local Convex backend in one terminal.
 ```bash
 bun run convex:dev
 ```
@@ -140,9 +145,11 @@ bun run dev          # Start Next.js
 bun run lint         # Lint
 bun test             # Run the complete backend, UI-helper, and extension suite
 bun run typecheck    # Type check
-bun run convex:dev   # Canonical cloud backend; serves real gallery data
+bun run convex:dev   # Start the local backend
 bunx convex codegen  # Regenerate Convex types after schema changes
 ```
+
+For live backend publication follow [the release steps](agent-docs/DEVELOPMENT_WORKFLOWS.md#daily-work).
 
 ## Convex schema
 
@@ -151,7 +158,8 @@ See [`convex/schema.ts`](convex/schema.ts) for the data model. Key tables:
 - `prompts` — prompt text, type, domain, tags, owner scope
 - `assets`, `assetFolders`, `assetTags` — media with source/prompt and multiple memberships
 - `designInspirations` — design references with platform/workflow type metadata
-- `workflows`, `workflowFolders` — internal storage for reusable Skills
+- `skills`, `skillFolders` — reusable Skills and collection membership
+- `worldStyles`, `inspirationSources` — named looks and preserved references
 - `assetPacks` — internal media grouping, distinct from collections/Skills
 - `stories`, `storyRevisions`, `galleryPresets` — private text and curated views
 - `bookmarks`, `videoRefs` — X post text and separate YouTube research

@@ -1,4 +1,9 @@
-# Agent search: how relevance was measured (12 Nov 2026)
+# Gallery decision models
+
+For current thresholds and routing, see [the Decision 2 migration](#decision-2-migration-16-december-2026).
+The original search evaluation below describes the November settings.
+
+## Agent search on 12 November 2026
 
 The agents' `search_gallery` returned the 24 nearest pieces whether 4 or 400
 pieces answered the request. Embeddings rank by likeness and never say no.
@@ -112,3 +117,35 @@ bulk backfill. Video posters do not establish anything about motion.
 
 [Google's migration notes](https://aistudio.google.com/docs/decisions-api#calibration-migration)
 explain the expanded probability range and why the question batch matters.
+
+## Shelf filing check, 16 December 2026
+
+Compared Jev and Decision 2 on the same gallery previews and groups of
+questions in three related worlds. Both used the November shelf descriptions.
+Jev received its JPEG input and Decision 2 read the preview URL. The labels
+were existing shelf memberships. They do not prove personal taste or rule out
+other valid placements. Nothing was filed during these trials.
+
+On 200 matched examples, 125 had one recorded place. At 0.80, Jev matched
+62 of 67 proposed locations and Decision 2 matched 36 of 38. Lowering the
+Decision 2 place cutoff to 0.60 gave 66 of 71. For the romance question at
+0.80, the respective positive matches were 20/23 and 24/25.
+
+Held those cutoffs fixed on 258 other generated frames from the earlier
+snapshot. Excluded prior frames and identifiable generation siblings. Two
+Gemini inputs returned HTTP 400, leaving 256 pairs. Of these, 192 had
+a single recorded location. The mood comparison covers 202 labelled
+questions including 67 recorded positives.
+
+| Route | Location matches / proposed | Mismatches | Romance matches / proposed |
+|---|---:|---:|---:|
+| Jev at 0.80 | 82 / 93 | 11 | 39 / 46 |
+| Decision 2 at 0.80 | 49 / 53 | 4 | 44 / 46 |
+| Decision 2 at 0.60 for locations, 0.80 for romance | 90 / 105 | 15 | 44 / 46 |
+
+Keep Jev for automatic placement. The tuned location cutoff gains eight
+matches at the cost of four more mismatches. Decision 2 is worth testing for
+romance suggestions on other worlds before changing automatic filing.
+The [TypeSafe model guide](https://docs.typesafe.ai/models) describes model
+aliases. The [image guide](https://docs.typesafe.ai/images) documents the
+image input used by the Jev path.

@@ -138,6 +138,12 @@ export function styleCodeKey(command: string | undefined) {
     if (name !== "profile" && name !== "sref") continue;
     if (!values.length) return null;
     for (const value of values) {
+      // Midjourney short links are case-sensitive. Compare the exact reference
+      // locally, without following a link or treating it as a world vote.
+      if (name === "sref" && /^https:\/\/s\.mj\.run\/[a-zA-Z0-9_-]{11}(?:::\d+(?:\.\d+)?)?$/.test(value)) {
+        tokens.push(name + ":" + value);
+        continue;
+      }
       if (!/^[a-z0-9]{5,24}(?:::\d+(?:\.\d+)?)?$/i.test(value)) return null;
       tokens.push(name + ":" + value.toLowerCase());
     }

@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, type ActionCtx } from "./_generated/server";
+import { shelvesEnabled } from "../lib/shelf-rules";
 import { FACETS_VERSION, buildGeminiQuestions, compactGeminiAnswers } from "../lib/facet-tags";
 import { DecisionUnavailable, GEMINI_DECISION_MODEL, askGeminiDecision, tagsEnabled, type DecisionInput } from "./decisionGemini";
 
@@ -33,7 +34,7 @@ const loadSharp = () => {
   return sharpLoader;
 };
 
-/** Both classifiers take JPEG; Jev wants 280–1568 px a side: the thumbnail (WebP) re-encoded at 1024 px. */
+/** Jev and Luna take JPEG. Gemini reads the source URL directly. */
 export const jpegOf = async (url: string) => {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`image HTTP ${response.status}`);
@@ -125,7 +126,7 @@ export const classifyAsset = internalAction({
     const attempt = args.attempt ?? 0;
     // A new picture saved into a world also goes onto that world's shelves
     // (convex/shelfClassify.ts); that step has its own retries.
-    if (attempt === 0 && args.then && process.env.SHELF_CLASSIFY_ENABLED?.trim().toLowerCase() === "true") {
+    if (attempt === 0 && args.then && args.apply !== false && shelvesEnabled()) {
       await ctx.scheduler.runAfter(0, fileOnShelvesRef, { assetId: args.assetId });
     }
     // A video's poster or a busy API can be late: index now without the tags,

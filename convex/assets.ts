@@ -1,3 +1,4 @@
+import { shelvesEnabled } from "../lib/shelf-rules";
 import { tagsEnabled } from "./decisionGemini";
 import { createMenuCountUpdater, updateMenuCounts } from "./menuFilterCounts";
 import { assertSingleWorld, assetFolderIds as worldAssetFolderIds, journalAssetMembership, recordWorldChange, worldsOfFolders } from "./worldCore";
@@ -843,9 +844,7 @@ const createAssetDefinition = {
     // a new asset costs one pass of embedding calls, not two.
     const describe = !agentDescription && autoDescriptionsEnabled();
     // Shelf filing runs after this action even when tagging is disabled.
-    const shelves = process.env.SHELF_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" &&
-      Boolean(process.env.TYPESAFE_API_KEY?.trim());
-    if ((tagsEnabled() || shelves) && (args.kind === "image" || args.kind === "video")) {
+    if ((tagsEnabled() || shelvesEnabled()) && (args.kind === "image" || args.kind === "video")) {
       await ctx.scheduler.runAfter(DESCRIBE_DELAY_MS, classifyAssetAction, {
         assetId,
         then: describe ? "describe" : "reindex",

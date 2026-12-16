@@ -1,8 +1,9 @@
 # Run-book: deploy the read-cost changes and move to split semantic storage
 
-For Michael's machine. Nothing here has been run against the canonical
-deployment (`dev:perfect-buffalo-375`, real gallery data); each push and each
-migration step is a separate decision. Byte figures: `DATABASE_IO.md`.
+Historical migration notes for the canonical cloud. For current releases see
+[development workflows](DEVELOPMENT_WORKFLOWS.md#daily-work). Only perform
+the migration steps when working on this specific data migration. See
+`DATABASE_IO.md` for the original byte estimates.
 
 **Status, 19 Oct 2026 23:25 CEST:** step 1 done with Michael's go (backend of
 main at #59 plus asset comments pushed to `dev:perfect-buffalo-375`; Vercel
@@ -39,12 +40,11 @@ The scripts refuse any other deployment URL or a conflicting `CONVEX_DEPLOYMENT`
 
 ## Steps
 
-1. **Deploy.** After the PR is approved and merged, push the backend first
-   (`bun run convex:dev`, the sanitized cloud push; schema adds four tables and
-   no field changes), then deploy Vercel (the inventory route and skill files).
-   Reload the browser extension (0.12.2) from `extension/`.
-   Smoke test: `bun skills/laniameda-gallery/scripts/gallery.mjs all_assets --out /tmp/inv`
-   should print `"source":"export"` (the first call builds the snapshot).
+1. **Deploy.** Follow the live publication and verification steps in
+   [development workflows](DEVELOPMENT_WORKFLOWS.md#daily-work).
+   Reload the unpacked extension if its files changed. Run
+   `bun skills/laniameda-gallery/scripts/gallery.mjs all_assets --out /tmp/inv`.
+   The command should print `"source":"export"` (the first call builds the snapshot).
 
 2. **Baseline eval (optional).** Shows the effect of the new lane depths alone:
    ```bash

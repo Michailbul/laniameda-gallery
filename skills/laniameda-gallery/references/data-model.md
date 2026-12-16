@@ -1207,7 +1207,12 @@ the world's Places shelf and answers yes/no for each romance or love Moods
 shelf, from their names and descriptions, and the picture is linked to the
 ones it is sure of (confidence or yes probability ≥ 0.8). World building,
 other Moods, Cast and Styles shelves are never auto-filed, and a group that
-already holds a shelf of the picture (picked by hand) is skipped. Fields:
+already holds a shelf of the picture (picked by hand) is skipped.
+An archived or hidden frame, a hidden Skill example, an art director selection
+or a reference in several worlds receives no automatic shelf choice. If there
+are no eligible questions the action skips the image read and records no
+filing. A move to another world invalidates an in-flight answer. Tagging
+dry runs do not start automatic filing. Fields:
 `ownerUserId`, `assetId`, `worldId`, `model`, `version`, `status`
 (done/error), `answers`, `addedFolderIds` (exactly the shelves it added),
 `error`, `filedAt`. Indexes: asset, owner + filedAt. Rule and questions:

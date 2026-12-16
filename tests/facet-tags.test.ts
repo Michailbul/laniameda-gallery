@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildFacetRequest, buildGeminiQuestions, compactAnswers, compactGeminiAnswers, decideFacetTags, FACET_QUESTIONS } from "../lib/facet-tags";
+import { buildGeminiQuestions, compactGeminiAnswers, decideFacetTags, FACET_QUESTIONS } from "../lib/facet-tags";
 
 const sure = (choice: string, confidence = 0.97) => ({ choice, confidence });
 const names = (tags: { name: string }[]) => tags.map((tag) => tag.name).sort();
@@ -88,21 +88,6 @@ describe("decideFacetTags", () => {
     ));
     expect(tags).toEqual(["three-quarter", "vehicle"]);
   });
-});
-
-test("the request asks every question once, in order, about one picture", () => {
-  const body = buildFacetRequest("AAAA");
-  expect(body.input[0]!.content[1]).toEqual({ type: "input_image", image_url: "data:image/jpeg;base64,AAAA", detail: "high" });
-  expect(body.questions).toHaveLength(Object.keys(FACET_QUESTIONS).length);
-  expect(body.questions[0]!.type).toBe("choice");
-});
-
-test("compactAnswers maps the ordered answers back to their keys", () => {
-  const keys = Object.keys(FACET_QUESTIONS);
-  const answers = keys.map((key) => key === "medium"
-    ? { choice: "render_3d", probability: 0.5, probabilities: [{ value: "render_3d", probability: 0.98765 }] }
-    : key === "horror" ? { probability: 0.9 } : {});
-  expect(compactAnswers(answers)).toEqual({ medium: { choice: "render_3d", confidence: 0.988 }, horror: { p: 0.9 } });
 });
 
 describe("Gemini Decision answers", () => {

@@ -52,7 +52,7 @@ describe("the picture check behind \"no …\" searches", () => {
     expect(jev.state).toEqual({ picture: "pic" });
   });
 
-  test("the tagger's model answers when it can", async () => {
+  test("Luna handles exclusions when available", async () => {
     const result = await callAsOwner(judgePictures)({} as never, { pictures, phrases: ["cars", "people"] });
     expect(result.model).toBe("gpt-6-luna");
     expect(result.judged).toEqual(pictures.map((picture) => ({ assetId: picture.assetId, probabilities: [0.9, 0.9] })));

@@ -12,6 +12,9 @@ export const SHELF_GROUPS = ["Places", "World building", "Moods"] as const;
 export type ShelfGroup = (typeof SHELF_GROUPS)[number];
 export type Shelf = { id: string; name: string; group: ShelfGroup; description?: string };
 
+export const shelvesEnabled = () =>
+  process.env.SHELF_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && Boolean(process.env.TYPESAFE_API_KEY?.trim());
+
 export const SHELF_MODEL = "jev-latest";
 export const SHELF_RULE_VERSION = 2;
 export const NONE = "none";
