@@ -3,12 +3,12 @@
 
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  KIND_LABEL, SECTION_LABEL, SECTION_SINGULAR, mediaUrl,
-  type FeedbackFilter, type FrameKind, type GridSize, type ReviewFolder, type ReviewMode, type ReviewSection, type ReviewStyle, type ReviewVersion, type Verdict,
+  SECTION_LABEL, SECTION_SINGULAR, mediaUrl,
+  type FeedbackFilter, type GridSize, type ReviewFolder, type ReviewSection, type ReviewStyle, type ReviewVersion, type Verdict,
 } from "@/lib/review-client";
 import { Faces, type Person } from "./people";
 import type { StyleMark } from "./Grid";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Menu, Plus } from "./icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "./icons";
 import { AllFoldersIcon, FolderIcon } from "./folder-icons";
 import { Floating, usePopover } from "./Floating";
 import { StyleTalk } from "./StyleTalk";
@@ -248,56 +248,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
 
 // ------------------------------------------------------------ top bar
 
-/** "Locations · Styles": the two ways to read a round. */
-export function ModeSwitch({ mode, folderLabel, onMode }: { mode: ReviewMode; folderLabel: string; onMode: (mode: ReviewMode) => void }) {
-  return (
-    <div className="rv-mode" role="group" aria-label="View the round by" data-tour="mode">
-      <button type="button" aria-pressed={mode === "folders"} onClick={() => onMode("folders")}>{folderLabel}</button>
-      <button type="button" aria-pressed={mode === "styles"} onClick={() => onMode("styles")}>Styles</button>
-    </div>
-  );
-}
-
-
-/**
- * "All · Stylistic · References": which kind of frame is on screen (Michael,
- * 10 Dec 2026). The art director also gets the eye: references hidden from
- * everyone else, or shown, kept on the project.
- */
-export function KindSwitch({ kind, counts, onKind, hidden, onHidden }: {
-  kind: FrameKind;
-  counts: Record<FrameKind, number>;
-  onKind: (kind: FrameKind) => void;
-  /** Owner only: references are hidden from producers and the director. */
-  hidden?: boolean;
-  onHidden?: (hidden: boolean) => void;
-}) {
-  return (
-    <div className="rv-mode rv-kind" role="group" aria-label="Kind of frame" data-tour="kind">
-      <button type="button" aria-pressed={kind === "all"} onClick={() => onKind("all")}>All</button>
-      <button type="button" aria-pressed={kind === "stylistic"} onClick={() => onKind("stylistic")} title="The looks · Midjourney and Niji">
-        {KIND_LABEL.final}<span className="c">{counts.stylistic}</span>
-      </button>
-      <button type="button" aria-pressed={kind === "references"} onClick={() => onKind("references")} title="Compositions, angles and details · Seedream">
-        {KIND_LABEL.concept}<span className="c">{counts.references}</span>
-      </button>
-      {onHidden ? (
-        <button
-          type="button"
-          className="eye"
-          data-off={hidden ? "" : undefined}
-          aria-pressed={Boolean(hidden)}
-          aria-label={hidden ? "References are hidden from producers. Show them." : "Producers see references. Hide them."}
-          title={hidden ? "Only you see references · click to show them to producers" : "Producers see references · click to hide them"}
-          onClick={() => onHidden(!hidden)}
-        >
-          {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 export const FILTER_SHORT: Record<FeedbackFilter, string> = {
   all: "All",
   liked: "Liked",
@@ -366,10 +316,6 @@ type TopBarProps = {
   onStyleVerdict?: (styleId: string, verdict: Verdict) => void;
   // The notification bell (top right corner).
   bell?: ReactNode;
-  // "Locations · Styles": the folder view or the style book.
-  modeSwitch?: ReactNode;
-  // "All · Stylistic · References".
-  kindSwitch?: ReactNode;
   /** Owner only: "+ New style" at the end of the carousel. */
   onNewStyle?: () => void;
   /** "How it works": plays the tour. */
@@ -432,7 +378,7 @@ function useCarousel(selected: string, count: number) {
 export const TopBar = memo(function TopBar(props: TopBarProps) {
   const {
     mediaBase, styles, style, allCount, onStyle, filter, filterCounts, onFilter, isOwner, directorName,
-    roundMessage, size, onSize, onMenu, menuLabel, onRemoveStyle, styleMarks, people, onStyleVerdict, bell, modeSwitch, kindSwitch, onNewStyle, onTour,
+    roundMessage, size, onSize, onMenu, menuLabel, onRemoveStyle, styleMarks, people, onStyleVerdict, bell, onNewStyle, onTour,
   } = props;
   const newStyle = onNewStyle ? (
     <button type="button" className="rv-style rv-style-new" onClick={onNewStyle}>
@@ -639,8 +585,6 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
         ) : null}
 
         <div className="rv-tools">
-          {kindSwitch}
-          {modeSwitch}
           {isOwner ? (
           <button
             type="button"
