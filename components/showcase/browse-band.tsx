@@ -94,7 +94,7 @@ function BrowseArchive({
       .flatMap((entry) => entry.tagIds);
     const curated = (menuFilters ?? [])
       // A pill that matches nothing public would dead-end the visitor.
-      .filter((entry) => entry.count > 0)
+      .filter((entry) => (entry.count ?? 0) > 0)
       .map<Pill | null>((entry) =>
         entry.kind === "tag" &&
         animationTagIds.length > 0 &&

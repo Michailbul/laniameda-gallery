@@ -1,3 +1,4 @@
+import { createMenuCountUpdater } from "./menuFilterCounts";
 import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -170,6 +171,7 @@ export const flattenSectionCollections = internalMutation({
     const report: Array<typeof reportEntryValidator.type> = [];
     const touchedParents = new Set<Id<"folders">>();
     const usageDelta = new Map<Id<"tags">, number>();
+    const updateCounts = createMenuCountUpdater(ctx);
     const now = Date.now();
 
     for (const folder of folders) {
@@ -226,7 +228,9 @@ export const flattenSectionCollections = internalMutation({
         if (tagName && !(tagId && asset.tagIds.includes(tagId))) {
           tagged += 1;
           if (!dryRun && tagId) {
-            await ctx.db.patch(asset._id, { tagIds: [...asset.tagIds, tagId] });
+            const tagIds = [...asset.tagIds, tagId];
+            await updateCounts(asset, tagIds);
+            await ctx.db.patch(asset._id, { tagIds });
             await ctx.db.insert("assetTags", {
               assetId: asset._id,
               tagId,

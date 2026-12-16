@@ -1,3 +1,4 @@
+import { pendingMenuCount, scheduleMenuCounts } from "./menuFilterCounts";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -95,6 +96,7 @@ export const seedPresets = ownerMutation({
       if (!matches.has(key)) await ctx.db.insert("tags", { name: tag, normalized: normalizeTagName(tag), canonicalKey: key, usageCount: 0, source: "agent", category: "content_type" });
     }
     const ids: Id<"galleryPresets">[] = [];
+    let createdMenu = false;
     let sortOrder = Math.max(-1, ...menus.map((menu) => menu.sortOrder));
     for (const spec of specs) {
       const existing = presets.find((preset) => preset.normalizedName === spec.name.toLowerCase());
@@ -104,12 +106,14 @@ export const seedPresets = ownerMutation({
         // Exact one-tag predicates keep a preset from accidentally broadening.
         const menu = menus.find((entry) => entry.kind === "tag" && entry.tagNames?.length === 1 && canonicalTagKey(entry.tagNames[0]) === canonicalTagKey(tag));
         const now = Date.now();
-        const id = menu?._id ?? await ctx.db.insert("menuFilters", { ownerUserId: args.ownerUserId, label: tag === "game-view" ? "Game views" : tag[0].toUpperCase() + tag.slice(1), kind: "tag", tagNames: [tag], sortOrder: ++sortOrder, createdAt: now, updatedAt: now });
+        const id = menu?._id ?? await ctx.db.insert("menuFilters", { ownerUserId: args.ownerUserId, label: tag === "game-view" ? "Game views" : tag[0].toUpperCase() + tag.slice(1), kind: "tag", tagNames: [tag], ...pendingMenuCount, sortOrder: ++sortOrder, createdAt: now, updatedAt: now });
+        if (!menu) createdMenu = true;
         selectedFilterIds.push(id);
       }
       const now = Date.now();
       ids.push(await ctx.db.insert("galleryPresets", { ownerUserId: args.ownerUserId, name: spec.name, normalizedName: spec.name.toLowerCase(), filters: { selectedFilterIds, excludedFilterIds: [], onlyLiked: false, includeSkills: false, flattenStacks: false, sortOrder: "newest" }, createdAt: now, updatedAt: now }));
     }
+    if (createdMenu) await scheduleMenuCounts(ctx, args.ownerUserId);
     return ids;
   },
 });

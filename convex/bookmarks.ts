@@ -1,3 +1,4 @@
+import { createMenuCountUpdater } from "./menuFilterCounts";
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
@@ -296,18 +297,18 @@ export const linkAssetsToBookmark = internalMutation({
       throw new ConvexError("Bookmark not found.");
     }
     const linked: Id<"assets">[] = [];
+    const updateCounts = createMenuCountUpdater(ctx);
     for (const assetId of dedupeIds(args.assetIds)) {
       const asset = await ctx.db.get(assetId);
       if (!asset || !canActorAccessOwnerUserId(args.ownerUserId, asset.ownerUserId)) continue;
       const missingTagIds = args.tagIds.filter((tagId) => !asset.tagIds.includes(tagId));
       if (asset.bookmarkId !== bookmark._id || missingTagIds.length > 0) {
-        await ctx.db.patch(asset._id, {
-          bookmarkId: bookmark._id,
-          tagIds: [...asset.tagIds, ...missingTagIds],
-        });
+        const tagIds = [...asset.tagIds, ...missingTagIds];
+        await ctx.db.patch(asset._id, { bookmarkId: bookmark._id, tagIds });
+        await updateCounts(asset, tagIds);
         await bumpTagUsage(ctx, missingTagIds, 1);
       }
-      // Tag filters and their counts read the assetTags join rows, so every
+      // Tag searches read the assetTags join rows, so every
       // given tag needs its row (also repaired here if one is missing).
       const tagLinks = await ctx.db
         .query("assetTags")

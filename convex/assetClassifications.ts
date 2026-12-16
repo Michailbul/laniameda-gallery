@@ -1,3 +1,4 @@
+import { createMenuCountUpdater, updateMenuCounts } from "./menuFilterCounts";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -88,7 +89,9 @@ export const saveClassification = internalMutation({
         addedNames.push(facet.name);
       }
       if (fresh.length > 0) {
-        await ctx.db.patch(asset._id, { tagIds: [...asset.tagIds, ...fresh] });
+        const tagIds = [...asset.tagIds, ...fresh];
+        await updateMenuCounts(ctx, asset, tagIds);
+        await ctx.db.patch(asset._id, { tagIds });
         await bumpTagUsage(ctx, fresh, 1);
         added.push(...fresh);
       }
@@ -115,6 +118,7 @@ export const undoClassificationTags = internalMutation({
   args: { assetIds: v.array(v.id("assets")) },
   returns: v.number(),
   handler: async (ctx, args) => {
+    const updateCounts = createMenuCountUpdater(ctx);
     let removed = 0;
     for (const assetId of args.assetIds.slice(0, 200)) {
       const row = await rowOf(ctx, assetId);
@@ -123,7 +127,9 @@ export const undoClassificationTags = internalMutation({
       const drop = new Set(row.addedTagIds as string[]);
       const links = await ctx.db.query("assetTags").withIndex("by_asset", (q) => q.eq("assetId", assetId)).collect();
       for (const link of links) if (drop.has(link.tagId)) await ctx.db.delete(link._id);
-      await ctx.db.patch(assetId, { tagIds: asset.tagIds.filter((id) => !drop.has(id)) });
+      const tagIds = asset.tagIds.filter((id) => !drop.has(id));
+      await updateCounts(asset, tagIds);
+      await ctx.db.patch(assetId, { tagIds });
       await bumpTagUsage(ctx, row.addedTagIds, -1);
       removed += row.addedTagIds.length;
       await ctx.db.patch(row._id, { addedTagIds: [] });
@@ -167,6 +173,7 @@ export const dropRetiredTags = internalMutation({
       if (tag) retired.add(tag._id);
     }
     const page = await ctx.db.query("assetClassifications").paginate({ cursor: args.cursor ?? null, numItems: 200 });
+    const updateCounts = createMenuCountUpdater(ctx);
     let removed = 0;
     for (const row of page.page) {
       const drop = row.addedTagIds.filter((id) => retired.has(id));
@@ -176,7 +183,9 @@ export const dropRetiredTags = internalMutation({
       if (asset) {
         const links = await ctx.db.query("assetTags").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).collect();
         for (const link of links) if (dropSet.has(link.tagId)) await ctx.db.delete(link._id);
-        await ctx.db.patch(asset._id, { tagIds: asset.tagIds.filter((id) => !dropSet.has(id)) });
+        const tagIds = asset.tagIds.filter((id) => !dropSet.has(id));
+        await updateCounts(asset, tagIds);
+        await ctx.db.patch(asset._id, { tagIds });
         await bumpTagUsage(ctx, drop, -1);
         removed += drop.length;
       }

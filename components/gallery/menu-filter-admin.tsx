@@ -418,7 +418,7 @@ function MenuFilterRow({
           ))}
         </select>
       )}
-      <span style={{ ...GHOST_LABEL, marginLeft: "auto" }}>{entry.count}</span>
+      <span style={{ ...GHOST_LABEL, marginLeft: "auto" }}>{entry.count ?? "…"}</span>
       <div className="flex items-center gap-1">
         <button
           type="button"

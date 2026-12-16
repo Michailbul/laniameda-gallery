@@ -1,3 +1,4 @@
+import { createMenuCountUpdater, updateMenuCounts } from "./menuFilterCounts";
 import { assertSingleWorld, assetFolderIds as worldAssetFolderIds, journalAssetMembership, recordWorldChange, worldsOfFolders } from "./worldCore";
 import {
   internalMutation,
@@ -242,6 +243,7 @@ export const replaceAssetTagLinks = async (
   tagIds: Id<"tags">[],
 ) => {
   const nextTagIds = dedupeIds(tagIds);
+  await updateMenuCounts(ctx, asset, nextTagIds);
   await bumpTagUsage(ctx, asset.tagIds, -1);
   await bumpTagUsage(ctx, nextTagIds, 1);
 
@@ -634,6 +636,7 @@ const mergeRepeatedSaveMetadata = async (
       createdAt: asset.createdAt,
     });
   }
+  await updateMenuCounts(ctx, asset, [...asset.tagIds, ...extraTagIds]);
   await bumpTagUsage(ctx, extraTagIds, 1);
 };
 
@@ -829,6 +832,7 @@ const createAssetDefinition = {
       await addAssetFolderLink(ctx, ownerUserId, assetId, args.folderId);
     }
 
+    await updateMenuCounts(ctx, { ownerUserId, tagIds: [] }, tagIds);
     await bumpTagUsage(ctx, tagIds, 1);
     if (args.promptId) {
       await syncPromptAssetPack(ctx, {
@@ -1431,23 +1435,7 @@ export const updateAssetMetadata = ownerMutation({
     // (previously this replaced/cleared the alias while links drifted).
     await setPrimaryAssetFolder(ctx, ownerUserId, asset, args.folderId);
 
-    await bumpTagUsage(ctx, asset.tagIds, -1);
-    await bumpTagUsage(ctx, tagIds, 1);
-
-    const links = await ctx.db
-      .query("assetTags")
-      .withIndex("by_asset", (q) => q.eq("assetId", args.assetId))
-      .collect();
-    for (const link of links) {
-      await ctx.db.delete(link._id);
-    }
-    for (const tagId of tagIds) {
-      await ctx.db.insert("assetTags", {
-        assetId: args.assetId,
-        tagId,
-        createdAt: asset.createdAt,
-      });
-    }
+    await replaceAssetTagLinks(ctx, asset, tagIds);
 
     await ctx.scheduler.runAfter(0, reindexAssetAction, {
       assetId: args.assetId,
@@ -3735,6 +3723,7 @@ export const addAssetTags = ownerMutation({
 
     const nextTagIds = [...asset.tagIds, ...newTagIds];
     await ctx.db.patch(asset._id, { tagIds: nextTagIds });
+    await updateMenuCounts(ctx, asset, nextTagIds);
     await bumpTagUsage(ctx, newTagIds, 1);
     for (const tagId of newTagIds) {
       await ctx.db.insert("assetTags", {
@@ -3968,6 +3957,7 @@ const setTagPresenceOnAsset = async (
   args: { ownerUserId: string; assetId: Id<"assets"> },
   tagName: string,
   present: boolean,
+  updateCounts = createMenuCountUpdater(ctx),
 ): Promise<Id<"assets">> => {
   const ownerUserId = args.ownerUserId.trim();
   if (!ownerUserId) {
@@ -4006,7 +3996,9 @@ const setTagPresenceOnAsset = async (
     if (asset.tagIds.includes(tag._id)) {
       return asset._id;
     }
-    await ctx.db.patch(asset._id, { tagIds: [...asset.tagIds, tag._id] });
+    const tagIds = [...asset.tagIds, tag._id];
+    await updateCounts(asset, tagIds);
+    await ctx.db.patch(asset._id, { tagIds });
     await bumpTagUsage(ctx, [tag._id], 1);
     const existingLinks = await ctx.db
       .query("assetTags")
@@ -4027,9 +4019,9 @@ const setTagPresenceOnAsset = async (
   if (!tag || !asset.tagIds.includes(tag._id)) {
     return asset._id;
   }
-  await ctx.db.patch(asset._id, {
-    tagIds: asset.tagIds.filter((id) => id !== tag!._id),
-  });
+  const remaining = asset.tagIds.filter((id) => id !== tag!._id);
+  await updateCounts(asset, remaining);
+  await ctx.db.patch(asset._id, { tagIds: remaining });
   await bumpTagUsage(ctx, [tag._id], -1);
   const assetLinks = await ctx.db
     .query("assetTags")
@@ -4118,6 +4110,7 @@ export const bulkSetAssetTagState = ownerMutation({
       );
     }
 
+    const updateCounts = createMenuCountUpdater(ctx);
     let updatedCount = 0;
     let skippedCount = 0;
     for (const assetId of uniqueAssetIds) {
@@ -4131,6 +4124,7 @@ export const bulkSetAssetTagState = ownerMutation({
         { ownerUserId: args.ownerUserId, assetId },
         tagName,
         args.present,
+        updateCounts,
       );
       updatedCount += 1;
     }
@@ -4178,6 +4172,7 @@ export const bulkAssignAssetType = ownerMutation({
       if (tag) tagByAlias.set(alias, tag);
     }
 
+    const updateCounts = createMenuCountUpdater(ctx);
     let updatedCount = 0;
     let skippedCount = 0;
     for (const assetId of uniqueAssetIds) {
@@ -4202,6 +4197,7 @@ export const bulkAssignAssetType = ownerMutation({
           { ownerUserId, assetId },
           alias,
           false,
+          updateCounts,
         );
       }
       await setTagPresenceOnAsset(
@@ -4209,6 +4205,7 @@ export const bulkAssignAssetType = ownerMutation({
         { ownerUserId, assetId },
         args.assetType,
         true,
+        updateCounts,
       );
       updatedCount += 1;
     }
@@ -4688,6 +4685,7 @@ export const deleteAssetCascade = async (ctx: MutationCtx, asset: Doc<"assets">,
   if (packId) {
     await reconcileAssetPackMembership(ctx, packId);
   }
+  await updateMenuCounts(ctx, asset, []);
   await bumpTagUsage(ctx, dedupeIds(asset.tagIds), -1);
   await ctx.scheduler.runAfter(0, reindexAssetAction, {
     assetId: asset._id,
@@ -5336,6 +5334,7 @@ export const mergeDuplicateAssets = internalMutation({
 
     if (nextTagIds.size !== keeper.asset.tagIds.length) {
       patch.tagIds = Array.from(nextTagIds) as Id<"tags">[];
+      await updateMenuCounts(ctx, keeper.asset, patch.tagIds);
     }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(keeper.asset._id, patch);
