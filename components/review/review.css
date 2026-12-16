@@ -1654,12 +1654,6 @@ body:has([data-realm="fantasies"]) { background: #100d18; }
 /* ------------------------------------------------------------ stylistic · references (Michael, 10 Dec 2026)
    The kind switch sits next to the mode switch in the same pill language;
    the art director's eye at its end keeps references from everyone else. */
-.rv-kind button { display: inline-flex; align-items: center; gap: 6px; }
-.rv-kind .c { font: 500 9.5px/1 var(--mono); letter-spacing: 0; opacity: 0.55; }
-.rv-kind button[aria-pressed="true"] .c { opacity: 0.7; }
-.rv-kind .eye { width: 28px; padding: 0; justify-content: center; margin-left: 2px; color: var(--muted); }
-.rv-kind .eye[data-off] { color: var(--glow); background: rgba(232, 168, 56, 0.12); }
-.rv-kind .eye[aria-pressed="true"] { background: rgba(232, 168, 56, 0.12); color: var(--glow); }
 .rv-band-h .hid { font: 500 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--glow); }
 .rv-band-h .hid::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--glow); vertical-align: 1px; }
 
@@ -1736,5 +1730,4 @@ textarea.rv-input { resize: vertical; min-height: 64px; }
 .rv-pick-empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; font: 500 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
 @media (max-width: 720px) {
   .rv-ad-where { grid-template-columns: 1fr; }
-  .rv-kind .c { display: none; }
-}
+  }

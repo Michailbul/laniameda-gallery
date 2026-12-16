@@ -7,12 +7,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 import {
   LIST_COLORS, LIST_KEYS, SECTION_LABEL, SECTION_SINGULAR, downloadFrames, copyText, emptyLists, isTyping, kindShows, plural, readLists,
   readViewState, reviewBase, slugOf, thumbAtLeast, writeLists, writeViewState,
-  type FeedbackFilter, type FrameKind, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem, type ReviewMode,
+  type FeedbackFilter, type FrameKind, type GridSize, type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewItem,
   type ReviewPage, type ReviewSection, type ReviewVersion, type Verdict, type ViewState,
 } from "@/lib/review-client";
 import { reviewTheme } from "@/lib/review-theme";
 import { Grid, type GridGroup, type StyleMark, type TileAction, type TileMark } from "./Grid";
-import { FRAMES_DRAG, KindSwitch, ModeSwitch, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
+import { FRAMES_DRAG, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
 import { Plus } from "./icons";
 import { Milestones } from "./Milestones";
 import { ReviewRecipe } from "./Recipe";
@@ -413,13 +413,18 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   // Styles are Michael's alone (16 Dec 2026: "drop the styles concept for
   // the directors, it confuses; for them just images"). Anyone else reads
   // frames by place: no style book, no kinds, no filters, no style headings.
+  // Michael keeps the style cards and the Show filter. The Locations ·
+  // Styles and All · Stylistic · References switches are gone for everyone
+  // (16 Dec 2026: "it doesn't do anything, illogical and confusing"): places
+  // come from the left nav, a style from its card.
   const stylesOn = isOwner;
-  const view = useMemo<ViewState>(
-    () => (stylesOn || (rawView.mode === "folders" && !rawView.style && rawView.kind === "all" && rawView.filter === "all")
+  const view = useMemo<ViewState>(() => {
+    const plain = rawView.mode === "folders" && rawView.kind === "all";
+    if (stylesOn) return plain ? rawView : { ...rawView, mode: "folders", kind: "all" };
+    return plain && !rawView.style && rawView.filter === "all"
       ? rawView
-      : { ...rawView, mode: "folders", style: "", kind: "all", filter: "all" }),
-    [rawView, stylesOn],
-  );
+      : { ...rawView, mode: "folders", style: "", kind: "all", filter: "all" };
+  }, [rawView, stylesOn]);
   const pushNext = useRef(false);
   const pushedOpen = useRef(false);
   // The address names a round only when it is not the current one.
@@ -520,18 +525,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [scope, page.styles, index, isArchived]);
 
   const styleScoped = useMemo(() => (style ? scope.filter((item) => item.styleId === style.id) : scope), [scope, style]);
-  // Stylistic or references (Michael, 10 Dec 2026): counted before the kind
-  // is applied, so the switch reads how many of each are on screen.
-  const kindCounts = useMemo(() => {
-    const counts: Record<FrameKind, number> = { all: 0, stylistic: 0, references: 0 };
-    for (const item of styleScoped) {
-      if (isArchived(item.assetId)) continue;
-      counts.all += 1;
-      if (item.stage === "concept") counts.references += 1;
-      else counts.stylistic += 1;
-    }
-    return counts;
-  }, [styleScoped, isArchived]);
   const styled = useMemo(
     () => (view.kind === "all" ? styleScoped : styleScoped.filter((item) => kindShows(view.kind, item.stage))),
     [styleScoped, view.kind],
@@ -657,19 +650,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     return [{ key: "frames", items: visible }];
   }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle]);
 
-  // Every group splits into References (Seedream compositions and details)
-  // and Stylistic (Midjourney / Niji looks) (Michael, 8 and 10 Dec 2026; first
-  // only Locations). The order is stable inside a kind, so the open view and
-  // the keys step through the same bands. One kind on screen needs no bands.
-  const groups = useMemo<GridGroup[]>(() => {
-    if (!stylesOn || view.kind !== "all" || listView) return baseGroups;
-    const rank = (item: ReviewItem) => (item.stage === "concept" ? 0 : item.stage === "final" ? 1 : 2);
-    return baseGroups.map((group) => ({
-      ...group,
-      stages: true,
-      items: group.items.map((item, at) => ({ item, at })).sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at).map(({ item }) => item),
-    }));
-  }, [baseGroups, view.kind, listView, stylesOn]);
+  // One block of frames per section: the References / Stylistic split went
+  // with its headings (Michael, 16 Dec 2026).
+  const groups = baseGroups;
 
   // The open view steps through the style a frame was opened in.
   const bookScope = useMemo(() => {
@@ -952,13 +935,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     window.scrollTo({ top: 0 });
   }, [changeView]);
   const onFilter = useCallback((filter: FeedbackFilter) => changeView({ filter }), [changeView]);
-  const onMode = useCallback((mode: ReviewMode) => {
-    if (mode === view.mode) return;
-    setViewingList(null);
-    pushNext.current = true;
-    changeView({ mode, open: "" }, { clear: true });
-    window.scrollTo({ top: 0 });
-  }, [changeView, view.mode]);
   const onSize = useCallback((size: GridSize) => changeView({ size }), [changeView]);
 
   // ---------------------------------------------------------- tour (first visit)
@@ -986,11 +962,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       target: ".rv-nav, .rv-menu-btn",
       title: "Grouped by location",
       body: "Every place of the film, grouped by area. Pick one to see all its frames.",
-    },
-    {
-      target: '[data-tour="mode"]',
-      title: "Styles or locations",
-      body: "Two ways to read the same frames. Styles groups them by look, every place in the same order, so looks compare side by side. Locations groups them by place.",
     },
     {
       target: ".rv-styles",
@@ -1393,20 +1364,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, []);
 
   // ---------------------------------------------------------- art director: organise
-  // References hidden from everyone else, kept on the project; the switch
-  // answers at once and the live page settles it.
-  const setReferencesHiddenMutation = useMutation(api.review.setReferencesHidden);
-  const [hiddenOverride, setHiddenOverride] = useState<boolean | null>(null);
-  const referencesHidden = isOwner ? hiddenOverride ?? Boolean(page.project.referencesHidden) : false;
-  const onReferencesHidden = useCallback((hidden: boolean) => {
-    setHiddenOverride(hidden);
-    setReferencesHiddenMutation({ slug, hidden })
-      .then(() => toast(hidden
-        ? `References hidden · ${audience.name} and the producers see only stylistic frames`
-        : `References shown · ${audience.name} and the producers see them again`))
-      .catch((error) => toast(errorText(error), true))
-      .finally(() => setHiddenOverride(null));
-  }, [setReferencesHiddenMutation, slug, toast, audience.name]);
   const onKind = useCallback((kind: FrameKind) => {
     changeView({ kind });
     window.scrollTo({ top: 0 });
@@ -1660,19 +1617,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     line: group.line,
     items: group.items,
   }));
-  const modeFolderLabel = inFantasies ? (activeFantasyWorld ? "Folders" : "Worlds") : sectionLabel;
-  const modeSwitch = useMemo(
-    () => (stylesOn ? <ModeSwitch mode={view.mode} folderLabel={modeFolderLabel} onMode={onMode} /> : null),
-    [stylesOn, view.mode, modeFolderLabel, onMode],
-  );
-  // The kind switch shows once there is a choice: references on screen, or
-  // always for the art director (his eye hides them from everyone else).
-  const kindSwitch = useMemo(
-    () => (stylesOn
-      ? <KindSwitch kind={view.kind} counts={kindCounts} onKind={onKind} hidden={referencesHidden} onHidden={isOwner ? onReferencesHidden : undefined} />
-      : null),
-    [stylesOn, isOwner, kindCounts, view.kind, onKind, referencesHidden, onReferencesHidden],
-  );
   // Where Add frames lands by default: the folder and style on screen, the kind shown.
   const addDefaults = {
     folderId: folder?.id ?? activeFantasyWorld?.folders[0]?.id ?? index.folders.find((row) => row.section === view.section)?.id,
@@ -1737,8 +1681,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           people={people}
           onStyleVerdict={canVote ? applyStyleVerdict : undefined}
           bell={isPreview ? undefined : bell}
-          modeSwitch={modeSwitch}
-          kindSwitch={kindSwitch}
           onNewStyle={isOwner ? onNewStyle : undefined}
           onTour={startTour}
         />
