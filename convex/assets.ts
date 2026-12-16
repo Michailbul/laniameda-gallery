@@ -23,6 +23,7 @@ import {
   normalizeTagName,
 } from "./helpers";
 import { ANIMATION_TAG_KEY, PIECE_TYPE_KEYS, type Medium, type PieceType } from "./tagFilters";
+import { archiveEntryOf, archiveFromWorld, restoreAsset } from "./assetArchiveCore";
 import { ensureFolderOwnership, recountFolderMembers } from "./folderHelpers";
 import { publicCollectionCountsReady, syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { mergedStream, stream, type QueryStream } from "convex-helpers/server/stream";
@@ -3404,6 +3405,7 @@ export const bulkSetAssetCuration = mutation({
     isPublic: v.boolean(),
     isFeatured: v.optional(v.boolean()),
     adminSecret: v.string(),
+    worldArchive: v.optional(v.boolean()),
   },
   returns: v.object({
     updatedCount: v.number(),
@@ -3449,11 +3451,24 @@ export const bulkSetAssetCuration = mutation({
     const updatedAssetIds: Id<"assets">[] = [];
     const missingAssetIds: Id<"assets">[] = [];
 
+    const touched = new Set<Id<"folders">>();
     for (const assetId of uniqueAssetIds) {
       const asset = await ctx.db.get(assetId);
       if (!asset) {
         missingAssetIds.push(assetId);
         continue;
+      }
+
+      if (args.worldArchive) {
+        if (!asset.ownerUserId || !canActorAccessOwnerUserId(actorUserId, asset.ownerUserId)) {
+          throw new ConvexError("Only the owner can archive a world asset.");
+        }
+        if (nextIsPublic) {
+          const entry = await archiveEntryOf(ctx, assetId);
+          if (entry?.worldPlacement) await restoreAsset(ctx, entry, touched);
+        } else {
+          await archiveFromWorld(ctx, asset.ownerUserId, asset, touched);
+        }
       }
 
       const nextIsFeatured =
@@ -3473,6 +3488,7 @@ export const bulkSetAssetCuration = mutation({
       updatedAssetIds.push(assetId);
     }
 
+    await recountFolderMembers(ctx, touched);
     return {
       updatedCount: updatedAssetIds.length,
       skippedCount: missingAssetIds.length,

@@ -1333,7 +1333,12 @@ Owner gallery hotkeys apply to the hovered frame or the current expanded pack me
 frame from its world page (`worldPageHiddenReason: "Archived (D)"`). Archive is
 soft and has no timer: the asset stays dimmed and recoverable from the Archive
 tray for as long as it is there. D again, double-click or Restore deletes the
-ticket and undoes only archive's own world-page hide. The only way an archived
+ticket and undoes only archive's own world-page hide. World-page archives
+also store the original world, primary folder and dated shelf links in
+`worldPlacement`. They detach those links until restore. Shared collections
+stay linked. A later move to another world takes precedence on restore.
+Portfolio drop and restore opt into this via `bulkSetAssetCuration.worldArchive`.
+Ordinary publication changes leave memberships alone. The only way an archived
 frame is deleted is **Delete for good** in the tray (`assetReview:purge`, at most
 25 per call, archived frames only), Michael's explicit cleanup; each delete is
 journaled (`via: archive.purge`). Until 7 Nov 2026 D scheduled a hard delete after

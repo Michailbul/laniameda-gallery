@@ -7200,6 +7200,7 @@ export function GalleryDashboard({
                     markedAssetIds={moodboardPick ? pickOnBoardIds : undefined}
                     markedLabel="On board"
                     showPublicBadge={galleryScope === "mine"}
+                    cleanCollection={Boolean(activeCollectionFolder)}
                     onEndReached={last ? loadNextGridPage : undefined}
                     zoom={gridZoom}
                   />

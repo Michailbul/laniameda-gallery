@@ -301,7 +301,7 @@ export function useWorldOwner({
         }
         setArchivedIds(new Set(now.archivedIds).add(id));
         markPaint(startedAt);
-        void archive({ ownerUserId, assetId: id as Id<"assets"> })
+        void archive({ ownerUserId, assetId: id as Id<"assets">, worldPage: true })
           .then(() => setNotice("Archived · D or double-click restores"))
           .catch(() => {
             setArchivedIds((current) => {

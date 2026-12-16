@@ -5,7 +5,7 @@ import { signedOwnerMutation, signedOwnerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
 import { deleteAssetCascade } from "./assets";
-import { archiveAsset, archiveEntryOf, restoreAsset } from "./assetArchiveCore";
+import { archiveAsset, archiveFromWorld, archiveEntryOf, restoreAsset } from "./assetArchiveCore";
 
 /**
  * Archive (D on a board) is soft: the frame grays out, sits in the Archive
@@ -26,13 +26,13 @@ const archivedAtOf = (entry: Doc<"assetArchive">) =>
   entry.archivedAt ?? entry._creationTime;
 
 export const archive = signedOwnerMutation({
-  args: { ownerUserId: v.string(), assetId: v.id("assets") },
+  args: { ownerUserId: v.string(), assetId: v.id("assets"), worldPage: v.optional(v.boolean()) },
   returns: v.number(),
-  handler: async (ctx, { ownerUserId, assetId }) => {
+  handler: async (ctx, { ownerUserId, assetId, worldPage }) => {
     const asset = await ctx.db.get(assetId);
     if (!asset || !canActorAccessOwnerUserId(ownerUserId, asset.ownerUserId))
       throw new ConvexError("Asset not found.");
-    return await archiveAsset(ctx, ownerUserId, asset);
+    return worldPage ? await archiveFromWorld(ctx, ownerUserId, asset) : await archiveAsset(ctx, ownerUserId, asset);
   },
 });
 
