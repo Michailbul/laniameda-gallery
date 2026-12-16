@@ -13,9 +13,11 @@ bun run typecheck
 ```
 
 Next runs on localhost:3317. Canonical cloud Convex is dev:perfect-buffalo-375,
-serving real gallery data. The sanitized bun run convex:dev command is cloud work;
-only run a schema/function push when authorized. Explicit isolated local-backend
-work must select its own mode. Check inherited CONVEX_* env before any backend run.
+serving real gallery data. Check inherited CONVEX_* variables, the target
+and concurrent worktrees. Ship the requested backend changes with
+`bun scripts/convex-dev.ts --once --env-file <protected-env-file>` and
+verify the live result. Routine releases need no extra confirmation.
+`bun run convex:dev` starts the local backend.
 
 ## One instruction package
 
@@ -48,9 +50,7 @@ to iterate/fetch/filter complete pages instead of writing a new auth/HTTP bridge
 
 Contract changes update skill refs and data-model.md in the same change. Run
 lint/tests and relevant type/runtime checks; generated types must match backend
-functions/schema. Keep implementation docs on the feature branch. Do not publish
-until the concrete changes are tested and the current user authorization covers
-the push/deployment. Verify cloud tools after publication; passing local tests
-does not update an installed plugin or a remote website.
+functions/schema. Keep implementation docs on the feature branch. Ship tested changes within the requested scope.
+Verify the live backend, hosted tools and installed client separately.
 
 See MCP_AGENT_ACCESS.md, AUTH.md and ENV_MATRIX.md for current boundaries.

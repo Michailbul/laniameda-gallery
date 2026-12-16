@@ -53,12 +53,12 @@ describe("paged grid search", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
   });
   afterEach(() => {
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   test("scrolling reads every ranked hit, once, in order", async () => {
@@ -151,7 +151,7 @@ describe("a search said in steps", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
     embedded.length = 0;
     global.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const text = (JSON.parse(String(init?.body)) as { content: { parts: Array<{ text: string }> } })
@@ -166,7 +166,7 @@ describe("a search said in steps", () => {
     global.fetch = originalFetch;
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   const makeStepCtx = () => ({

@@ -1,14 +1,7 @@
-// Gemini Decision 1 (Google's decision model, 11 Nov 2026): typed questions
-// about text, pictures and video, answered with calibrated probabilities.
-// One HTTPS call, media passed by public URL, so it needs no Node runtime and
-// no image conversion. Docs: https://aistudio.google.com/docs/decisions-api
-//
-// Measured on the gallery (12 Nov 2026): about 0.9 s a call, 60 calls at once
-// in about 1.5 s, ~650 tokens for a picture at low resolution plus its words
-// and two questions, $0.10 per million input tokens (about $0.00007 a piece).
-
+// Gemini Decision 2. Keep the model used for requests, relevance caching and
+// classification records together. https://aistudio.google.com/docs/decisions-api
 const API_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-export const GEMINI_DECISION_MODEL = "gemini-decision-1";
+export const GEMINI_DECISION_MODEL = "gemini-decision-2";
 
 export type DecisionQuestion =
   | { type: "noul"; instructions: string; criteria?: { true_description: string; false_description: string } }
@@ -30,8 +23,11 @@ export type DecisionInput =
 export class DecisionUnavailable extends Error {}
 
 export const geminiDecisionEnabled = () =>
-  Boolean(process.env.GEMINI_API_KEY?.trim()) &&
+  Boolean(process.env.GEMINI_API_KEY_AIPRO?.trim()) &&
   process.env.GEMINI_DECISIONS_ENABLED?.trim().toLowerCase() !== "false";
+
+export const tagsEnabled = () =>
+  process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && geminiDecisionEnabled();
 
 const IMAGE_TYPES: Array<[RegExp, string]> = [
   [/\.png(?:$|[?#])/i, "image/png"],
@@ -64,8 +60,8 @@ export const askGeminiDecision = async (
   input: DecisionInput[],
   questions: Record<string, DecisionQuestion>,
 ): Promise<Record<string, DecisionAnswer> | null> => {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new DecisionUnavailable("GEMINI_API_KEY is not set.");
+  const key = process.env.GEMINI_API_KEY_AIPRO?.trim();
+  if (!key || !geminiDecisionEnabled()) throw new DecisionUnavailable("Gemini Decision is disabled or missing AI Pro credentials.");
   for (let attempt = 0; ; attempt += 1) {
     let response: Response;
     try {

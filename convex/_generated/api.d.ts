@@ -108,6 +108,7 @@ import type * as r2 from "../r2.js";
 import type * as r2_store from "../r2_store.js";
 import type * as r2_url from "../r2_url.js";
 import type * as review from "../review.js";
+import type * as reviewCacheCore from "../reviewCacheCore.js";
 import type * as reviewMail from "../reviewMail.js";
 import type * as reviewValidators from "../reviewValidators.js";
 import type * as runs from "../runs.js";
@@ -259,6 +260,7 @@ declare const fullApi: ApiFromModules<{
   r2_store: typeof r2_store;
   r2_url: typeof r2_url;
   review: typeof review;
+  reviewCacheCore: typeof reviewCacheCore;
   reviewMail: typeof reviewMail;
   reviewValidators: typeof reviewValidators;
   runs: typeof runs;

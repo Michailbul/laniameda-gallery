@@ -268,7 +268,7 @@ describe("describeAsset action", () => {
   afterEach(() => {
     global.fetch = originalFetch;
     delete process.env.AGENT_DESCRIPTIONS_ENABLED;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   const source = {
@@ -302,7 +302,7 @@ describe("describeAsset action", () => {
 
   test("describes the picture and saves it", async () => {
     process.env.AGENT_DESCRIPTIONS_ENABLED = "true";
-    process.env.GEMINI_API_KEY = "test-gemini-key-123";
+    process.env.GEMINI_API_KEY_AIPRO = "test-gemini-key-123";
     const calls: string[] = [];
     global.fetch = mock(async (input: string | URL | Request) => {
       const url = String(input);
@@ -342,7 +342,7 @@ describe("describeAsset action", () => {
 
   test("skips an image whose prompt already describes it, and still indexes it", async () => {
     process.env.AGENT_DESCRIPTIONS_ENABLED = "true";
-    process.env.GEMINI_API_KEY = "test-gemini-key-123";
+    process.env.GEMINI_API_KEY_AIPRO = "test-gemini-key-123";
     const fetchMock = mock(async () => new Response("unexpected", { status: 500 }));
     global.fetch = fetchMock as unknown as typeof fetch;
     const promptText =
@@ -374,7 +374,7 @@ describe("describeAsset action", () => {
 
   test("schedules a retry on rate limits", async () => {
     process.env.AGENT_DESCRIPTIONS_ENABLED = "true";
-    process.env.GEMINI_API_KEY = "test-gemini-key-123";
+    process.env.GEMINI_API_KEY_AIPRO = "test-gemini-key-123";
     global.fetch = mock(async (input: string | URL | Request) =>
       String(input).includes("thumb.webp")
         ? new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } })

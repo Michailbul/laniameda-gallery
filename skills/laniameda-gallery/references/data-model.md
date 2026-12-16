@@ -219,7 +219,7 @@ completes. The compact lookup and miss-only fallback are separate queries;
 fallback batches contain at most eight full documents to remain below database
 read limits even with large search text. This does not change agent search
 inputs, results, or permissions.
-Deployment and migration require separate authorization; see
+The data migration is separate from the backend release. See
 `agent-docs/SEMANTIC_READ_COST_MIGRATION.md` for rollout and verification.
 
 ## Pillars: legacy, leave unset
@@ -1169,8 +1169,11 @@ video poster), `createdAt`. Written a minute after ingest and by the backfill
 asset, owner. Read by the grid's Similar view and `find_similar_groups`.
 
 `pictureJudgments` also keeps the agents' relevance checks (phrase
-`relevance|<version>|<provider>|<hash of request and parts>|match` or `|whole`),
-so the same request about the same piece is asked once per model.
+`relevance|<version>|<model namespace>|<hash of request and parts>|match` or `|whole`),
+with separate keys for Gemini Decision 2 and Jev. Earlier Gemini scores are
+ignored. Verification checks the picture or video poster and the supplied
+words. Relevance says how well a piece answers this search, never whether
+the owner likes it.
 
 `pictureJudgments` holds what the Decisions model answered when a search
 asked about a picture ("does this show a car?"): `assetId`, `phrase`,
@@ -1178,12 +1181,13 @@ asked about a picture ("does this show a car?"): `assetId`, `phrase`,
 reads it before asking again. Internal; no agent tool writes it.
 
 `assetClassifications` holds what the auto-tagger answered about a picture
-(Jev / TypeSafe at `version` 1, OpenAI Decisions `gpt-6-luna` from version 2,
-2 Nov 2026): `ownerUserId`, `assetId`, `model`, `version`, `status`
+or video poster (Gemini Decision 2 for new classifications, with older
+answers retained under their original model and tag rule version): `ownerUserId`, `assetId`, `model`, `version`, `status`
 (done/error/no_image), `answers` (per question: `choice` + `confidence`, or a
 yes/no probability `p`), `addedTagIds` (exactly the tags it added),
 `classifiedAt`. Written about a second after ingest when the deployment sets
-`TAG_CLASSIFY_ENABLED=true` and `OPENAI_API_KEY`, before the first describe /
+`TAG_CLASSIFY_ENABLED=true` and `GEMINI_API_KEY_AIPRO` with `GEMINI_DECISIONS_ENABLED`
+unset or true, before the first describe /
 index, and by `tagClassify:backfillTags` (asks again any picture below the
 current version); deleted with the asset. Indexes: asset, owner +
 classifiedAt. The questions and the tag rule are in `lib/facet-tags.ts`: it
@@ -1412,3 +1416,17 @@ Thread messages have an optional `updatedAt` indexed by owner and thread so a
 writer failure on an earlier message also changes the revision. Existing
 messages keep their creation time for display. A single thread can be read
 with `omitBatches` to avoid scanning the owner's queue again.
+
+## Creative direction in the world API
+
+`open_world {world, direction: true}` is a private read. It returns WORLD.md,
+LEARNINGS.md, active named styles and up to eight recent frames. The sample
+uses the newest 24 ready marks, 48 swipes and 24 asset comments per owner
+identity, plus 16 recent answers per stack in the newest three open and
+three closed stacks for the world. The newest four signals per frame are
+shown. Check clipped text with `list_asset_comments` or `list_inbox_decisions`.
+Only current single-world members are eligible. Archives, hidden frames,
+agent replies, inspiration notes and the outside director's choices stay out.
+A pick is specific to its question. A keep records retention. An owner
+comment can be critical. No taste score, rule, task or generation is created.
+`open_world {world}` still returns the complete inventory.

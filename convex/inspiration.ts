@@ -446,16 +446,25 @@ export const listInspiration = ownerQuery({
     const limit = Math.min(L.page, Math.max(1, Math.floor(args.limit ?? 30)));
     const before = args.before;
     const tie = args.beforeTie;
-    const scanned = await readOwned(args.ownerUserId, (candidate) => ctx.db.query("inspirationSources")
-      .withIndex("by_owner_updatedAt", (q) => before === undefined
-        ? q.eq("ownerUserId", candidate)
-        : tie === undefined ? q.eq("ownerUserId", candidate).lt("updatedAt", before) : q.eq("ownerUserId", candidate).lte("updatedAt", before))
-      .order("desc").take(L.scan));
+    // Seek within the timestamp before fetching older rows. Filtering after
+    // take() would stall once the cursor is 300 items into one bulk import.
+    const scanned = await readOwned(args.ownerUserId, async (candidate) => {
+      const tied = before !== undefined && tie !== undefined
+        ? await ctx.db.query("inspirationSources").withIndex("by_owner_updatedAt", (q) =>
+          q.eq("ownerUserId", candidate).eq("updatedAt", before).lt("_creationTime", tie))
+          .order("desc").take(L.scan)
+        : [];
+      if (tied.length === L.scan) return tied;
+      const older = await ctx.db.query("inspirationSources")
+        .withIndex("by_owner_updatedAt", (q) => before === undefined
+          ? q.eq("ownerUserId", candidate) : q.eq("ownerUserId", candidate).lt("updatedAt", before))
+        .order("desc").take(L.scan - tied.length);
+      return [...tied, ...older];
+    });
     // Order = (updatedAt, _creationTime) descending, the index's own order;
     // the cursor is the pair, so equal timestamps page cleanly.
     const sorted = scanned
       .filter((row) => owns(args.ownerUserId, row))
-      .filter((row) => before === undefined || tie === undefined || row.updatedAt < before || row._creationTime < tie)
       .sort((a, b) => b.updatedAt - a.updatedAt || b._creationTime - a._creationTime);
     const review = args.review ?? "active";
     const category = args.category?.trim().toLowerCase();

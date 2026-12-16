@@ -138,16 +138,22 @@ all returns nothing.
 ### Checked results (`search_gallery`, since 12 Nov 2026)
 
 Every candidate, best ranked first, is asked by a decision model (Gemini
-Decision, else Jev) whether it is a good result for the whole request, and
-whether each `mustShow` statement holds. Kept: whole x weakest part >= 0.7
-(`tier: "match"`); `includeNear` adds whole >= 0.5 (`tier: "near"`). The check
+Decision 2, else Jev) whether it is a good result for the whole request, and
+whether each `mustShow` statement holds. A match needs whole × weakest part
+of at least 0.6 for Decision 2 with required parts, 0.7 for Jev or a
+whole-request check alone. With `includeNear`, weaker results with a whole
+score of at least 0.5 follow the matches as `tier: "near"`. The check
 reads 60–120 candidates a wave and stops once `limit` pieces match (240
-candidates at most) or, with `exhaustive`, reads every candidate. The reply is
+for a typical request, up to six times the requested limit for larger pages)
+or, with `exhaustive`, reads every ranked candidate. The reply is
 `{count, summary, results}`; `summary.mode` is `verified`, `ranked`
 (`verify: false`, or no model available) or `keyword` (search by meaning
-unavailable: keyword candidates, still checked). On 12 held-out searches graded
-by independent judges: 91% of returned pieces right, none wrong, against 58%
-for the unchecked top 24 (agent-docs/SEARCH_EVAL.md).
+unavailable). Check `summary.checked`, `unchecked` and `note` even in keyword
+mode. An unreadable or refused picture has no verdict and stays unchecked.
+A video is evaluated from its poster and text. Verify motion separately.
+Relevance measures the match to your request. Only the owner's choices
+and comments establish artistic preferences. See agent-docs/SEARCH_EVAL.md
+for the model-specific evaluation.
 
 Good `mustShow`: one fact a picture can show, each on its own. "castle on a
 hill" → `["a castle is a main subject", "the castle stands on a hill, cliff or

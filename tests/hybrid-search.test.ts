@@ -125,12 +125,12 @@ describe("hybrid searchAssets", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
   });
   afterEach(() => {
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   const hydrated: Record<string, Record<string, unknown>> = {
@@ -252,7 +252,7 @@ describe("text lane indexing", () => {
   test("a pixel-lane 429 still saves the text lane", async () => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
     const originalFetch = global.fetch;
     global.fetch = mock(async (input: string | URL | Request) => {
       const url = String(input);
@@ -306,7 +306,7 @@ describe("text lane indexing", () => {
       global.fetch = originalFetch;
       delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
       delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-      delete process.env.GEMINI_API_KEY;
+      delete process.env.GEMINI_API_KEY_AIPRO;
     }
   });
 
@@ -314,13 +314,13 @@ describe("text lane indexing", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
   });
   afterEach(() => {
     global.fetch = originalFetch;
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   test("an image asset gets a pixel embedding plus a text embedding, and reuses both", async () => {

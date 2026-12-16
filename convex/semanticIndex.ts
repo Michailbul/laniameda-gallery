@@ -518,9 +518,9 @@ const getSemanticEmbeddingDimensions = () => {
 };
 
 const getGeminiApiKey = () => {
-  const key = normalizeOptionalString(process.env.GEMINI_API_KEY);
+  const key = normalizeOptionalString(process.env.GEMINI_API_KEY_AIPRO);
   if (!key || key.length < 10) {
-    throw new Error("GEMINI_API_KEY is missing or invalid for semantic indexing.");
+    throw new Error("GEMINI_API_KEY_AIPRO is missing or invalid for semantic indexing.");
   }
   return key;
 };

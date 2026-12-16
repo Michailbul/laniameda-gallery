@@ -55,7 +55,7 @@
       </div>
       <div class="qe-seg" role="tablist" aria-label="Which system prompt" data-group="tool"></div>
       <div class="qe-world" hidden>
-        <p class="qe-hint">Added after the tool's own prompt for this world (the edit and Describe always; Grow on Dear Annete and Andromeda worlds).</p>
+        <p class="qe-hint">These notes apply only to the selected world. Choose a world in the moodboard dock to edit its notes here.</p>
         <div class="qe-seg" role="tablist" aria-label="World" data-group="world"></div>
       </div>
       <textarea class="qe-text" spellcheck="false" rows="16"></textarea>
@@ -161,7 +161,7 @@
       render();
     })));
     worldBox.hidden = !isWorld();
-    seg("world").replaceChildren(...defaults.WORLDS.map((world) => button(world.name, world.key === state.world, () => {
+    seg("world").replaceChildren(...defaults.worldsWith(state.world).map((world) => button(world.name, world.key === state.world, () => {
       state.world = world.key;
       chrome.storage.local.set({ [KEYS.world]: state.world });
       render();

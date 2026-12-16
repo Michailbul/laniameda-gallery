@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  fileWorldAssets, getWorldContext, listWorldChanges, listWorlds, markWorld, moveToWorld, readWorldDoc, saveWorldShelf,
+  fileWorldAssets, getWorldContext, getWorldDirection, listWorldChanges, listWorlds, markWorld, moveToWorld, readWorldDoc, saveWorldShelf,
   undoWorldChanges, worldDocHistory, writeWorldDoc,
 } from "../convex/worlds";
+import { worldOf } from "../convex/writerBrief";
 import { addMoodboardItems, createMoodboard, deleteMoodboard, updateMoodboard } from "../convex/moodboards";
 import { listProfiles, saveProfile } from "../convex/mjProfiles";
 import { saveStory } from "../convex/stories";
@@ -68,6 +69,84 @@ describe("world doc rules", () => {
 });
 
 describe("worlds", () => {
+  test("direction separates an owner comment from a ready frame, a confirmed keep and a specific pick", async () => {
+    const { ctx, db, asset, film, dear } = await setup();
+    const ready = await asset(film);
+    const kept = await asset(dear);
+    const picked = await asset(film);
+    const note = await asset(film);
+    await db.patch(ready, { superLikedAt: Date.now() });
+    await db.insert("swipeDestinations", { ownerUserId: owner, key: "film-portfolio", galleryWorldKey: "dear-annete" });
+    await db.insert("swipeDecisions", { ownerUserId: owner, assetId: kept, verb: "keep", from: "film-portfolio", at: Date.now() });
+    await db.insert("assetComments", { ownerUserId: owner, assetId: note, author: "owner", body: "Lighting only. Lose the hat.", createdAt: Date.now(), updatedAt: Date.now() });
+    const stackId = await db.insert("inboxStacks", { ownerUserId: owner, worldFolderId: dear, status: "closed", createdAt: Date.now() });
+    const cardId = await db.insert("inboxCards", { ownerUserId: owner, worldFolderId: dear, stackId, assetIds: [picked, ready], question: "Which sky?" });
+    const answer = await db.insert("inboxDecisions", { ownerUserId: owner, stackId, cardId, pickedAssetId: picked, choice: "winner", decidedAt: Date.now() });
+    const read = () => callAsOwner(getWorldDirection)(ctx, { ownerUserId: owner, world: "dear-annete" });
+    const result = await read();
+    expect(result.frames).toMatchObject([
+      { assetId: picked, signals: [{ kind: "picked", question: "Which sky?", stackId }] },
+      { assetId: note, signals: [{ kind: "comment", text: "Lighting only. Lose the hat." }] },
+      { assetId: kept, signals: [{ kind: "kept" }] },
+      { assetId: ready, signals: [{ kind: "ready" }] },
+    ]);
+    await db.patch(answer, { choice: undefined });
+    await db.patch(ready, { superLikedAt: undefined });
+    expect((await read()).frames.map((row) => row.assetId)).toEqual([note, kept]);
+  });
+
+  test("direction excludes archived, hidden, mixed-world, foreign, undone, deferred and inferred signals", async () => {
+    const { ctx, db, asset, film, daddy } = await setup();
+    const archived = await asset(film);
+    const hidden = await asset(film);
+    const foreign = await asset(film);
+    const agent = await asset(film);
+    const later = await asset(film);
+    const moved = await asset(film);
+    const undone = await asset(film);
+    await db.insert("assetArchive", { ownerUserId: owner, assetId: archived, archivedAt: Date.now() });
+    await db.patch(hidden, { worldPageHidden: true });
+    await db.patch(foreign, { ownerUserId: "another" });
+    for (const id of [archived, hidden, foreign, await asset(film, daddy), await asset(daddy)]) {
+      await db.patch(id, { superLikedAt: Date.now() });
+    }
+    await db.patch(agent, { starredAt: Date.now(), isPublic: true, isFeatured: true });
+    for (const [author, source] of [["agent", undefined], ["owner", "inspiration"]]) {
+      await db.insert("assetComments", { ownerUserId: owner, assetId: agent, author, source, body: "Do this", createdAt: Date.now(), updatedAt: Date.now() });
+    }
+    for (const [id, verb] of [[later, "keep"], [later, "later"], [moved, "keep"], [undone, "keep"], [foreign, "keep"]]) {
+      await db.insert("swipeDecisions", { ownerUserId: owner, assetId: id, verb, from: id === moved ? "daddy-issues" : undefined, at: Date.now(), undoneAt: id === undone ? Date.now() : undefined });
+    }
+    const result = await callAsOwner(getWorldDirection)(ctx, { ownerUserId: owner, world: "dear-annete" });
+    expect(result.frames).toEqual([]);
+    await expect(callAsOwner(getWorldDirection)({ ...ctx, auth: { getUserIdentity: async () => ({ subject: "another" }) } }, {
+      ownerUserId: owner, world: "dear-annete",
+    })).rejects.toThrow();
+  });
+
+  test("the writer leaves a shared recipe unnamed and trusts a unique, live saved frame in the requested world", async () => {
+    const { ctx, db, asset, dear, film, daddy } = await setup();
+    const command = "Square at dusk --profile abcdef --sref 123456::2";
+    const view = (frame?: string, world = "dear-annete") => callAsOwner(worldOf)(ctx, { ownerUserId: owner, command, world, frame });
+    const recipe = { parameters: command, moodboardIds: [], profileIds: [] };
+    const style = { ownerUserId: owner, worldFolderId: dear, status: "draft", lowers: [], raises: [], recipes: [recipe, recipe] };
+    await db.insert("worldStyles", { ...style, name: "One", shelfFolderId: film });
+    expect((await view()).style).toBe("One");
+    await db.insert("worldStyles", { ...style, name: "Two" });
+    expect((await view()).style).toBeUndefined();
+    const id = await asset(film);
+    const frame = "mj-948eeca6-2a7b-4bfe-bdb2-a026ddb47879-2.png";
+    await db.patch(id, { fileName: frame });
+    expect((await view(frame)).style).toBe("One");
+    expect((await view(frame, "daddy-issues")).style).toBeUndefined();
+    await db.insert("assetArchive", { ownerUserId: owner, assetId: id, archivedAt: Date.now() });
+    expect((await view(frame)).style).toBeUndefined();
+    await db.insert("worldStyles", { ...style, worldFolderId: daddy, name: "Another world" });
+    const tie = await callAsOwner(worldOf)(ctx, { ownerUserId: owner, command, world: "auto", fallbackWorld: "daddy-issues" });
+    expect(tie.world).toBeNull();
+    expect(tie.tie.sort()).toEqual(["DADDY ISSUES", "DEAR ANNETE"]);
+  });
+
   test("lists marked roots only and resolves a world by key, name or id", async () => {
     const { ctx, dear } = await setup();
     const worlds = await callAsOwner(listWorlds)(ctx, { ownerUserId: owner });

@@ -16,9 +16,17 @@ Each style is one record (`style:<id>`) with:
 | status | `draft` → `ready` (Michael's word only); `archived`; `merged` (set by merge_styles) |
 | shelf | The child collection (group Styles) holding its frames. Frames = the shelf's members |
 | covers | Up to 12 frames, in order; the first is its face in the carousel |
-| recipes | Up to 8, the first is the main one: gallery moodboards and Midjourney profiles in stack order, codes with no gallery record yet (`unknownCodes`), parameters, a copy-ready prompt template, how many frames it made, a note. Parameters are V8.2 only: `--v 8.1`, `--v 7` or older is saved and copied as `--v 8.2` (Michael, 15 Nov 2026: never v8.1) |
+| recipes | Up to 8, the first is the main one: gallery moodboards and Midjourney profiles in stack order, codes with no gallery record yet (`unknownCodes`), parameters, a copy-ready prompt template, how many frames it made, a note. New work defaults to `--v 9`. Niji 8 takes moodboards only. Use V8.2 only on request |
 | raises, lowers | What pushes the look up and what breaks it, with numbers when measured |
 | lock | The style lock story (`package_style`) holding the long recipe text |
+
+Use `open_world {world, direction: true}` for recent, world-specific picks.
+The full context's `styles` are moodboard tags. Its `worldStyles` are named
+looks and can include archived and merged records. Prefer the selected
+active style or the saved frame's unique shelf. Shared codes alone cannot
+choose between multiple looks. Read `get_style`, then `get_story {id: lock.id}`
+for the active lock text. A draft is a working recipe. Michael decides
+readiness and whether a frame's qualities should become a rule.
 
 The styles page shows it: `https://gallery.laniameda.com/w/<world>/styles[/<style slug>]`
 (`list_styles` and `get_style` return the `url`). Full width, no sidebar: every

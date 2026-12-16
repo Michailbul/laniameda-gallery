@@ -48,7 +48,7 @@ const codeNamer = (ctx: Ctx, owner: string) => {
   };
 };
 
-export const recipeViewsOf = async (ctx: Ctx, owner: string, style: Doc<"worldStyles">): Promise<RecipeView[]> => {
+export const recipeViewsOf = async (ctx: Ctx, owner: string, style: Doc<"worldStyles">, paramsOnly = false): Promise<RecipeView[]> => {
   const nameOf = codeNamer(ctx, owner);
   const out: RecipeView[] = [];
   for (const recipe of style.recipes) {
@@ -57,8 +57,9 @@ export const recipeViewsOf = async (ctx: Ctx, owner: string, style: Doc<"worldSt
     for (const id of recipe.moodboardIds) {
       const board = await ctx.db.get(id);
       const code = board?.mjCode ?? (board?.mjMoodboardId ? `m${board.mjMoodboardId}` : undefined);
-      if (board && code) {
+      if (board && code && canActorAccessOwnerUserId(owner, board.ownerUserId)) {
         boardCodes.push(code);
+        if (paramsOnly) continue;
         const thumbs: string[] = [];
         for (const item of await ctx.db.query("moodboardItems").withIndex("by_moodboard_position", (q) => q.eq("moodboardId", board._id)).take(3)) {
           const asset = await ctx.db.get(item.assetId);
@@ -71,13 +72,19 @@ export const recipeViewsOf = async (ctx: Ctx, owner: string, style: Doc<"worldSt
     const profileCodes: string[] = [];
     for (const id of recipe.profileIds) {
       const profile = await ctx.db.get(id);
-      if (profile) { profileCodes.push(profile.code); known.set(profile.code, { kind: "profile", name: profile.name }); }
+      if (profile && canActorAccessOwnerUserId(owner, profile.ownerUserId)) { profileCodes.push(profile.code); known.set(profile.code, { kind: "profile", name: profile.name }); }
     }
     const composed = composeRecipe({
       parameters: recipe.parameters, template: recipe.template,
       moodboardCodes: boardCodes, profileCodes, unknownCodes: recipe.unknownCodes,
     });
     if (!composed.params && !composed.prompt) continue;
+    // The writer only compares parameter lines. Avoid resolving the first
+    // three thumbnails and display names of every board in the world.
+    if (paramsOnly) {
+      out.push({ params: composed.params, codes: [] });
+      continue;
+    }
     const codes: RecipeView["codes"] = composed.srefs.map((code) => ({ code, flag: "sref" as const, kind: "sref" as const }));
     for (const code of composed.profiles) {
       const own = known.get(code);

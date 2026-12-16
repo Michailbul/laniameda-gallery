@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.1 (16 Dec 2026)
+
+- The dock passes the selected world to Quick Edit. Grow and Describe read local notes by the exact world key. Film notes stay out of 3D and Art Deco.
+
 ## 0.54.0 (16 Dec 2026)
 
 - Random now uses the selected level in the queue and supports worlds with moodboards alone. Boards saved by Midjourney ID are available alongside short codes.

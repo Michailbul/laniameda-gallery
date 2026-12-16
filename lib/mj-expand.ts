@@ -102,7 +102,7 @@ export const EXPAND_PRESETS: ExpandPreset[] = [
     brief: `Seven wide views of the place this frame is in, as one location set:
 (1) the establishing wide: the whole place from its open end,
 (2) the far-end wide: the camera at the far end of the place, facing its open end; describe what stands there as its own view,
-(3) the wide from a doorway or a corner: from inside an arch, a doorway or a corner, the frame edge dark and close,
+(3) a wide rear three-quarter view from a corner of the room with a wide lens,
 (4) the high wide: from an upper window or a roof, looking down across the whole place,
 (5) the establishing wide again at blue dusk or at night under wet lamplight: a new LIGHT LINE only, every architecture word identical,
 (6) the empty wide with one small figure: the establishing wide with the place empty but for one small distant person in a dark coat,
@@ -328,7 +328,7 @@ export type ExpandInput = {
   rules?: string;
   /** The world's files, already laid out (lib/writer-brief.ts composeBrief). */
   worldBrief?: string;
-  /** The world the brief belongs to: a dear-annete world adds its cinematic addendum. */
+  /** The world the brief belongs to: only the film world adds its live-action rules. */
   worldKey?: string;
   /** How the picture rides on each result, so the writer knows what it carries. */
   attach?: ExpandAttach;
@@ -342,9 +342,6 @@ const ATTACH_NOTES: Record<ExpandAttach, string> = {
   image: "THIS FRAME RIDES AS AN IMAGE PROMPT at the head of every result: it pulls the layout and content toward itself, so make each view clearly different in camera position and subject.",
   edit: "THIS FRAME GOES TO MIDJOURNEY'S EDIT MODEL with every result: the picture is edited toward your words and keeps its look. Write each prompt as the finished new picture, its new camera position or moment stated in the first sentence.",
 };
-
-/** Dear Annete worlds (dear-annete, dear-annete-art-deco …) get the cinematic addendum. */
-export const isDearAnnete = (worldKey?: string) => /^dear-annete/.test(worldKey ?? "");
 
 /** The art director's previous prompts, cleaned: links out, each capped, at most ten, empties and repeats dropped. */
 export function cleanPrevious(previous: string[] | undefined) {
@@ -364,12 +361,12 @@ export function cleanPrevious(previous: string[] | undefined) {
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
 export function buildExpandMessages({ image, sourceWords, lookNote, preset, idea, count, system, rules, worldBrief, worldKey, attach, previous }: ExpandInput) {
-  const dearAnnete = isDearAnnete(worldKey);
+  const film = worldKey === "dear-annete";
   const systemText = [
     rules?.trim() || EXPAND_SYSTEM_DEFAULT,
     GROW_LOCK,
     CHARACTER_SHEET_RULES,
-    dearAnnete ? `${DEAR_ANNETE_CINEMATIC}\n\nThis is a Dear Annete frame: real cinematography comes first. Every prompt reads as a frame from a real film shot in a real old Gothic town.` : "",
+    film ? `${DEAR_ANNETE_CINEMATIC}\n\nThis is a Dear Annete frame: real cinematography comes first. Every prompt reads as a frame from a real film shot in a real old Gothic town.` : "",
     worldBrief?.trim() ?? "",
     system?.trim() ? `Project rules (his own notes for this world):\n${system.trim().slice(0, EXPAND_LIMITS.system)}` : "",
   ].filter(Boolean).join("\n\n");

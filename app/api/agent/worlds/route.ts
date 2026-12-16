@@ -58,12 +58,28 @@ export async function POST(request: Request) {
 
     if (action === "open") {
       const input = worldOpenSchema.parse(body);
+      if (input.direction && !input.world) return NextResponse.json({ error: "Choose a world for its direction." }, { status: 400 });
       if (!input.world) {
         const worlds = await client.query(api.worlds.listWorlds, { ownerUserId });
         return NextResponse.json({
           count: worlds.length,
           worlds: worlds.map((world) => ({ ...world, url: galleryPageUrl({ kind: "world", world: world.key }) })),
           next: "open_world with a world key for its context. Shared shelves (ART, LOVE, DESIGN …) are not worlds; list_collections shows them.",
+        });
+      }
+      if (input.direction) {
+        const brief = await client.query(api.worlds.getWorldDirection, { ownerUserId, world: input.world });
+        const route = { kind: "world", world: brief.world.key } as const;
+        return NextResponse.json({
+          ...brief,
+          world: { ...brief.world, url: galleryPageUrl(route) },
+          frames: brief.frames.map((frame) => ({ ...frame, url: galleryPageUrl(route, frame.assetId) })),
+          guidance: [
+            "Current instructions come first. Use get_style for the chosen look, then get_story with lock.id for its active lock.",
+            "These are recent examples from bounded windows across the gallery and this world's Inbox. An empty sample says nothing about taste.",
+            "Ready means usable. Kept means retained. A pick answers its specific question. Read the owner’s words in context, including objections. Fetch clipped comments or questions in full before using them.",
+            "Suggest one reversible next step grounded in a specific choice. Never turn examples into style rules, start generation or publish from this read.",
+          ],
         });
       }
       const context = await client.query(api.worlds.getWorldContext, { ownerUserId, world: input.world, journalLimit: input.journalLimit });

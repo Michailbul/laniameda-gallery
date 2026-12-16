@@ -707,8 +707,8 @@ export default defineSchema({
     model: v.string(),
     judgedAt: v.number(),
   }).index("by_asset_phrase", ["assetId", "phrase"]),
-  // What the auto-tagger (Jev at version 1, gpt-6-luna from version 2)
-  // answered about a picture and the tags that added. One row per asset;
+  // Auto-tag answers and additions. The model field records the actual
+  // provider and version tracks the tag rules. One row per asset.
   // addedTagIds is exactly what undoClassificationTags takes back.
   // See lib/facet-tags.ts and convex/tagClassify.ts.
   assetClassifications: defineTable({

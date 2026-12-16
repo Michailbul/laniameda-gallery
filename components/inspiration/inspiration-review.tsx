@@ -35,13 +35,38 @@ function Notice({ text, tone = "ok" }: { text?: string; tone?: "ok" | "error" })
   return <p role="status" className="mt-2 text-[12px] leading-5" style={{ color: tone === "error" ? "var(--lm-status-error)" : "var(--lm-text-secondary)" }}>{text}</p>;
 }
 
-function NoteBox({ placeholder, onSave, hint, autoFocusOnHash }: { placeholder: string; onSave: (body: string, key: string) => Promise<unknown>; hint: string; autoFocusOnHash?: boolean }) {
+const referenceNotes = [
+  ["Just inspiration", "Keep this as inspiration only. Leave it out of project work unless I ask."],
+  ["Lighting only", "Only the lighting is a reference here."],
+  ["Framing only", "Only the framing is a reference here."],
+  ["Palette only", "Only the color palette is a reference here."],
+] as const;
+
+function NoteBox({ placeholder, onSave, hint, autoFocusOnHash, showShortcuts }: {
+  placeholder: string;
+  onSave: (body: string, key: string) => Promise<unknown>;
+  hint: string;
+  autoFocusOnHash?: boolean;
+  showShortcuts?: boolean;
+}) {
   const [body, setBody] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const intent = useIntent(useCallback((key: string) => onSave(body, key), [body, onSave]));
   useEffect(() => { if (autoFocusOnHash && typeof window !== "undefined" && window.location.hash === "#note") ref.current?.focus(); }, [autoFocusOnHash]);
+  const canPrefill = body === "" || referenceNotes.some(([, text]) => body === text);
+  const edit = (value: string) => { setBody(value); intent.reset(); };
   return <div>
-    <textarea ref={ref} value={body} onChange={(event) => { setBody(event.target.value); if (intent.status !== "pending") intent.reset(); }} rows={3} maxLength={4000}
+    {showShortcuts && <div role="group" aria-label="Start a note" className="mb-2 flex flex-wrap gap-1.5">
+      {referenceNotes.map(([label, text]) => <button key={label} type="button" aria-pressed={body === text}
+        disabled={!canPrefill || intent.status === "pending"}
+        onClick={() => { edit(body === text ? "" : text); ref.current?.focus(); }}
+        className="min-h-10 px-2.5 text-[12px] font-semibold disabled:opacity-40 focus-visible:outline-2"
+        style={{ borderRadius: RADIUS, border: RULE, background: body === text ? "var(--lm-ink)" : "transparent", color: body === text ? "var(--lm-paper)" : "var(--lm-text-primary)" }}>
+        {label}
+      </button>)}
+    </div>}
+    <textarea ref={ref} value={body} onChange={(event) => edit(event.target.value)} readOnly={intent.status === "pending"}
+      aria-label={autoFocusOnHash ? "Reference note" : "Version note"} rows={3} maxLength={4000}
       placeholder={placeholder} data-note-box
       className="block w-full resize-y px-3 py-2.5 text-[15px] leading-6 outline-none focus-visible:outline-2"
       style={{ borderRadius: RADIUS, border: "1px solid var(--lm-border-strong)", background: "var(--lm-surface-1)", color: "var(--lm-text-primary)" }} />
@@ -80,7 +105,7 @@ function Disclosure({ summary, children }: { summary: string; children: ReactNod
 
 function SourceMedia({ detail }: { detail: Detail }) {
   if (detail.kind === "text") {
-    return <blockquote className="px-4 py-4 text-[17px] leading-7" style={{ borderLeft: "3px solid var(--lm-coral)", background: "var(--lm-surface-1)", borderRadius: RADIUS }}>
+    return <blockquote className="px-4 py-4 text-[17px] leading-7" style={{ border: HAIR, background: "var(--lm-surface-1)", borderRadius: RADIUS }}>
       <p className="whitespace-pre-wrap">{detail.text ?? detail.story?.body ?? "No text saved."}</p>
       {detail.story && <footer className="mt-2"><Micro>From story · {detail.story.title}</Micro></footer>}
     </blockquote>;
@@ -186,11 +211,11 @@ function SourceBlock({ ownerUserId, detail }: { ownerUserId: string; detail: Det
       <p className="whitespace-pre-wrap text-[13px] leading-6" style={{ color: "var(--lm-text-secondary)" }}>{detail.caption}</p>
     </Disclosure>}
 
-    <Section label="What you like about it" id="note">
-      <Micro color="var(--lm-coral)">What you like about it</Micro>
-      <p className="mb-3 mt-1 text-[12px] leading-5" style={{ color: "var(--lm-text-tertiary)" }}>Every agent reads this before using the reference. A note never starts any work.</p>
+    <Section label="What to borrow or avoid" id="note">
+      <Micro color="var(--lm-coral)">What to borrow or avoid</Micro>
+      <p className="mb-3 mt-1 text-[12px] leading-5" style={{ color: "var(--lm-text-tertiary)" }}>Agents can read your note. Saving it leaves the reference in place and starts no work.</p>
       <NoteList notes={detail.notes.map((item) => ({ ...item, label: item.origin === "comment" ? "on the picture" : undefined }))} />
-      <NoteBox placeholder="The light through the window, the way she turns…" hint="1 keep · 2 drop · C note" autoFocusOnHash
+      <NoteBox key={detail.sourceId} showShortcuts={detail.kind === "media" && !dropped} placeholder="I like the window light. Leave the costume out…" hint="1 keep · 2 drop · C note" autoFocusOnHash
         onSave={(body, eventKey) => note({ ownerUserId, sourceId: detail.sourceId, eventKey, body })} />
     </Section>
   </>;
@@ -372,7 +397,7 @@ function TakeCard({ ownerUserId, detail, adaptation }: { ownerUserId: string; de
     <div className="mt-4">
       <Micro className="mb-2 block">Notes on this take</Micro>
       <NoteList notes={notes} />
-      {version && <NoteBox placeholder={`A thought on v${n}…`} hint={`Pinned to v${n}. It does not approve or change anything.`}
+      {version && <NoteBox key={version.versionId} placeholder={`A thought on v${n}…`} hint={`Pinned to v${n}. It does not approve or change anything.`}
         onSave={(body, eventKey) => noteTake({ ownerUserId, adaptationId: adaptation.adaptationId, version: n, eventKey, body })} />}
     </div>
   </article>;

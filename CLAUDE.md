@@ -116,8 +116,10 @@ metrics/source provenance still matter.
 - If `CONVEX_DEPLOYMENT`, `CONVEX_URL`, or `NEXT_PUBLIC_CONVEX_URL` point anywhere else, treat that as drift and fix the env before running migrations or backend checks.
 - The dev-labelled cloud deployment serves real gallery data. Use the sanitized
   `bun scripts/convex-dev.ts --once --env-file <protected-env-file>` command
-  after verifying its target and obtaining deployment authorization. The package
-  convex:dev command adds --local; it does not publish the real-gallery cloud. Never infer dev means an isolated database.
+  after verifying its target and checking other worktrees and sessions for
+  unmerged Convex work. Ship verified backend changes for the requested work
+  without asking for separate deployment approval. Verify the live result.
+  The package command `bun run convex:dev` starts the local backend.
 - If Convex CLI output looks inconsistent with the repo env files, check for shell-level exported vars first; this desktop environment has previously carried stale Convex vars across sessions.
 
 ---
@@ -181,8 +183,9 @@ or documentation changes.
 bun run lint
 bun run typecheck
 ```
-If Convex schema changed, validate with the canonical sanitized Convex command
-only when a backend push is authorized. Compile/codegen are not a deployment.
+When backend changes are part of the task, run the canonical sanitized
+Convex command and verify the deployed behavior. Keep unrelated migrations
+and destructive data changes out of routine releases.
 
 ---
 

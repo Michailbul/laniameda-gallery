@@ -97,8 +97,11 @@ used for another reference is refused.
    (`instagram:<creator>:<shortcode>`). A repeat only adds.
 2. Library first. A reference with no project is complete as it is. Propose a
    take only when Michael asked, approved a proposal, or a project rule says
-   so. Read his `ownerNote` and notes first: they are his own words about what
-   he likes.
+   so. Read his `ownerNote` and note history for limits and objections.
+   “Just inspiration” keeps the reference out of project work until he asks.
+   “Lighting only”, “Framing only” and “Palette only” limit what to borrow
+   from this particular reference. The shortcuts draft editable text. Only
+   Save note records it. A note never starts a take or alters the world lock.
 3. `propose_inspiration_adaptation`. `suppressed: true` means he dropped the
    source or dropped it for this target: do not regenerate it.
 4. Make the take under the world's own lock and the spending rules (quote paid

@@ -66,7 +66,7 @@ sparse filters can traverse many short pages.
 - [Semantic identity migration](SEMANTIC_READ_COST_MIGRATION.md)
 - [Public collection count migration](PUBLIC_COLLECTION_COUNTS_ROLLOUT.md)
 
-Both require explicit separate deployment/backfill authorization. The dev-labelled
+Backfills are separate from routine backend releases. The dev-labelled
 canonical Convex deployment serves real gallery data. The new paginated query
 arguments require backend-first deployment, followed by the UI. Existing API
 contracts and legacy fallbacks remain available during migration.

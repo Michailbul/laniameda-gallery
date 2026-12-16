@@ -45,7 +45,7 @@ migration. A draft PR does not authorize either action.
 ## Authorized rollout procedure
 
 1. Review and publish the additive schema/functions through the repo's sanitized
-   Convex workflow after separate deployment approval. Keep both vector indexes.
+   Convex workflow after checking the deployment target. Keep both vector indexes.
 2. With protected environment configuration targeting the canonical deployment,
    audit coverage: `bun scripts/backfill-semantic-identities.ts --check`.
    This is read-only, but reads each vector document once in bounded pages.

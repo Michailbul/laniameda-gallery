@@ -15,7 +15,7 @@ const id = (index: number) => `assets:${String(index).padStart(3, "0")}`;
 // rest are about something else. Piece 3 fails its second required part.
 const verdict = (assetId: string) => {
   const index = Number(assetId.slice(-3));
-  if (index < 10) return { whole: 0.95, parts: [0.95, index === 3 ? 0.2 : 0.9] };
+  if (index < 10) return { whole: 0.95, parts: [0.95, index === 3 ? 0.68 : 0.9] };
   if (index < 15) return { whole: 0.6, parts: [0.9, 0.4] };
   return { whole: 0.05, parts: [0.1, 0.1] };
 };
@@ -100,7 +100,7 @@ describe("verified search for agents", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-decision-key";
     process.env.TYPESAFE_API_KEY = "test-typesafe-key";
     geminiStatus = 402;
     geminiCalls = 0;
@@ -116,7 +116,7 @@ describe("verified search for agents", () => {
   });
   afterEach(() => {
     global.fetch = originalFetch;
-    for (const key of ["SEMANTIC_EMBEDDINGS_ENABLED", "SEMANTIC_EMBEDDING_DIMENSIONS", "GEMINI_API_KEY", "TYPESAFE_API_KEY"]) {
+    for (const key of ["SEMANTIC_EMBEDDINGS_ENABLED", "SEMANTIC_EMBEDDING_DIMENSIONS", "GEMINI_API_KEY", "GEMINI_API_KEY_AIPRO", "TYPESAFE_API_KEY"]) {
       delete process.env[key];
     }
   });
@@ -139,6 +139,51 @@ describe("verified search for agents", () => {
     expect(jev.map((call) => (call.args.pieces as unknown[]).length)).toEqual([16, 16, 8]);
     expect(jev.every((call) => JSON.stringify(call.args.parts) === JSON.stringify(parts))).toBeTrue();
     expect(saved).toHaveLength(80);
+  });
+
+  test("Decision 2 accepts boundary scores, ignores old Gemini answers and reuses its own", async () => {
+    const args = { scope: "mine", ownerUserId: OWNER, query: "castle on a hill", mustShow: parts, limit: 24, mode: "visual" };
+    const requests: RequestInit[] = [];
+    global.fetch = (async (_input: unknown, init: RequestInit) => {
+      requests.push(init);
+      const n = requests.length;
+      if (n === 3) return new Response("unreadable image", { status: 400 });
+      return Response.json({ answers: { whole: { noul: 1 }, p0: { noul: 0.997 }, p1: { noul: n === 2 ? 0 : n === 1 ? 0.63 : 1 } } });
+    }) as unknown as typeof fetch;
+    const first = makeCtx();
+    const found = await callAsOwner(searchAssetsVerified)(first.ctx, args);
+    expect(found.summary).toMatchObject({ checked: 39, matched: 38, near: 1, unchecked: 1 });
+    expect(found.summary.note).toContain("No verdict");
+    expect(requests).toHaveLength(40);
+    expect(new Headers(requests[0]!.headers).get("x-goog-api-key")).toBe("test-decision-key");
+    expect(JSON.parse(String(requests[0]!.body)).model).toBe("gemini-decision-2");
+    expect(first.saved).toHaveLength(78);
+    expect(first.saved.every((row) => row.phrase.includes("|gemini-decision-2|"))).toBeTrue();
+    const old = first.saved.map((row) => ({ ...row, phrase: row.phrase.replace("|gemini-decision-2|", "|gemini|") }));
+    await callAsOwner(searchAssetsVerified)(makeCtx({ keptJudgments: old }).ctx, args);
+    expect(requests).toHaveLength(80);
+    const cached = await callAsOwner(searchAssetsVerified)(makeCtx({ keptJudgments: first.saved }).ctx, args);
+    expect(cached.summary.matched).toBe(39);
+    expect(requests).toHaveLength(81);
+  });
+
+  test("a single Gemini question retains its own threshold", async () => {
+    global.fetch = (async () => Response.json({ answers: { whole: { noul: 0.63 } } })) as unknown as typeof fetch;
+    const found = await callAsOwner(searchAssetsVerified)(makeCtx().ctx, {
+      scope: "mine", ownerUserId: OWNER, query: "castle", limit: 24, mode: "visual",
+    });
+    expect(found.summary).toMatchObject({ checked: 40, matched: 0, near: 40 });
+  });
+
+  test("a generic key cannot pay for Decisions without AI Pro", async () => {
+    process.env.GEMINI_API_KEY = "forbidden-test-key";
+    delete process.env.GEMINI_API_KEY_AIPRO;
+    const { ctx } = makeCtx();
+    const found = await callAsOwner(searchAssetsVerified)(ctx, {
+      scope: "mine", ownerUserId: OWNER, query: "castle on a hill", mustShow: parts, limit: 24, mode: "visual",
+    });
+    expect(found.summary.matched).toBe(9);
+    expect(geminiCalls).toBe(0);
   });
 
   test("near pieces follow the matches when asked for", async () => {

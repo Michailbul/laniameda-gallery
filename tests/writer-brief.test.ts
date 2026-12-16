@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   VOTE, WRITER_BRIEF_LIMITS, castLines, commandCodes, composeBrief, isBibleTitle, isCastTitle, isWorldKnowledgeDoc,
-  pickWorld, recipeCodes, type BriefPart,
+  pickWorld, recipeCodes, styleCodeKey, type BriefPart,
 } from "../lib/writer-brief";
 import { buildQuickEditMessages } from "../lib/mj-quick-edit";
 import { buildDescribeMessages } from "../lib/mj-describe";
@@ -16,6 +16,24 @@ describe("the writer's world brief", () => {
     expect(commandCodes("a street at dusk, no flags")).toEqual({ profiles: [], srefs: [] });
     // An em-dash pasted by a text editor still reads as a flag.
     expect(commandCodes("a hall —profile esga8jv").profiles).toEqual(["esga8jv"]);
+  });
+
+  test("style matching preserves reference roles and weights and abstains on partial codes", () => {
+    const key = styleCodeKey("street --profile family9 --sref 123456::2 --v 9");
+    expect(key).toBeTruthy();
+    expect(styleCodeKey("--sref 123456::2 --p FAMILY9")).toBe(key);
+    expect(styleCodeKey("--profile 123456::2 --sref family9")).not.toBe(key);
+    expect(styleCodeKey("--profile family9 --sref 123456")).not.toBe(key);
+    expect(styleCodeKey("--profile family9 --sref https://example.test/a.jpg")).toBeNull();
+    expect(styleCodeKey("--ar 3:2")).toBeNull();
+  });
+
+  test("a world's material bans stay in that world", () => {
+    const brief = composeBrief("Clock factory", [part("rules", "rules", "Every machine is brass.")]);
+    const edit = buildQuickEditMessages({ prompt: "a machine", instruction: "wider", worldBrief: brief.text });
+    expect(edit.messages[0]!.content).toContain("Every machine is brass.");
+    expect(edit.messages[0]!.content).not.toContain("no brass");
+    expect(edit.messages[0]!.content).not.toContain("brass, crystal lamps");
   });
 
   test("a recipe's own text gives up its codes", () => {
@@ -111,6 +129,7 @@ describe("the writer's world brief", () => {
     expect(edit.messages[0]!.content).toContain("CINEMATIC RULES");
     expect(edit.messages[0]!.content).not.toContain("DEAR ANNETE ADDENDUM");
     expect(buildQuickEditMessages({ prompt: "a lane", instruction: "wider", worldKey: "dear-annete" }).messages[0]!.content).toContain("DEAR ANNETE ADDENDUM");
+    expect(buildQuickEditMessages({ prompt: "a lane", instruction: "wider", worldKey: "dear-annete-3d" }).messages[0]!.content).not.toContain("DEAR ANNETE ADDENDUM");
     expect(brief).toContain("the newer dated one wins");
   });
 });

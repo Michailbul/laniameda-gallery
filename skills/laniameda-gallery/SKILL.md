@@ -4,7 +4,7 @@ description: >-
   Michael's gallery: save and find media, references, reusable Skills, Worlds,
   named Characters, collections, tags, native Stories/Scripts, X bookmarks and
   separate YouTube research. Use for gallery saves, organization, reference selection and retrieval.
-version: 1.51.0
+version: 1.52.0
 ---
 
 # Laniameda Gallery
@@ -36,12 +36,21 @@ Local source can be newer than the deployed contract until publication.
 
 A world (DEAR ANNETE, ANDROMEDA — ANYA …) is a separate story universe. For any
 world work call `open_world` first: it returns the world's own rules (WORLD.md),
-learnings, styles and style locks, shelves, storybooks with their stories,
+learnings, styles and lock pointers, shelves, storybooks with their stories,
 moodboards with codes and sync state, Midjourney profiles and recent changes.
+For a creative starting point use `open_world {world, direction: true}`.
+It returns the world's rules, learnings, active style names and a bounded
+sample of Michael's own choices. Read his words first. A keep means retain
+the frame. A ready mark means usable. A pick answers one question. A
+comment may be an objection. Missing evidence is neutral. Cite a specific
+choice when suggesting a next step. Leave taste, generation and publication
+to his direction. A local board's latest keeps, notes and archive still apply.
+
 Search with `world` to stay inside it. A world holds several named styles;
 `list_styles` reads every style of its universe (DEAR ANNETE with its 3D, Art
-Deco and Iron Stage worlds) and `get_style` one style's recipe and frames
-(references/styles.md). Change it through `world_doc`,
+Deco and Iron Stage worlds). Use `get_style` for one recipe and its frames,
+then `get_story {id: lock.id}` for the text of an active lock. Shared codes
+can represent different styles. Read references/styles.md. Change it through `world_doc`,
 `world_file`, `world_shelf`, `mj_profiles` and the moodboard and story tools,
 with a `session` label; `world_journal` shows every change and `world_undo`
 reverts one or a whole session. An asset never belongs to two worlds. Shelves,
@@ -114,9 +123,10 @@ keeping unused files out of the vault and minimizing Convex DB I/O and storage c
 
 When Michael sends raw material with a project name ("this is for Anya",
 "cars", "NOISE"), run the intake procedure in references/intake.md: sort each
-item to its world, save a clean UI-free source as inspiration, make the world's
-own processed version by its native style lock, save both with lineage, show
-the batch on the project board and report. A video or scene whose story he
+item to its world, save the requested clean source with provenance and register
+it in Inspiration. For a requested or standing project take, apply the current
+style lock and show the draft locally first. Preserve lineage. Michael chooses
+which takes to promote. A reference on its own is a complete save. A video or scene whose story he
 likes runs further: take it apart into frames, beats and a source-analysis Story,
 then, once he names a world, write the treatment, do pre-production (cast sheets,
 location plates, style frames) and package it as a storybook. Be proactive; ask
@@ -185,7 +195,7 @@ Leave a piece uncategorized when no destination was requested or clearly fits.
   without that tag, including photoreal rendered output; it does not prove footage
   was photographed. Judge the actual visual rather than its filename.
 - Reuse existing tags; keep them lowercase, singular and hyphenated. Add about
-  up to 5 useful tags (the facet tags the gallery adds itself with Jev at ingest,
+  up to 5 useful tags (the facet tags the gallery adds with Gemini Decision 2 at ingest,
   such as interior, night, close-up, romance, do not count). Read the world's `docs/tags.md` (from `open_world`) first;
   saves fold case, `-`, `_` and punctuation into one tag and `add_tag_aliases`
   redirects spellings, so call `list_tags` only filtered (`search`, `category`,
@@ -290,14 +300,16 @@ handoffs do not override a newer rule.
 
 ## Character-sheet generation
 
-For Michael's character sheets, use `leera-character-reference-sheet`: generate
-a detailed face close-up first, review it, generate separate front/back body
-masters from the original design plus accepted face, then assemble with only
-one visible face. Suppress the front-body face in the final composite and retain
-the original masters. A one-call three-view sheet is not this workflow. A sheet
-is drawn in the same style as the original reference with an identical face; a
-new character such as a daughter is designed from the anchor's look first.
-Every character in a storybook needs one (references/storybooks.md).
+Start from approved world references and the full-body master. Derive a
+face close-up from that master. Keep the approved design and wardrobe.
+Every character in a storybook needs a sheet (references/storybooks.md).
+For a new Midjourney scene, consult the sheets locally and start with words.
+Keep sheets and plates out of the submission. Check inherited attachments.
+Use an image prompt only to reuse a particular composition or object form.
+Use the chosen style's codes with personalization and `--v 9` by default.
+Niji 8 takes moodboards only. Use V8.2 only on request. Never restyle with
+`--edit`. Outside new Midjourney scenes, use the approved world sheets as
+references for characters.
 
 Before generating any character, call `open_world` for its world and follow
 that WORLD.md's cast rules and current style lock; the skill carries no

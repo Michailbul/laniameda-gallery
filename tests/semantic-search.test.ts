@@ -10,7 +10,7 @@ describe("semantic search actions", () => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_MODEL = "gemini-embedding-2-preview";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-semantic-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-semantic-key";
     global.fetch = mock(async () =>
       new Response(
         JSON.stringify({
@@ -29,7 +29,7 @@ describe("semantic search actions", () => {
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_MODEL;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   test("searchAssets returns post-filtered public asset results", async () => {

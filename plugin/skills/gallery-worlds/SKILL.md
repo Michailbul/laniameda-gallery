@@ -37,6 +37,11 @@ expired; Michael creates a new one at https://gallery.laniameda.com/agents.
    A morning run also reads `get_newspaper` and, if its `prose` is empty, writes the day's
    paragraph with `write_newspaper` (`references/newspapers.md`).
 1. **Open the world.** `open_world {}` lists the worlds (key, name, counts).
+   For creative work, `open_world {world, direction: true}` returns the rules,
+   learnings, active style names and recent owner choices in that world. A
+   keep means retained. A pick answers its specific question. Read the
+   actual comments. Never infer approval from a model score. Read the
+   chosen `get_style` and fetch active lock text with `get_story {id: lock.id}`.
    `open_world {world: "dear-annete"}` returns WORLD.md, LEARNINGS.md, the doc index with caps,
    styles (style tag, branch, locks, board count), shelves with groups and counts, storybooks with
    their stories, other stories, moodboards (code, `--profile` flag, Midjourney sync state),

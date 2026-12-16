@@ -1,3 +1,4 @@
+import { tagsEnabled } from "./decisionGemini";
 import { createMenuCountUpdater, updateMenuCounts } from "./menuFilterCounts";
 import { assertSingleWorld, assetFolderIds as worldAssetFolderIds, journalAssetMembership, recordWorldChange, worldsOfFolders } from "./worldCore";
 import {
@@ -89,9 +90,6 @@ const autoDescriptionsEnabled = () =>
 // facets. It runs before the first describe/index and hands that step on.
 // See convex/tagClassify.ts.
 const classifyAssetAction = makeFunctionReference<"action">("tagClassify:classifyAsset");
-const tagClassifyEnabled = () =>
-  process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" &&
-  Boolean(process.env.GEMINI_API_KEY?.trim());
 
 const nullableStringValidator = v.optional(v.union(v.null(), v.string()));
 const assetKindValidator = v.union(v.literal("image"), v.literal("video"));
@@ -844,7 +842,10 @@ const createAssetDefinition = {
     // With automatic descriptions on, describe first and index once after, so
     // a new asset costs one pass of embedding calls, not two.
     const describe = !agentDescription && autoDescriptionsEnabled();
-    if (tagClassifyEnabled() && (args.kind === "image" || args.kind === "video")) {
+    // Shelf filing runs after this action even when tagging is disabled.
+    const shelves = process.env.SHELF_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" &&
+      Boolean(process.env.TYPESAFE_API_KEY?.trim());
+    if ((tagsEnabled() || shelves) && (args.kind === "image" || args.kind === "video")) {
       await ctx.scheduler.runAfter(DESCRIBE_DELAY_MS, classifyAssetAction, {
         assetId,
         then: describe ? "describe" : "reindex",

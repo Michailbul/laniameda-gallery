@@ -26,7 +26,7 @@ People are real: real faces with lines and uneven skin, natural hair, grounded c
 
 Write like a cinematographer:
 - Every prompt is one frame from a real film: name the shot size, the lens, the camera height and the one light.
-- Locations are always wide: establishing wide, wide reverse, corner or doorway wide, high wide, full room. The place is the subject; people small or absent.
+- Locations are always wide: establishing wide, wide reverse, wide rear three-quarter view from a corner, high wide, full room. The place is the subject; people small or absent.
 - Close-ups are part of the world: one face, hand or material in the frame's light, the background soft.
 - Restraint: one subject, a few things around it, empty space. One or two signs of wear (soot, rain stains, worn steps) do more than ornament.
 - Write the world through its general words (Gothic architecture, old stone, candlelit gloom, quiet magic, a trace of cold neon) and one overall description of the scene, not lists of props.
@@ -121,7 +121,20 @@ Write like this:
 - Say what is there, not what is not.`],
   };
 
-  const byKey = (key) => WORLDS.find((world) => world.key === key) || WORLDS[0];
+  // A dock choice names a specific world. New worlds start with the live
+  // gallery brief and no local override, even when they share a universe.
+  const byKey = (key) => {
+    const known = WORLDS.find((world) => world.key === key);
+    if (known) return known;
+    if (!key || key === "auto") return WORLDS.find((world) => world.key === "none");
+    const name = key.replace(/-/g, " ").toUpperCase();
+    const short = key.split("-").slice(-2).map((part) => part.slice(0, 2)).join("").toUpperCase();
+    return { key, name, short, prompt: "" };
+  };
+  const worldsWith = (key) => {
+    const selected = byKey(key);
+    return WORLDS.includes(selected) ? WORLDS : [selected, ...WORLDS];
+  };
   /** The prompt to use: the saved one, unless it is an untouched old default. */
   const resolve = (key, own) => {
     const world = byKey(key);
@@ -134,6 +147,7 @@ Write like this:
     RETIRED,
     resolve,
     byKey,
+    worldsWith,
     STORAGE: { world: "quickEditWorld", model: "quickEditModel", prompts: "quickEditPrompts" },
     // The writer's models (lib/writer-models.ts in the gallery). The chosen
     // one is the default for every writer tool: chrome.storage.sync writerModel.

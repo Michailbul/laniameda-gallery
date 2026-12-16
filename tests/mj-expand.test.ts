@@ -242,13 +242,18 @@ describe("mj-expand: use this image as", () => {
 });
 
 describe("mj-expand: cinematic rules and previous prompts", () => {
-  test("every move carries the cinematic rules; Dear Annete adds its addendum", () => {
+  test("every move carries the cinematic rules; only the film world adds its live-action rules", () => {
     const plain = buildExpandMessages({ image: "https://x/y.png", count: 3, worldKey: "cassandra" })[0]!.content as string;
     expect(plain).toContain("CINEMATIC RULES");
     expect(plain).not.toContain("DEAR ANNETE ADDENDUM");
-    const da = buildExpandMessages({ image: "https://x/y.png", count: 3, worldKey: "dear-annete-art-deco" })[0]!.content as string;
+    const da = buildExpandMessages({ image: "https://x/y.png", count: 3, worldKey: "dear-annete" })[0]!.content as string;
     expect(da).toContain("DEAR ANNETE ADDENDUM");
     expect(da).toContain("real cinematography comes first");
+    for (const worldKey of ["dear-annete-3d", "dear-annete-art-deco"]) {
+      const sibling = buildExpandMessages({ image: "https://x/y.png", count: 3, worldKey })[0]!.content as string;
+      expect(sibling).not.toContain("DEAR ANNETE ADDENDUM");
+      expect(sibling).not.toContain("real cinematography comes first");
+    }
     expect(plain).not.toMatch(/mechanical hand/i);
   });
 

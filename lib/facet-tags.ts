@@ -1,4 +1,4 @@
-// Auto-tagging of every new picture with OpenAI's Decisions API (gpt-6-luna):
+// Gemini Decision tags new pictures and video posters. This file defines
 // the questions asked of the picture, and the rule that turns the answers into
 // gallery tags.
 //
@@ -15,9 +15,9 @@
 // against Jev's 453 right, 3 wrong. A slot that already holds a tag is never
 // touched: the classifier fills gaps, it does not overrule a person or an agent.
 
+// The separate search exclusion judge still uses Luna.
 export const FACET_MODEL = "gpt-6-luna";
-/** The model that tags new pictures and videos since 2 Dec 2026 (convex/tagClassify.ts); FACET_MODEL stays for the search judge. */
-export const GEMINI_FACET_MODEL = "gemini-decision-1";
+// The version describes the tag rules. A model change alone must not queue a backfill.
 export const FACETS_VERSION = 2;
 
 type Choice = { kind: "choice"; ask: string; options: Record<string, string> };
