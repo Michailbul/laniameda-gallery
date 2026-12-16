@@ -331,6 +331,25 @@ export function Grid(props: GridProps) {
     onDragFrames(ids, event.dataTransfer);
   }, [onDragFrames]);
 
+  // Keep the two cast pictures level even when a style has a long recipe.
+  // The votes and copy button belong to that style in either layout.
+  const styleControls = (group: GridGroup) => {
+    if (!group.styleId || !group.title) return null;
+    const copy = styleCopy?.get(group.styleId);
+    return (
+      <>
+        <StyleVote
+          styleId={group.styleId}
+          label={group.title}
+          mark={styleMarks?.get(group.styleId)}
+          people={people}
+          onVote={onStyleVerdict}
+        />
+        {copy ? <CopyText value={copy} label="Copy MJ" className="rv-sec-copy" /> : null}
+      </>
+    );
+  };
+
   // ------------------------------------------------------------ render
 
   const sections: Array<{ group: GridGroup; base: number; items: Array<{ item: ReviewItem; position: number }> }> = [];
@@ -360,18 +379,7 @@ export function Grid(props: GridProps) {
               <h3>{group.title}</h3>
               <span className="n">{group.items.length}</span>
               {group.kicker ? <span className="n">{group.kicker}</span> : null}
-              {group.styleId ? (
-                <StyleVote
-                  styleId={group.styleId}
-                  label={group.title}
-                  mark={styleMarks?.get(group.styleId)}
-                  people={people}
-                  onVote={onStyleVerdict}
-                />
-              ) : null}
-              {group.styleId && styleCopy?.get(group.styleId) ? (
-                <CopyText value={styleCopy.get(group.styleId)!} label="Copy MJ" className="rv-sec-copy" />
-              ) : null}
+              {!props.castLayout && styleControls(group)}
               <span className="line" />
               {onSelectGroup && canVote ? (
                 <button type="button" onClick={() => onSelectGroup(group.items.map((item) => item.assetId))}>
@@ -381,7 +389,7 @@ export function Grid(props: GridProps) {
             </div>
           ) : null}
           {group.line ? <p className="rv-sec-line" title={group.line}>{group.line}</p> : null}
-          {group.recipe ? <RecipeSpec recipe={group.recipe} showWords={false} /> : null}
+          {group.recipe && !props.castLayout ? <RecipeSpec recipe={group.recipe} showWords={false} /> : null}
           {bandsOf(group, items).map((band) => (
             <div key={band.key} className="rv-band" data-stage={band.key}>
               <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
@@ -418,6 +426,17 @@ export function Grid(props: GridProps) {
               </div>
             </div>
           ))}
+          {props.castLayout && group.styleId ? (
+            <div className="rv-cast-actions" data-nodrag="">
+              {styleControls(group)}
+              {group.recipe ? (
+                <details>
+                  <summary>Midjourney recipe</summary>
+                  <RecipeSpec recipe={group.recipe} showWords={false} />
+                </details>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       ))}
       {rendered < total ? <div ref={moreRef} style={{ height: 1 }} /> : null}
