@@ -8,6 +8,19 @@ Imagine bar), one job per click. Never automate submitting, never build a
 loop, timer or background sender on top of this: Midjourney blocks accounts
 for scripted use (see the Midjourney pacing rules in CLAUDE.md).
 
+## New scenes in Midjourney
+
+For a new scene, start the command with words. Read approved character sheets to
+describe the cast and clothes. Keep the sheets and location plates out of the
+submission. Use the chosen moodboard, profile and `--sref` for the look.
+
+Use a leading image prompt only when Michael wants the composition of that
+specific image or the form of a specific object in it. For a new composition,
+omit `imagePrompts`, edit attachments and `--iw`. This takes precedence over
+general cast reference guidance. Check the composed command before handoff,
+including inherited references on a rerun or fork. Style URLs belong after
+`--sref`.
+
 ## Threads
 
 A batch is a **thread**: one line of work (a direction, a round), e.g.

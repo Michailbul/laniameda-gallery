@@ -51,6 +51,7 @@ mock.module("@/lib/server/convex", () => ({
             styleTag: "da-film",
             status: "in-midjourney",
             mjCode: "88ji6bg",
+            mjMoodboardId: "12345",
             mjUrl: "https://www.midjourney.com/personalize/moodboards/mb1",
             itemCount: 12,
             updatedAt: 10,
@@ -61,6 +62,10 @@ mock.module("@/lib/server/convex", () => ({
               { thumbUrl: "https://example.com/v.jpg", url: "https://example.com/v.mp4", kind: "video" },
             ],
           },
+          {
+            _id: "id-only", name: "Ink", mjMoodboardId: "7123456789012345678",
+          },
+          { _id: "archived", mjCode: "old", status: "archived" },
           {
             _id: "board2",
             name: "DA DRAFT",
@@ -144,6 +149,7 @@ describe("GET /api/extension/moodboards", () => {
         itemCount: 12,
         updatedAt: 10,
       },
+      expect.objectContaining({ id: "id-only", mjCode: "m7123456789012345678", flag: "-p m7123456789012345678" }),
     ]);
   });
 

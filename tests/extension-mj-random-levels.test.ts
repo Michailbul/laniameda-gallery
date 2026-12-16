@@ -116,3 +116,22 @@ describe("locks: locked codes ride in every mix, the rest is random", () => {
     expect(out.command).toContain("--v 8.2");
   });
 });
+
+describe("current prompt settings", () => {
+  test("only the creative values change, including aliases and extremes", () => {
+    const command = "Sea --p m1 p2 --s 1000 --chaos 0 --weird 3000 --exp 100 --sw 200 --seed 41 --v 9 --ar 16:9 --raw --sref 123";
+    const out = X.rerunCommand({ command, pool, R, sref: "none", paramMode: "only", rng: () => 0 });
+    expect(out.command).toBe("Sea --p m1 p2 --s 500 --chaos 1 --weird 1500 --exp 50 --sw 100 --seed 41 --v 9 --ar 16:9 --raw --sref 123");
+  });
+
+  test("a numerical moodboard from another world is replaced, and Niji rolls only boards", () => {
+    const out = X.rerunCommand({ command: "Sea --profile m7123456789012345678 p2 --niji 8 --w 20", pool, R, level: "mix", locks: ["p2"], paramMode: "plus", rng: () => 0 });
+    expect(out.command).toMatch(/^Sea --profile m[1-3] --niji 8 --w 0$/);
+  });
+
+  test("a repeated draw still changes the board and excludes retired profiles", () => {
+    const mix = R.mixAt({ boards: ["m1", "m2"], profiles: ["nhwnqau"] },
+      { level: "mix", current: ["m1"], avoid: "m1", rng: () => 0.99 });
+    expect(mix.codes).toEqual(["m2"]);
+  });
+});

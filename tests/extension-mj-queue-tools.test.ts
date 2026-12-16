@@ -353,3 +353,47 @@ describe("the page script sends only on Michael's own action", () => {
     expect(source).toMatch(/if \(marked\.has\(item\.id\)\) return false;/);
   });
 });
+
+describe("Random uses the current setup across the bar and queue", () => {
+  const boards = { ok: true, profiles: [], moodboards: [{ mjCode: "m123" }, { mjCode: "m456" }] };
+  const scene = "Waves --profile m123 p1 --ar 16:9 --sref 42 --stylize 250 --v 9 --hd";
+
+  async function variants(random: object, barValue: string, item?: object) {
+    const post = async (body: any) => ({ ok: true, items: body.variants || body.items });
+    return Q().makeVariantThread({
+      kind: "random", n: 4, item, barValue, worldKey: "test", R: R(),
+      io: { random, listMoodboards: async () => boards, post },
+    });
+  }
+
+  test("MB works without world profiles, preserves the current profile and returns distinct changes", async () => {
+    const result = await variants({ level: "mb" }, scene);
+    expect(result.count).toBe(1);
+    expect(result.items[0]).toMatchObject({
+      prompt: "Waves", imagePrompts: [], styleRefs: [{ code: "42" }],
+      params: "--ar 16:9 --stylize 250 --v 9 --hd", profileCodes: ["m456", "p1"],
+    });
+  });
+
+  test("combined rolls keep world locks, preserve references and vary only existing controls", async () => {
+    const result = await variants({ level: "mb", params: "plus", locks: { test: ["p2"] } }, scene);
+    expect(result.count).toBe(4);
+    for (const draft of result.items) {
+      expect(draft.profileCodes).toEqual(["m456", "p2"]);
+      expect(draft.styleRefs).toEqual([{ code: "42" }]);
+      expect(draft.params).toMatch(/^--ar 16:9 --stylize (?!250 )\d+ --v 9 --hd$/);
+    }
+  });
+
+  test("parameter-only forks retain all current codes, even with embedded flags", async () => {
+    const result = await variants({ params: "only" }, "", {
+      id: "i1", prompt: "Waves", profileCodes: ["p1"], params: "--p m123 --c 0 --ar 16:9 --v 9",
+    });
+    expect(result.ok).toBe(true);
+    for (const draft of result.items) {
+      expect(draft.profileCodes).toEqual(["p1", "m123"]);
+      expect(draft.params).toMatch(/^--c [1-5] --ar 16:9 --v 9$/);
+    }
+    expect((await variants({ params: "only" }, "Waves --ar 16:9 --v 9")).ok).toBe(false);
+  });
+});

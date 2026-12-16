@@ -753,6 +753,26 @@ describe("⌥R reroll", () => {
     }
   });
 
+  test("the Params button cycles between combined, settings only and off for ⌥R", async () => {
+    await open();
+    type("A quiet bay --s 250 --ar 16:9 --v 9");
+    const toggle = q(".stg-mb-params");
+    expect(toggle.textContent).toBe("Params off");
+    toggle.dispatchEvent(new FakeEvent("click"));
+    expect(toggle.textContent).toBe("+ Params");
+    press("KeyR", { alt: true });
+    const first = env.area.value;
+    expect(first).not.toContain("--s 250 ");
+    expect(codesOf(first)).not.toBe("");
+    toggle.dispatchEvent(new FakeEvent("click"));
+    expect(toggle.textContent).toBe("Params only");
+    press("KeyR", { alt: true });
+    expect(env.area.value).not.toBe(first);
+    expect(env.area.value.replace(/--s [0-9]+/, "")).toBe(first.replace(/--s [0-9]+/, ""));
+    toggle.dispatchEvent(new FakeEvent("click"));
+    expect(toggle.textContent).toBe("Params off");
+  });
+
   test("⌥⇧R is the extreme mix", async () => {
     await open();
     type("A tram");

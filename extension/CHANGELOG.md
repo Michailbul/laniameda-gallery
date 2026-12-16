@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.0 (16 Dec 2026)
+
+- Random now uses the selected level in the queue and supports worlds with moodboards alone. Boards saved by Midjourney ID are available alongside short codes.
+- Use + Params to vary existing creative settings with a mix. Params only keeps the current look.
+
 ## 0.53.1 (15 Dec 2026)
 
 - The queue checks for changes every 30 seconds. Failed refreshes retry, and writer errors appear in the open thread.
