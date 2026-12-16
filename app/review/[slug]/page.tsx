@@ -5,7 +5,7 @@ import { fetchQuery } from "convex/nextjs";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { convexTokenFor, googleReviewClientId, resolveReviewViewer } from "@/lib/server/review-auth";
-import type { ReviewPage } from "@/lib/review-client";
+import { reviewRoundLabels, type ReviewPage } from "@/lib/review-client";
 import { getReviewTeaserData } from "@/lib/server/review-teaser";
 import { redeemReviewInvite, type ReviewInvitee } from "@/lib/server/review-invite";
 import { reviewTheme } from "@/lib/review-theme";
@@ -113,7 +113,10 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
   // A link to an earlier round (?r=v0.1): read that round instead.
   let page: ReviewPage = first;
   const round = one(search.r).toLowerCase();
-  const wanted = round ? first.versions.find((row) => row.label.toLowerCase() === round) : undefined;
+  const wanted = round
+    ? reviewRoundLabels(first.versions).find((row) => row.label.toLowerCase() === round)
+      ?? first.versions.find((row) => row.label.toLowerCase() === round)
+    : undefined;
   if (wanted && wanted.id !== first.versionId) {
     pageArgs.versionId = wanted.id;
     delete pageArgs.draft;

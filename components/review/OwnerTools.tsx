@@ -210,6 +210,7 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
                     onClick={() => void run(async () => {
                       const result = await publish({
                         slug, title, note,
+                        label: current && target === "current" ? undefined : shown.label,
                         includeWaiting: withWaiting && waiting > 0,
                         showStyles,
                         notify: notify && recipients.length > 0,

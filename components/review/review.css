@@ -261,6 +261,7 @@ body:has([data-theme="cassandra"]) { background: #0b141b; }
 .rv-style .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .rv-style .cv.mosaic { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
 .rv-style .cv.mosaic img { height: 19.5px; }
+.rv-style .cv.mosaic:has(> img:nth-child(2):last-child) img { height: 100%; }
 .rv-style:hover .cv, .rv-style[aria-pressed="true"] .cv { opacity: 1; }
 .rv-style[aria-pressed="true"] .cv { box-shadow: 0 0 0 1.5px rgba(var(--ink), 0.85); }
 .rv-style .lb { display: flex; flex-direction: column; gap: 4px; }
@@ -524,6 +525,33 @@ body:has([data-theme="cassandra"]) { background: #0b141b; }
 .rv { --n: 3; }
 .rv[data-size="l"] { --n: 2; }
 .rv[data-size="s"] { --n: 5; }
+
+/* Character sheets come in pairs. A single lineup or solo sheet uses one
+   column, a comparison stays together across both columns. */
+.rv[data-cast] .rv-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+.rv[data-cast] .rv-sec { grid-column: 1 / -1; --n: 2; min-width: 0; }
+.rv[data-cast] .rv-sec[data-single] { grid-column: auto; --n: 1; }
+.rv[data-cast] .rv-sec-h { flex-wrap: wrap; }
+.rv[data-cast] .rv-sec-h h3 { line-height: 1.3; }
+.rv[data-cast] .rv-head h2 { white-space: nowrap; }
+.rv[data-cast] .rv-head .rv-ms { min-width: 0; }
+@media (min-width: 1100px) {
+  .rv[data-cast="overview"][data-size="s"] .rv-groups { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rv[data-cast="overview"][data-size="s"] .rv-sec:not([data-single]) { grid-column: span 2; }
+}
+@media (max-width: 720px) {
+  .rv[data-cast] .rv-groups { grid-template-columns: minmax(0, 1fr); }
+  .rv[data-cast] .rv-sec { --n: 1; }
+  .rv[data-cast="overview"][data-size="s"] .rv-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rv[data-cast="overview"][data-size="s"] .rv-sec:not([data-single]) { --n: 2; }
+}
+.rv[data-cast="single"] .rv-groups,
+.rv[data-cast][data-size="l"] .rv-groups { grid-template-columns: minmax(0, 1fr); }
+.rv[data-cast][data-size="l"] .rv-sec { --n: 1; }
 .rv-grid { display: flex; flex-wrap: wrap; gap: var(--gap); container-type: inline-size; --base: 1.7778; }
 .rv-grid::after { content: ""; flex: 1e6 1e6 0px; }
 
@@ -990,7 +1018,7 @@ button.rv-chip:hover { color: var(--text); }
   .rv-ms { max-width: 100%; }
   .rv-stylebar { flex-wrap: wrap; padding: 4px 10px 8px; }
   .rv-styles { order: 2; flex-basis: 100%; }
-  .rv-carousel { order: 2; flex-basis: 100%; }
+  .rv-stylebar .rv-carousel { order: 2; flex-basis: 100%; }
   .rv-tools { margin-left: auto; }
   .rv-content { padding: 16px 12px 120px; }
   .rv-head h2 { font-size: 24px; }
@@ -1500,6 +1528,12 @@ button.rv-bk-round:hover, .rv-bk-round[aria-expanded="true"] { color: var(--text
 .rv-t-style.up { bottom: 32px; z-index: 2; }
 .rv-t:hover .rv-t-style, .rv-t[data-active] .rv-t-style { opacity: 1; transform: none; }
 @media (hover: none) { .rv-t-style { display: none; } }
+.rv[data-cast] .rv-t:not(:hover, [data-active], :has(.rv-t-ok)) .rv-t-style {
+  display: block;
+  opacity: 1;
+  transform: none;
+  bottom: 9px;
+}
 
 /* ---------------------------------------------------------- style comments (17 Nov 2026) */
 .rv-styles[data-vote] .rv-style-wrap .rv-style .lb { min-width: 168px; }

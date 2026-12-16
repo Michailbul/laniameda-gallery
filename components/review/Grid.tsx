@@ -64,6 +64,7 @@ export type TileAction = "like" | "dislike" | "approve" | "archive" | "comment" 
 
 type GridProps = {
   groups: GridGroup[];
+  castLayout?: "single" | "compare" | "overview";
   marks: Map<string, TileMark>;
   people: Map<string, Person>;
   selected: Set<string>;
@@ -122,6 +123,13 @@ const sizesFor = (ratio: number, base: number, size: GridProps["size"]) => {
   return `(max-width: 900px) ${Math.round(narrow * 100)}vw, calc((100vw - ${SIDE}px) * ${wide.toFixed(3)})`;
 };
 
+function sheetSizes(layout: GridProps["castLayout"], size: GridProps["size"]) {
+  if (!layout) return undefined;
+  if (size === "l" || layout === "single") return `(max-width: 900px) 100vw, calc(100vw - ${SIDE}px)`;
+  if (size === "s" && layout === "overview") return "(max-width: 1099px) 50vw, calc(25vw - 78px)";
+  return "(max-width: 720px) 100vw, (max-width: 900px) 50vw, calc(50vw - 156px)";
+}
+
 // The first frames load at once (the first at high priority: it is the
 // largest paint); the rest load lazily as they near the screen.
 const EAGER = 2;
@@ -156,6 +164,7 @@ export function Grid(props: GridProps) {
   }, [selected]);
 
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const castSizes = sheetSizes(props.castLayout, size);
   const [limit, setLimit] = useState(STEP);
   const groupsKey = groups.map((group) => `${group.key}:${group.items.length}`).join("|");
   const [limitKey, setLimitKey] = useState(groupsKey);
@@ -345,7 +354,7 @@ export function Grid(props: GridProps) {
       onDragEnd={onDragFrames ? onDragEnd : undefined}
     >
       {sections.map(({ group, base, items }) => (
-        <section key={group.key} className="rv-sec">
+        <section key={group.key} className="rv-sec" data-single={group.items.length === 1 ? "" : undefined}>
           {group.title ? (
             <div className="rv-sec-h">
               <h3>{group.title}</h3>
@@ -383,7 +392,7 @@ export function Grid(props: GridProps) {
                       key={item.id}
                       item={item}
                       mediaBase={mediaBase}
-                      sizes={sizesFor(item.width / Math.max(1, item.height), base, size)}
+                      sizes={castSizes ?? sizesFor(item.width / Math.max(1, item.height), base, size)}
                       eager={position < EAGER}
                       high={position < HIGH}
                       far={position >= NEAR}

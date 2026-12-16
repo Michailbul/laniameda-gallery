@@ -7,6 +7,7 @@ import {
   type FeedbackFilter, type GridSize, type ReviewFolder, type ReviewSection, type ReviewStyle, type ReviewVersion, type Verdict,
 } from "@/lib/review-client";
 import { Faces, type Person } from "./people";
+import { MAIN_CAST, type CharacterNav } from "@/lib/review-characters";
 import type { StyleMark } from "./Grid";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus } from "./icons";
 import { AllFoldersIcon, FolderIcon } from "./folder-icons";
@@ -28,6 +29,9 @@ type SidebarProps = {
   sections: ReviewSection[];
   section: ReviewSection;
   sectionCounts: Record<ReviewSection, number>;
+  characters?: CharacterNav;
+  mainCast: boolean;
+  showArchive: boolean;
   areas: AreaGroup[];
   folder: ReviewFolder | null;
   folderCounts: Map<string, number>;
@@ -54,6 +58,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     sections,
     section,
     sectionCounts,
+    characters,
+    mainCast,
+    showArchive,
     areas,
     folder,
     folderCounts,
@@ -68,6 +75,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     onNewFolder,
   } = props;
   const sectionTotal = sectionCounts[section] ?? 0;
+  const [includeEmpty, setIncludeEmpty] = useState(false);
+  const canReveal = Boolean(characters && onNewFolder && !showArchive);
+  const hasEmpty = canReveal && areas.some((group) => group.folders.some((row) => !folderCounts.get(row.id)));
   const hasFantasies = sections.includes("fantasies");
   const coreSections = hasFantasies ? sections.filter((value) => value !== "fantasies") : sections;
   const inFantasies = section === "fantasies";
@@ -189,10 +199,17 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         </nav>
       ) : (
         <nav className="rv-nav">
+          {characters?.hasRoster ? (
+            <button type="button" className="rv-folder rv-folder-all" aria-current={mainCast} onClick={() => onFolder(MAIN_CAST)}>
+              <AllFoldersIcon />
+              Main cast
+              <span className="n">{characters.castCount}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="rv-folder rv-folder-all"
-            aria-current={folder === null}
+            aria-current={folder === null && !mainCast && !showArchive}
             data-empty={sectionTotal === 0 ? "" : undefined}
             onClick={() => onFolder("")}
           >
@@ -200,38 +217,51 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             All {SECTION_LABEL[section].toLowerCase()}
             <span className="n">{sectionTotal}</span>
           </button>
-          {areas.map((group) => (
-            <div key={group.area || "-"} role="group" aria-label={group.area || SECTION_LABEL[section]}>
-              {group.area ? <div className="rv-area">{group.area}</div> : null}
-              {group.folders.map((row) => {
-                const count = folderCounts.get(row.id) ?? 0;
-                const current = folder?.id === row.id;
-                return (
-                  <div key={row.id}>
-                    <button
-                      type="button"
-                      className="rv-folder"
-                      aria-current={current}
-                      data-empty={count === 0 ? "" : undefined}
-                      onClick={() => onFolder(row.slug)}
-                      {...dropProps(row.id)}
-                    >
-                      <FolderIcon name={row.icon} section={row.section} />
-                      <span className="nm">{row.name}</span>
-                      {freshFolders.has(row.id) ? <span className="dot" title="New feedback" /> : null}
-                      <span className="n">{count}</span>
-                    </button>
-                    {current && (row.note || row.scenes?.length) ? (
-                      <div className="rv-folder-note">
-                        {row.note}
-                        {row.scenes?.length ? <span className="sc">Scenes {row.scenes.join(" · ")}</span> : null}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+          {areas.map((group) => {
+            const rows = !characters || (canReveal && includeEmpty) ? group.folders : group.folders.filter(
+              (row) => folderCounts.get(row.id) || row.id === folder?.id,
+            );
+            if (!rows.length) return null;
+            return (
+              <div key={group.folders[0]?.id ?? group.area} role="group" aria-label={group.area || SECTION_LABEL[section]}>
+                {group.area ? <div className="rv-area">{group.area}</div> : null}
+                {rows.map((row) => {
+                  const count = characters?.hasRoster && !showArchive
+                    ? characters.cast.get(row.id)?.length ?? folderCounts.get(row.id) ?? 0
+                    : folderCounts.get(row.id) ?? 0;
+                  const current = folder?.id === row.id;
+                  return (
+                    <div key={row.id}>
+                      <button
+                        type="button"
+                        className="rv-folder"
+                        aria-current={current}
+                        data-empty={count === 0 ? "" : undefined}
+                        onClick={() => onFolder(row.slug)}
+                        {...dropProps(row.id)}
+                      >
+                        <FolderIcon name={row.icon} section={row.section} />
+                        <span className="nm">{row.name}</span>
+                        {freshFolders.has(row.id) ? <span className="dot" title="New feedback" /> : null}
+                        <span className="n">{count}</span>
+                      </button>
+                      {current && (row.note || row.scenes?.length) ? (
+                        <div className="rv-folder-note">
+                          {row.note}
+                          {row.scenes?.length ? <span className="sc">Scenes {row.scenes.join(" · ")}</span> : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {hasEmpty ? (
+            <button type="button" className="rv-folder rv-folder-new" aria-expanded={includeEmpty} onClick={() => setIncludeEmpty(!includeEmpty)}>
+              {includeEmpty ? "Hide empty folders" : "Show empty folders"}
+            </button>
+          ) : null}
           {onNewFolder ? (
             <button type="button" className="rv-folder rv-folder-new" onClick={onNewFolder}>
               <Plus size={14} className="ic" />
@@ -290,6 +320,7 @@ export const STYLE_MIN_FRAMES = 8;
 
 type TopBarProps = {
   mediaBase: string;
+  castSheets: boolean;
   styles: StyleChip[];
   style: string;
   allCount: number;
@@ -487,7 +518,8 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
               </button>
             ) : null}
             {styles.map((row, chipIndex) => {
-              const short = onRemoveStyle && row.roundCount < STYLE_MIN_FRAMES;
+              // A character study often begins with a single paired comparison.
+              const short = !props.castSheets && onRemoveStyle && row.roundCount < STYLE_MIN_FRAMES;
               const mark = styleMarks.get(row.id);
               return (
                 <div
