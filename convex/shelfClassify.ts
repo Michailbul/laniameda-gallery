@@ -6,8 +6,8 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { jpegOf } from "./tagClassify";
 import {
-  SHELF_MODEL, SHELF_RULE_VERSION, buildShelfQuestions,
-  type Shelf, type ShelfAnswers, type ShelfGroup,
+  SHELF_MODEL, SHELF_RULE_VERSION, buildShelfQuestions, shelvesEnabled,
+  type Shelf, type ShelfAnswers, type ShelfGroup, type ShelfQuestion,
 } from "../lib/shelf-rules";
 
 // Auto-shelving with Jev (TypeSafe System One): after a picture is saved into
@@ -24,9 +24,6 @@ const saveShelfFilingRef = makeFunctionReference<"mutation">("assetShelves:saveS
 const getClassifySourceRef = makeFunctionReference<"query">("assetClassifications:getClassifySource");
 const fileOnShelvesRef = makeFunctionReference<"action">("shelfClassify:fileOnShelves");
 
-export const shelvesEnabled = () =>
-  process.env.SHELF_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && Boolean(process.env.TYPESAFE_API_KEY?.trim());
-
 class DecisionError extends Error {
   constructor(message: string, readonly retryable: boolean) {
     super(message);
@@ -35,9 +32,7 @@ class DecisionError extends Error {
 
 type RawAnswer = { type: string; choice?: string; confidence?: number; noul?: number };
 
-const askJev = async (jpegBase64: string, assetId: string, shelves: Shelf[], skip: Set<ShelfGroup>, worldName: string): Promise<ShelfAnswers> => {
-  const questions = buildShelfQuestions(shelves, skip, worldName);
-  if (questions.length === 0) return {};
+const askJev = async (jpegBase64: string, assetId: string, questions: ShelfQuestion[]): Promise<ShelfAnswers> => {
   const ref = `img${assetId.slice(-12)}`;
   const response = await fetch(API_URL, {
     method: "POST",
@@ -71,18 +66,21 @@ const fileOne = async (ctx: ActionCtx, assetId: Id<"assets">, opts: { force?: bo
   if (!shelvesEnabled()) return { outcome: "disabled" as const };
   const context = await ctx.runQuery(getShelfContextRef, { assetId }) as Context | null;
   if (!context || (context.filed && !opts.force)) return { outcome: "skipped" as const };
+  // No eligible groups means no source read, conversion, provider call or empty filing record.
+  const questions = buildShelfQuestions(context.shelves, new Set(context.skipGroups as ShelfGroup[]), context.worldName);
+  if (!questions.length) return { outcome: "skipped" as const };
   const source = await ctx.runQuery(getClassifySourceRef, { assetId }) as { imageUrl?: string; kind: string } | null;
   if (!source?.imageUrl) return { outcome: "no_image" as const, retryable: source?.kind === "video" };
   try {
-    const answers = await askJev(await jpegOf(source.imageUrl), assetId, context.shelves, new Set(context.skipGroups as ShelfGroup[]), context.worldName);
+    const answers = await askJev(await jpegOf(source.imageUrl), assetId, questions);
     const shelves = await ctx.runMutation(saveShelfFilingRef, {
-      assetId, model: SHELF_MODEL, version: SHELF_RULE_VERSION, status: "done", answers, apply: opts.apply,
+      assetId, expectedWorldId: context.worldId, model: SHELF_MODEL, version: SHELF_RULE_VERSION, status: "done", answers, apply: opts.apply,
     }) as string[];
     return { outcome: "filed" as const, shelves };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`Shelf filing failed for asset:${assetId}: ${message}`);
-    await ctx.runMutation(saveShelfFilingRef, { assetId, model: SHELF_MODEL, version: SHELF_RULE_VERSION, status: "error", error: message.slice(0, 300) });
+    await ctx.runMutation(saveShelfFilingRef, { assetId, expectedWorldId: context.worldId, model: SHELF_MODEL, version: SHELF_RULE_VERSION, status: "error", error: message.slice(0, 300) });
     return { outcome: "error" as const, retryable: !(error instanceof DecisionError) || error.retryable };
   }
 };

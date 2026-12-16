@@ -28,6 +28,19 @@ describe("the writer's world brief", () => {
     expect(styleCodeKey("--ar 3:2")).toBeNull();
   });
 
+  test("an exact Midjourney reference distinguishes styles and never votes for a world", () => {
+    const ref = "https://s.mj.run/Ab_c-d12345";
+    const key = styleCodeKey(`--sref ${ref} --profile family9`);
+    expect(key).toBeTruthy();
+    expect(styleCodeKey(`--p family9 --sref ${ref}`)).toBe(key);
+    expect(styleCodeKey(`--p family9 --sref ${ref.toLowerCase()}`)).not.toBe(key);
+    expect(styleCodeKey(`--p family9 --sref ${ref}::2`)).not.toBe(key);
+    expect(styleCodeKey("--p family9")).not.toBe(key);
+    expect(styleCodeKey(`--p ${ref}`)).toBeNull();
+    expect(styleCodeKey(`--p family9 --sref ${ref}?extra=1`)).toBeNull();
+    expect(commandCodes(`--sref ${ref}`)).toEqual({ profiles: [], srefs: [] });
+  });
+
   test("a world's material bans stay in that world", () => {
     const brief = composeBrief("Clock factory", [part("rules", "rules", "Every machine is brass.")]);
     const edit = buildQuickEditMessages({ prompt: "a machine", instruction: "wider", worldBrief: brief.text });

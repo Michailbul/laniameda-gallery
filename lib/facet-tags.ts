@@ -15,8 +15,6 @@
 // against Jev's 453 right, 3 wrong. A slot that already holds a tag is never
 // touched: the classifier fills gaps, it does not overrule a person or an agent.
 
-// The separate search exclusion judge still uses Luna.
-export const FACET_MODEL = "gpt-6-luna";
 // The version describes the tag rules. A model change alone must not queue a backfill.
 export const FACETS_VERSION = 2;
 
@@ -92,22 +90,7 @@ export type FacetAnswers = Record<string, FacetAnswer>;
 
 const KEYS = Object.keys(FACET_QUESTIONS);
 
-/** The Decisions API request for one picture, already a JPEG in base64. Answers come back in this order. */
-export const buildFacetRequest = (jpegBase64: string) => ({
-  model: FACET_MODEL,
-  input: [{ role: "user", content: [
-    { type: "input_text", text: "A picture saved into a creative reference gallery." },
-    { type: "input_image", image_url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" },
-  ] }],
-  questions: KEYS.map((key) => {
-    const question = FACET_QUESTIONS[key]!;
-    return question.kind === "choice"
-      ? { type: "choice", instructions: question.ask, choices: Object.entries(question.options).map(([value, description]) => ({ value, description })) }
-      : { type: "predicate", instructions: question.ask };
-  }),
-});
-
-/** The questions for Gemini Decision (and Jev): choices carry their descriptions as criteria, yes/no questions are noul. */
+/** The questions for Gemini Decision 2: choices carry their descriptions as criteria, yes/no questions are noul. */
 export const buildGeminiQuestions = () =>
   Object.fromEntries(KEYS.map((key) => {
     const question = FACET_QUESTIONS[key]!;
@@ -129,24 +112,6 @@ export const compactGeminiAnswers = (answers: Record<string, { choice?: string; 
   return out;
 };
 
-type RawAnswer = { choice?: string; probability?: number; probabilities?: { label?: string; value?: string; probability: number }[] };
-
-/** Keeps what the rule and a later recalibration need: choice + confidence, or a yes/no probability. */
-export const compactAnswers = (answers: RawAnswer[]): FacetAnswers => {
-  const out: FacetAnswers = {};
-  KEYS.forEach((key, index) => {
-    const answer = answers[index];
-    if (!answer) return;
-    if (FACET_QUESTIONS[key]!.kind === "yesno") {
-      if (typeof answer.probability === "number") out[key] = { p: round(answer.probability) };
-      return;
-    }
-    if (!answer.choice) return;
-    const picked = answer.probabilities?.find((option) => (option.value ?? option.label) === answer.choice);
-    out[key] = { choice: answer.choice, confidence: round(picked?.probability ?? answer.probability ?? 0) };
-  });
-  return out;
-};
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 export type TagCategory = "content_type" | "environment" | "lighting" | "camera_angle" | "design_type" | "car_angle";

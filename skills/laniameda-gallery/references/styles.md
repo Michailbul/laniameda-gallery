@@ -24,7 +24,9 @@ Use `open_world {world, direction: true}` for recent, world-specific picks.
 The full context's `styles` are moodboard tags. Its `worldStyles` are named
 looks and can include archived and merged records. Prefer the selected
 active style or the saved frame's unique shelf. Shared codes alone cannot
-choose between multiple looks. Read `get_style`, then `get_story {id: lock.id}`
+choose between multiple looks. The writer compares exact Midjourney short
+links in `--sref` case-sensitively and leaves other image links unresolved.
+Read `get_style`, then `get_story {id: lock.id}`
 for the active lock text. A draft is a working recipe. Michael decides
 readiness and whether a frame's qualities should become a rule.
 

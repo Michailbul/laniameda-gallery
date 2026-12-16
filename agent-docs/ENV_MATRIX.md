@@ -1,6 +1,6 @@
 # Environment Matrix
 
-Last updated: 2026-10-07
+Updated 16 December 2026
 
 This is the canonical env map for running `laniameda.gallery` locally and in production.
 
@@ -91,6 +91,22 @@ Notes:
 - `convex/notifications.ts` sends Telegram "Saved" notifications after ingest.
 - `convex/newspaper.ts` compiles the morning newspaper for `KB_OWNER_USER_ID` (or the comma-separated `NEWSPAPER_OWNER_USER_IDS`, optional) at 05:30 UTC and sends "Morning newspaper <date>: N done, M need you — <link>" through the same `TELEGRAM_NOTIFY_BOT_TOKEN`. Without the token it logs one line and skips the message; without an owner it compiles nothing.
 - Curation authorization in `convex/assets.ts` depends on Convex-side `CURATION_ADMIN_*` vars.
+
+### Decision models and indexing
+
+These settings belong on the Convex deployment. Changing a local Next.js
+environment file alone cannot change a running cloud action.
+
+- `GEMINI_API_KEY_AIPRO` supplies Decision 2, agent descriptions and
+  embeddings. `GEMINI_DECISIONS_ENABLED=false` disables the Gemini decision
+  calls independently of descriptions and embeddings.
+- `TAG_CLASSIFY_ENABLED=true` enables the Decision 2 tagger for new media.
+  The independent description and embedding switches are
+  `AGENT_DESCRIPTIONS_ENABLED` and `SEMANTIC_EMBEDDINGS_ENABLED`.
+- `SHELF_CLASSIFY_ENABLED=true` and `TYPESAFE_API_KEY` enable Jev shelf
+  filing. The key also supplies the search fallback independently of filing.
+- `OPENAI_API_KEY` enables Luna for interactive exclusion phrases. Agent
+  relevance checks use Decision 2 first. See [the evaluation](SEARCH_EVAL.md).
 
 ## 4) Agent MCP env
 

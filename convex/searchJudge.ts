@@ -2,7 +2,6 @@
 
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
-import { FACET_MODEL } from "../lib/facet-tags";
 import { SHELF_MODEL } from "../lib/shelf-rules";
 import { jpegOf } from "./tagClassify";
 
@@ -12,13 +11,9 @@ import { jpegOf } from "./tagClassify";
 // a picture, every phrase at once. Answers are kept in pictureJudgments, so a
 // picture is asked once per phrase.
 //
-// Two models can answer, in this order: OpenAI Decisions (gpt-6-luna, the
-// tagger's model: about 0.6 s and $0.0004 a picture) and Jev (TypeSafe System
-// One, the shelf filer's model). When the first cannot be used at all (no
-// key, no credits, a refused key) the call moves to the next one instead of
-// failing sixty times.
-
-// A whole page is asked in one wave; Jev allows 1,200 requests a minute.
+// Exclusions use Luna, then Jev on provider failure. New-save tagging and
+// the agent's positive relevance checks use Gemini Decision 2 separately.
+const LUNA_MODEL = "gpt-6-luna";
 const AT_ONCE = 60;
 
 export const showsStatement = (subject: string, phrase: string) =>
@@ -26,7 +21,7 @@ export const showsStatement = (subject: string, phrase: string) =>
 
 /** The OpenAI Decisions request for one picture: one yes/no per phrase, answered in order. */
 export const buildLunaRequest = (jpegBase64: string, phrases: string[]) => ({
-  model: FACET_MODEL,
+  model: LUNA_MODEL,
   input: [{ role: "user", content: [
     { type: "input_text", text: "A picture from a creative reference gallery." },
     { type: "input_image", image_url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" },
@@ -77,7 +72,7 @@ const providers = (): Provider[] => {
   const openai = process.env.OPENAI_API_KEY?.trim();
   if (openai) {
     list.push({
-      model: FACET_MODEL,
+      model: LUNA_MODEL,
       ask: async (jpeg, phrases) => {
         const body = await post("https://api.openai.com/v1/decisions", { Authorization: `Bearer ${openai}` },
           buildLunaRequest(jpeg, phrases), "OpenAI") as { answers?: Array<{ probability?: number }> };
