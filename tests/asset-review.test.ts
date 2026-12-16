@@ -6,7 +6,7 @@ import {
   finishDeletion,
   ARCHIVE_HIDE_REASON,
 } from "../convex/assetReview";
-import { internalDeleteAsset } from "../convex/assets";
+import { bulkSetAssetCuration, internalDeleteAsset } from "../convex/assets";
 import { createMockConvexMutationCtx } from "./helpers/mock-convex-context";
 import { callAsOwner } from "./helpers/call-as-owner";
 
@@ -184,4 +184,68 @@ describe("every hard delete leaves a trace", () => {
     expect(await rows("assetDeletions")).toEqual([expect.objectContaining({ assetId, via: "unknown", actor: "unknown" })]);
     expect(await rows("worldChanges")).toEqual([expect.objectContaining({ op: "assets.delete", targetId: assetId })]);
   });
+});
+
+describe("world page archive", () => {
+  test("detaches the root and shelves once, preserving shared collections, dates and counts on restore", async () => {
+    const { context, db, world, shelf, loose, asset, rows } = await setup();
+    const assetId = await asset(shelf, { isPublic: true });
+    const args = { ownerUserId: "owner", assetId };
+    for (const folderId of [world, loose]) await db.insert("assetFolders", { ...args, folderId, createdAt: 2 });
+    const at = await callAsOwner(archive)(context, { ...args, worldPage: true });
+    expect(await callAsOwner(archive)(context, { ...args, worldPage: true })).toBe(at);
+    expect((await rows("assetFolders")).map((link) => link.folderId)).toEqual([loose]);
+    expect(await db.get(assetId)).toMatchObject({ folderId: loose });
+    expect(await db.get(world)).toMatchObject({ memberCount: 0 });
+    await callAsOwner(restore)(context, args);
+    expect(await db.get(assetId)).toMatchObject({ folderId: shelf });
+    expect(await db.get(world)).toMatchObject({ memberCount: 1, publicMemberCount: 1 });
+    expect(await db.get(shelf)).toMatchObject({ memberCount: 1, publicMemberCount: 1 });
+    expect(Object.fromEntries((await rows("assetFolders")).map((l) => [l.folderId, l.createdAt]))).toEqual({ [loose]: 2, [shelf]: 1, [world]: 2 });
+  });
+
+  test("does not restore a deleted shelf or refile a frame moved to a different world", async () => {
+    const { context, db, world, shelf, asset, rows } = await setup();
+    const assetId = await asset(world);
+    const args = { ownerUserId: "owner", assetId };
+    await db.insert("assetFolders", { ...args, folderId: shelf, createdAt: 3 });
+    await callAsOwner(archive)(context, { ...args, worldPage: true });
+    await db.delete(shelf);
+    const other = await db.insert("folders", { ownerUserId: "owner", worldKey: "other", name: "Other" });
+    await db.insert("assetFolders", { ...args, folderId: other, createdAt: 4 });
+    await callAsOwner(restore)(context, args);
+    expect((await rows("assetFolders")).map((link) => link.folderId)).toEqual([other]);
+  });
+});
+
+test("portfolio drops and restores use the world archive, ordinary visibility changes do not", async () => {
+  const { context, db, world, asset, rows } = await setup();
+  const ids = [await asset(world), await asset(world)];
+  const secret = process.env.CURATION_ADMIN_SECRET;
+  const actors = process.env.CURATION_ADMIN_USER_IDS;
+  try {
+    process.env.CURATION_ADMIN_SECRET = "mock-secret";
+    process.env.CURATION_ADMIN_USER_IDS = "owner";
+    const curate = (isPublic: boolean, worldArchive = false) => callAsOwner(bulkSetAssetCuration)(context, {
+      assetIds: ids, actorUserId: "owner", isPublic, adminSecret: "mock-secret", worldArchive,
+    });
+    await curate(false);
+    expect(await rows("assetFolders")).toHaveLength(2);
+    expect(await rows("assetArchive")).toHaveLength(0);
+    await callAsOwner(archive)(context, { ownerUserId: "owner", assetId: ids[1] });
+    await curate(false, true);
+    await curate(false, true);
+    expect(await rows("assetFolders")).toHaveLength(0);
+    expect(await rows("assetArchive")).toHaveLength(2);
+    expect(await db.get(world)).toMatchObject({ memberCount: 0 });
+    await curate(true, true);
+    expect(await rows("assetFolders")).toHaveLength(2);
+    expect((await rows("assetArchive")).map((a) => a.assetId)).toEqual([ids[1]]);
+    expect(await db.get(world)).toMatchObject({ memberCount: 2, publicMemberCount: 2 });
+  } finally {
+    if (secret === undefined) delete process.env.CURATION_ADMIN_SECRET;
+    else process.env.CURATION_ADMIN_SECRET = secret;
+    if (actors === undefined) delete process.env.CURATION_ADMIN_USER_IDS;
+    else process.env.CURATION_ADMIN_USER_IDS = actors;
+  }
 });

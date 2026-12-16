@@ -133,6 +133,12 @@ export default defineSchema({
   assetArchive: defineTable({
     ownerUserId: v.string(), assetId: v.id("assets"),
     archivedAt: v.optional(v.number()),
+    worldPlacement: v.optional(v.object({
+      worldId: v.optional(v.id("folders")),
+      primary: v.optional(v.id("folders")),
+      links: v.array(v.object({ folderId: v.id("folders"), createdAt: v.number() })),
+      previouslyArchived: v.boolean(),
+    })),
     deleteAt: v.optional(v.number()),
   }).index("by_asset", ["assetId"])
     .index("by_owner", ["ownerUserId"]),

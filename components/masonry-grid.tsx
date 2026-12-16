@@ -177,6 +177,7 @@ interface MasonryGridProps {
   onImageLoad?: (imageId: string) => void;
   loading?: boolean;
   showPublicBadge?: boolean;
+  cleanCollection?: boolean;
   /** Card hover "Prompt" chip; off on the public surface. */
   showPromptChip?: boolean;
   /** Pointer rest before a video tile starts frame scrubbing. */
@@ -356,6 +357,7 @@ export function MasonryGrid({
   selectedCollectionIds,
   onReplaceCollectionSelection,
   showPublicBadge = false,
+  cleanCollection = false,
   showPromptChip = true,
   videoHoverDelayMs,
   mountVideoAtRest = false,
@@ -1022,6 +1024,7 @@ export function MasonryGrid({
                 excludeLabel={excludeLabel}
                 excludeFolderId={excludeFolderId}
                 showPublicBadge={showPublicBadge}
+                cleanCollection={cleanCollection}
               />
             </div>
           );

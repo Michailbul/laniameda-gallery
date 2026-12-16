@@ -166,6 +166,7 @@ interface ImageCardProps {
   starrable?: boolean;
   onToggleStar?: (imageId: string, nextStarred: boolean) => void;
   showPublicBadge?: boolean;
+  cleanCollection?: boolean;
   /** Hide the hover "Prompt" chip and its sheet. The public surface keeps
       prompts to the lightbox. */
   showPromptChip?: boolean;
@@ -223,6 +224,7 @@ export const ImageCard = memo(function ImageCard({
   starrable = false,
   onToggleStar,
   showPublicBadge = false,
+  cleanCollection = false,
   showPromptChip = true,
   videoHoverDelayMs = VIDEO_HOVER_DELAY_MS,
   mountVideoAtRest = false,
@@ -955,7 +957,7 @@ export const ImageCard = memo(function ImageCard({
           <ArchivedChip assetId={displayedAssetId} deleteAt={archivedAt} />
         </span>
       )}
-      {isHero && archivedAt === undefined && (
+      {!cleanCollection && isHero && archivedAt === undefined && (
         <span className="asset-review-hero-chip" title="Hero on its world page (H)">
           Hero
         </span>
@@ -1314,7 +1316,7 @@ export const ImageCard = memo(function ImageCard({
           rest, so there the line waits for hover. An archived frame's
           Archived · Restore chip owns the bottom edge, so the line steps aside.
           The model is no chip (Michael, 9 Nov 2026). */}
-      {!isCinema && !isArchived && (
+      {!cleanCollection && !isCinema && !isArchived && (
         <div
           className={`lm-chips pointer-events-none absolute bottom-1.5 left-1.5 right-1.5 z-30 transition-opacity duration-[var(--duration-normal)] ${
             promptOpen ? "opacity-0" : starNote ? "opacity-0 group-hover:opacity-100" : ""
@@ -1368,7 +1370,7 @@ export const ImageCard = memo(function ImageCard({
       {/* Star note — the owner's line on why this piece is starred. Visible at
           rest (that's the whole point of writing it) and fades on hover so the
           label line gets the bottom edge back. Carries its own scrim. */}
-      {starNote && (
+      {!cleanCollection && starNote && (
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-2.5 pb-2 pt-6 transition-opacity duration-[var(--duration-normal)] group-hover:opacity-0"
           style={{ background: "var(--image-card-star-note-scrim)" }}
@@ -1394,7 +1396,7 @@ export const ImageCard = memo(function ImageCard({
       )}
 
       {/* Cinema hover chip — MOVIE · YEAR — only on cinema-inspiration cards */}
-      {isCinema && cinemaMeta && (
+      {!cleanCollection && isCinema && cinemaMeta && (
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-start p-3 opacity-0 transition-opacity duration-[var(--duration-normal)] group-hover:opacity-100"
           style={{
