@@ -248,6 +248,22 @@
 .wp-sound[aria-pressed="true"] .wp-bars i:nth-child(4) { animation-delay: -0.15s; }
 @keyframes wp-bar { from { height: 2px; } to { height: 10px; } }
 
+/* The score stays within reach after the opening gives way to the wall. */
+.wp-top .wp-music {
+  inset: auto auto auto 28px;
+  min-height: 40px;
+  color: var(--wp-ivory);
+  text-shadow: 0 1px 12px var(--wp-ink);
+}
+.wp[data-past="true"] .wp-music { left: auto; right: 28px; }
+@media (max-width: 760px) {
+  .wp-top .wp-music { left: 16px; }
+  .wp[data-past="true"] .wp-music { right: 16px; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .wp:has(.wp-music) .wp-bar { padding-right: 160px; }
+}
+
 /* Scroll-driven, no script: the hero pushes in while it holds, then goes to
    black; a cut pulls back as it passes. Browsers without scroll timelines
    show them still. */

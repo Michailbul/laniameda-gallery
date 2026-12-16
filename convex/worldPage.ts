@@ -9,6 +9,7 @@ import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { canonicalTagKey } from "./helpers";
 import { buildR2PublicUrl, resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
 import { isShowcaseOwner, isWorldFolder } from "./showcase";
+import { sharedSoundtrackUrl } from "./worldSoundtracks";
 import { worldsOfAsset } from "./worldCore";
 import { sectionKeyForTagName } from "../lib/collection-sections";
 import {
@@ -435,6 +436,7 @@ const worldPageReturns = v.union(
     name: v.string(),
     side: v.string(),
     sides: v.array(sideValidator),
+    soundtrackUrl: v.optional(v.string()),
     /** The opening frame: the first insert's first frame, else the reel. */
     hero: v.union(v.null(), tileValidator),
     /** Hero inserts in order; the first opens the page, the rest cut into the wall. */
@@ -462,6 +464,7 @@ const readWorldPage = async (ctx: QueryCtx, world: WorldContext, slug: string) =
   return {
     folderId: world.root._id,
     slug: world.root.slug ?? slug,
+    soundtrackUrl: await sharedSoundtrackUrl(ctx, world.root),
     name: world.root.name,
     side: world.side.key,
     sides: world.sides.map(({ key, label }) => ({ key, label })),

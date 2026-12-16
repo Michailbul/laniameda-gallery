@@ -26,17 +26,20 @@ export function WorldHero({
   slug,
   name,
   opening,
+  sound,
+  onToggleSound,
   owner,
 }: {
   slug: string;
   name: string;
   opening: { tiles: WorldTile[] } | null;
+  sound: boolean;
+  onToggleSound: () => void;
   owner?: WallOwnerState;
 }) {
   const brand = worldBrand(slug);
   const [settled, setSettled] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
-  const [sound, setSound] = useState(false);
   const section = useRef<HTMLElement>(null);
   const layered = brand.layeredHero;
   const rotation = brand.heroRotation;
@@ -119,7 +122,7 @@ export function WorldHero({
             type="button"
             className="wp-sound"
             aria-pressed={sound}
-            onClick={() => setSound((value) => !value)}
+            onClick={onToggleSound}
           >
             <span className="wp-bars" aria-hidden><i /><i /><i /><i /></span>
             {sound ? "Sound on" : "Sound off"}

@@ -289,11 +289,44 @@ export function WorldPitch({
 
   const done = status === "Exhausted" || (status === undefined && !sideAll && !shuffleMode);
   const past = usePastHero();
+  const soundtrack = useRef<HTMLAudioElement>(null);
+  const [filmSound, setFilmSound] = useState(false);
+  const [playingUrl, setPlayingUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { soundtrackUrl } = world;
+  const playing = Boolean(soundtrackUrl && playingUrl === soundtrackUrl);
+  const videoOpen = lightboxTiles[openIndex]?.kind === "video";
+  useEffect(() => {
+    if (videoOpen) soundtrack.current?.pause();
+  }, [videoOpen]);
+
+  function toggleMusic() {
+    const audio = soundtrack.current;
+    if (!audio || !soundtrackUrl) return;
+    if (!audio.paused) return audio.pause();
+    setFilmSound(false);
+    setFailedUrl(null);
+    void audio.play().catch(error => {
+      if (error.name !== "AbortError") setFailedUrl(soundtrackUrl);
+    });
+  }
 
   return (
     <main className={`wp ${worldUiFont.variable}`} data-past={past || undefined} data-admin={admin || undefined}>
       <div className="wp-grain" aria-hidden />
       <header className="wp-top">
+        {soundtrackUrl && (
+          <>
+            <audio ref={soundtrack} preload="none" loop src={soundtrackUrl}
+              onPlaying={() => setPlayingUrl(soundtrackUrl)} onPause={() => setPlayingUrl(null)}
+              onEmptied={() => setPlayingUrl(null)} onError={() => setFailedUrl(soundtrackUrl)} />
+            <button type="button" className="wp-sound wp-music" aria-pressed={playing}
+              aria-label={playing ? "Pause soundtrack" : "Play soundtrack"} onClick={toggleMusic}>
+              <span className="wp-bars" aria-hidden><i /><i /><i /><i /></span>
+              {failedUrl === soundtrackUrl ? "Retry audio" : playing ? "Pause" : "Play music"}
+            </button>
+          </>
+        )}
         <a
           className="wp-top-mark"
           href="#top"
@@ -321,7 +354,11 @@ export function WorldPitch({
         </a>
       </header>
 
-      <WorldHero slug={slug} name={world.name} opening={opening} owner={ownerView ? owner.state : undefined} />
+      <WorldHero slug={slug} name={world.name} opening={opening} owner={ownerView ? owner.state : undefined}
+        sound={filmSound} onToggleSound={() => {
+          soundtrack.current?.pause();
+          setFilmSound(value => !value);
+        }} />
 
       <section className="wp-wall" id="wall" ref={wallTop} aria-label={`${world.name} frames`}>
         <nav className="wp-bar" aria-label="World view">
