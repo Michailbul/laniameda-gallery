@@ -81,7 +81,7 @@ export function buildQuickEditMessages({ prompt, selection, instruction, system,
   rules?: string;
   /** The world's files, already laid out (lib/writer-brief.ts composeBrief). */
   worldBrief?: string;
-  /** The world the brief belongs to: a dear-annete world adds its cinematic addendum. */
+  /** The world the brief belongs to: only the film world adds its live-action rules. */
   worldKey?: string;
 }) {
   const full = protectUrls(prompt);
@@ -100,7 +100,7 @@ export function buildQuickEditMessages({ prompt, selection, instruction, system,
     `${STANDALONE_VIEW_RULE}\n(An edit prompt the instruction asks for, for an edit model with its images, may name its inputs.)`,
     // Always on too: one sheet format, whatever system prompt is saved (lib/writer-sheet.ts).
     CHARACTER_SHEET_RULES,
-    /^dear-annete/.test(worldKey ?? "") ? DEAR_ANNETE_CINEMATIC : "",
+    worldKey === "dear-annete" ? DEAR_ANNETE_CINEMATIC : "",
     worldBrief?.trim() ? `${worldBrief.trim()}\n\nThe edit stays inside this world. Still change only what the instruction asks, and still return the edited text and nothing else.` : "",
     system?.trim() ? `Project context (what we like, what to avoid):\n${system.trim()}` : "",
   ].filter(Boolean).join("\n\n");

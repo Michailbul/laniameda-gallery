@@ -57,9 +57,9 @@ const getModel = () =>
   process.env.AGENT_DESCRIPTION_MODEL?.trim() || DEFAULT_MODEL;
 
 const getApiKey = () => {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = process.env.GEMINI_API_KEY_AIPRO?.trim();
   if (!key || key.length < 10) {
-    throw new Error("GEMINI_API_KEY is missing or invalid for agent descriptions.");
+    throw new Error("GEMINI_API_KEY_AIPRO is missing or invalid for agent descriptions.");
   }
   return key;
 };

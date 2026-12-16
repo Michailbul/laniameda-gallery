@@ -1,6 +1,6 @@
 import { ART_DIRECTOR_SCOPE } from "./projectValidators";
 import { restoreBriefSnapshot, type BriefSnapshot } from "./projects";
-import { ConvexError, v, type ObjectType } from "convex/values";
+import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -8,7 +8,8 @@ import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } 
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { normalizeFolderName, recountFolderMembers } from "./folderHelpers";
 import { canonicalTagKey, normalizeTagName } from "./helpers";
-import { replaceAssetTagLinks, resolveTagIdsForNames } from "./assets";
+import { archiveEntryOf } from "./assetArchiveCore";
+import { isHiddenSkillExample, replaceAssetTagLinks, resolveTagIdsForNames } from "./assets";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { restoreMoodboardSnapshot, snapshotMoodboard, type MoodboardSnapshot } from "./moodboards";
 import { restoreProfileSnapshot, type ProfileSnapshot } from "./mjProfiles";
@@ -17,7 +18,7 @@ import { restoreStyleSnapshot, revertStyleMerge, type MergeState, type StyleSnap
 import { worldTaskSummary, worldTaskSummaryValidator } from "./tasks";
 import {
   WORLD_KEY_PATTERN, assertMembersFitWorld, assertSingleWorld, assetFolderIds, childrenOf, cleanSession, listWorldRoots,
-  assertNameFree, recordWorldChange, resolveWorld, scopedName, shelfState, worldIdOfFolder, worldKeyFromName, worldRootOfFolder,
+  assertNameFree, recordWorldChange, resolveWorld, scopedName, shelfState, worldIdOfFolder, worldKeyFromName, worldRootOfFolder, worldsOfFolders,
   type JournalMeta, type ShelfState, type WorldChangeOp, type WorldMemo,
 } from "./worldCore";
 import {
@@ -146,6 +147,133 @@ const syncLabel = (board: Doc<"moodboards">, addedAts: number[]) => {
   if (state.upToDate) return "in sync";
   return `gallery changed since the last sync: +${state.addedSince} / -${state.removedSince}; update Midjourney, then set_moodboard_midjourney`;
 };
+
+/** A small, owner-only starting point for creative work. These are observations
+ * about individual frames, never a taste score. No model or write on this path. */
+const directionSignal = v.object({
+  kind: v.union(v.literal("ready"), v.literal("kept"), v.literal("comment"), v.literal("picked")),
+  at: v.number(), text: v.optional(v.string()), question: v.optional(v.string()),
+  stackId: v.optional(v.id("inboxStacks")), clipped: v.optional(v.boolean()),
+});
+type DirectionSignal = Infer<typeof directionSignal>;
+const directionLimits = { ready: 24, swipes: 48, comments: 24, stacksPerStatus: 3, decisionsPerStack: 16, frames: 8 };
+
+export const getWorldDirection = ownerQuery({
+  args: { ownerUserId: v.string(), world: v.string() },
+  returns: v.object({
+    world: v.object({ key: v.string(), name: v.string() }),
+    worldDoc: v.union(v.null(), v.object({ body: v.string(), revision: v.number() })),
+    learnings: v.union(v.null(), v.object({ body: v.string(), revision: v.number() })),
+    worldStyles: v.array(v.object({
+      id: v.id("worldStyles"), name: v.string(), status: v.string(), hasLock: v.boolean(),
+    })),
+    frames: v.array(v.object({ assetId: v.id("assets"), name: v.optional(v.string()), signals: v.array(directionSignal) })),
+    sample: v.object({
+      ready: v.number(), swipes: v.number(), comments: v.number(),
+      stacksPerStatus: v.number(), decisionsPerStack: v.number(), frames: v.number(),
+    }),
+  }),
+  handler: async (ctx, { ownerUserId: owner, world }) => {
+    const root = await resolveWorld(ctx, owner, world);
+    const docs = await worldDocsOf(ctx, owner, root._id);
+    const read = (path: string) => {
+      const doc = docs.find((entry) => entry.path === path);
+      return doc ? { body: doc.body, revision: doc.revision } : null;
+    };
+    const limits = directionLimits;
+    const styles: Doc<"worldStyles">[] = [];
+    const signals = new Map<Id<"assets">, DirectionSignal[]>();
+    const add = (id: Id<"assets">, signal: DirectionSignal) => {
+      const entries = signals.get(id) ?? [];
+      entries.push(signal);
+      signals.set(id, entries);
+    };
+    const assets = new Map<Id<"assets">, Doc<"assets">>();
+    const swipes: Doc<"swipeDecisions">[] = [];
+    for (const candidate of resolveUserIdCandidates(owner)) {
+      styles.push(...await ctx.db.query("worldStyles").withIndex("by_owner_world_slug", (q) =>
+        q.eq("ownerUserId", candidate).eq("worldFolderId", root._id)).collect());
+      const ready = await ctx.db.query("assets").withIndex("by_owner_superLikedAt", (q) =>
+        q.eq("ownerUserId", candidate).gt("superLikedAt", 0)).order("desc").take(limits.ready);
+      for (const asset of ready) {
+        assets.set(asset._id, asset);
+        add(asset._id, { kind: "ready", at: asset.superLikedAt! });
+      }
+      swipes.push(...await ctx.db.query("swipeDecisions").withIndex("by_owner_at", (q) =>
+        q.eq("ownerUserId", candidate)).order("desc").take(limits.swipes));
+      const comments = await ctx.db.query("assetComments").withIndex("by_owner_createdAt", (q) =>
+        q.eq("ownerUserId", candidate)).order("desc").take(limits.comments);
+      for (const comment of comments) {
+        if (comment.author !== "owner" || comment.source === "inspiration" || !comment.body.trim()) continue;
+        add(comment.assetId, {
+          kind: "comment", at: comment.updatedAt, text: comment.body.slice(0, 600), clipped: comment.body.length > 600 || undefined,
+        });
+      }
+    }
+
+    // A skip, a drop or a subsequent move cannot turn into a positive example.
+    // The sorter's destination keys may differ from the gallery world keys.
+    const seen = new Set<Id<"assets">>();
+    const destinations = new Map<string, string | undefined>();
+    for (const swipe of swipes.sort((a, b) => b.at - a.at || b._creationTime - a._creationTime)) {
+      if (!swipe.assetId || swipe.undoneAt !== undefined || seen.has(swipe.assetId)) continue;
+      seen.add(swipe.assetId);
+      if (swipe.verb !== "keep") continue;
+      const key = swipe.target ?? swipe.from;
+      if (key) {
+        const cacheKey = JSON.stringify([swipe.ownerUserId, key]);
+        if (!destinations.has(cacheKey)) {
+          const destination = await ctx.db.query("swipeDestinations").withIndex("by_owner_key", (q) =>
+            q.eq("ownerUserId", swipe.ownerUserId).eq("key", key)).first();
+          destinations.set(cacheKey, destination ? destination.galleryWorldKey : key);
+        }
+        if (destinations.get(cacheKey) !== root.worldKey) continue;
+      }
+      add(swipe.assetId, { kind: "kept", at: swipe.at });
+    }
+
+    for (const status of ["open", "closed"] as const) {
+      const stacks = await ctx.db.query("inboxStacks").withIndex("by_world_status_createdAt", (q) =>
+        q.eq("worldFolderId", root._id).eq("status", status)).order("desc").take(limits.stacksPerStatus);
+      for (const stack of stacks) {
+        if (!owned(owner, stack)) continue;
+        const answers = await ctx.db.query("inboxDecisions").withIndex("by_stack", (q) =>
+          q.eq("stackId", stack._id)).order("desc").take(limits.decisionsPerStack);
+        for (const answer of answers) {
+          if (!owned(owner, answer) || !answer.pickedAssetId || (answer.choice !== "pick" && answer.choice !== "winner")) continue;
+          const card = await ctx.db.get(answer.cardId);
+          if (!owned(owner, card) || card.stackId !== stack._id || card.worldFolderId !== root._id || !card.assetIds.includes(answer.pickedAssetId)) continue;
+          add(answer.pickedAssetId, {
+            kind: "picked", at: answer.decidedAt ?? answer.updatedAt, stackId: stack._id,
+            question: card.question?.slice(0, 300), clipped: (card.question?.length ?? 0) > 300 || undefined,
+          });
+        }
+      }
+    }
+
+    // Re-check present membership and visibility. Do not project a choice onto
+    // sibling worlds, including old assets that straddle two world roots.
+    const memo: WorldMemo = new Map();
+    const frames = [];
+    const byTime = [...signals].map(([assetId, entries]) => ({
+      assetId, signals: entries.sort((a, b) => b.at - a.at),
+    })).sort((a, b) => b.signals[0]!.at - a.signals[0]!.at);
+    for (const entry of byTime) {
+      const asset = assets.get(entry.assetId) ?? await ctx.db.get(entry.assetId);
+      if (!owned(owner, asset) || asset.worldPageHidden || isHiddenSkillExample(asset)) continue;
+      const worlds = await worldsOfFolders(ctx, await assetFolderIds(ctx, asset), memo);
+      if (worlds.size !== 1 || !worlds.has(root._id) || await archiveEntryOf(ctx, entry.assetId)) continue;
+      frames.push({ assetId: entry.assetId, name: asset.name?.slice(0, 120), signals: entry.signals.slice(0, 4) });
+      if (frames.length === limits.frames) break;
+    }
+    return {
+      world: { key: root.worldKey!, name: root.name }, worldDoc: read(WORLD_DOC_MAIN), learnings: read(WORLD_DOC_LEARNINGS),
+      worldStyles: styles.filter((style) => style.status !== "archived" && style.status !== "merged")
+        .map((style) => ({ id: style._id, name: style.name, status: style.status, hasLock: Boolean(style.lockStoryId) })),
+      frames, sample: limits,
+    };
+  },
+});
 
 export const getWorldContext = ownerQuery({
   args: { ownerUserId: v.string(), world: v.string(), journalLimit: v.optional(v.number()) },

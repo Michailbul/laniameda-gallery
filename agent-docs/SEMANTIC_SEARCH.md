@@ -26,7 +26,7 @@ The gallery uses **Gemini embeddings + Convex vector search** for semantic disco
 - **Model**: `gemini-embedding-2-preview` (Google Generative AI)
 - **Dimensions**: 3072 (configurable via `SEMANTIC_EMBEDDING_DIMENSIONS`)
 - **API**: `generativelanguage.googleapis.com/v1beta/models/{model}:embedContent`
-- **Auth**: `x-goog-api-key` header with `GEMINI_API_KEY`
+- **Auth**: `x-goog-api-key` header with `GEMINI_API_KEY_AIPRO`
 
 ## Embedding Strategy — Pure Modality, No Metadata Dilution
 
@@ -140,7 +140,7 @@ Search dock behavior: debounces 300ms, requires ≥3 chars, replaces grid with s
 ```bash
 # Required for semantic search
 SEMANTIC_EMBEDDINGS_ENABLED=true          # master kill switch
-GEMINI_API_KEY=...                        # Gemini API key (≥10 chars)
+GEMINI_API_KEY_AIPRO=...                        # Gemini API key (≥10 chars)
 
 # Optional tuning
 SEMANTIC_EMBEDDING_MODEL=gemini-embedding-2-preview   # default

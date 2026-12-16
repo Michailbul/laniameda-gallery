@@ -4,18 +4,11 @@ import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, type ActionCtx } from "./_generated/server";
-import { FACETS_VERSION, GEMINI_FACET_MODEL, buildGeminiQuestions, compactGeminiAnswers } from "../lib/facet-tags";
-import { DecisionUnavailable, askGeminiDecision, type DecisionInput } from "./decisionGemini";
+import { FACETS_VERSION, buildGeminiQuestions, compactGeminiAnswers } from "../lib/facet-tags";
+import { DecisionUnavailable, GEMINI_DECISION_MODEL, askGeminiDecision, tagsEnabled, type DecisionInput } from "./decisionGemini";
 
-// Auto-tagging of every new picture and video with Gemini Decision (2 Dec
-// 2026; OpenAI's gpt-6-luna from 2 Nov, Jev before). Measured that day on the
-// real questions: about 1,760 tokens a piece at $0.10 per million (~$0.00018),
-// against ~24,600 for Jev ($0.042 per million) and ~3,900 for Luna. Gemini
-// takes the picture or video by public URL, so there is no JPEG step. createAsset schedules classifyAsset before the
-// asset's first index, so the tags it adds are in the search text; whatever
-// happens here, the describe or index step it was handed runs afterwards.
-// Off unless the deployment sets TAG_CLASSIFY_ENABLED=true and GEMINI_API_KEY.
-
+// Gemini Decision reads the image or video poster. New saves continue to
+// description or indexing even when the tagger is disabled or fails.
 const MAX_BYTES = 40 * 1024 * 1024;
 const LONG_SIDE = 1024;
 const MIN_SIDE = 280;
@@ -29,9 +22,6 @@ const backfillRef = makeFunctionReference<"action">("tagClassify:backfillTags");
 const describeAssetRef = makeFunctionReference<"action">("agentDescriptions:describeAsset");
 const reindexAssetRef = makeFunctionReference<"action">("semanticIndex:reindexAsset");
 const fileOnShelvesRef = makeFunctionReference<"action">("shelfClassify:fileOnShelves");
-
-export const tagsEnabled = () =>
-  process.env.TAG_CLASSIFY_ENABLED?.trim().toLowerCase() === "true" && Boolean(process.env.GEMINI_API_KEY?.trim());
 
 type Sharp = (typeof import("sharp"))["default"];
 let sharpLoader: Promise<Sharp> | undefined;
@@ -68,7 +58,7 @@ class DecisionError extends Error {
   }
 }
 
-/** The picture or video by its public URL; the type comes from the file itself (renditions are WebP, a video without a poster is an mp4). */
+/** The picture or video by its public URL; the type comes from the file itself. */
 const mediaInput = async (url: string): Promise<DecisionInput> => {
   const head = await fetch(url, { method: "HEAD" }).catch(() => undefined);
   const type = head?.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
@@ -108,13 +98,13 @@ const classifyOne = async (ctx: ActionCtx, assetId: Id<"assets">, opts: { force?
   try {
     const answers = await askGemini(source.imageUrl);
     const tags = await ctx.runMutation(saveClassificationRef, {
-      assetId, model: GEMINI_FACET_MODEL, version: FACETS_VERSION, status: "done", answers, apply: opts.apply,
+      assetId, model: GEMINI_DECISION_MODEL, version: FACETS_VERSION, status: "done", answers, apply: opts.apply,
     }) as string[];
     return { outcome: "classified", tags };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`Tagging failed for asset:${assetId}: ${message}`);
-    await ctx.runMutation(saveClassificationRef, { assetId, model: GEMINI_FACET_MODEL, version: FACETS_VERSION, status: "error", error: message.slice(0, 300) });
+    await ctx.runMutation(saveClassificationRef, { assetId, model: GEMINI_DECISION_MODEL, version: FACETS_VERSION, status: "error", error: message.slice(0, 300) });
     return { outcome: "error", retryable: !(error instanceof DecisionError) || error.retryable };
   }
 };

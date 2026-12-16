@@ -35,12 +35,10 @@
   const local = (keys) => new Promise((resolve) => { try { chrome.storage.local.get(keys, (v) => resolve(v || {})); } catch { resolve({}); } });
   const setLocal = (value) => { try { chrome.storage.local.set(value); } catch { /* reloaded */ } };
 
-  // The quick edit's world prompts cover Dear Annete and Andromeda worlds:
-  // they give the writer the world's words for places and light.
-  const quickEditKeyFor = (worldKey) => (/^dear-annete/.test(worldKey || "") ? "dear-annete" : /^andromeda/.test(worldKey || "") ? "andromeda-anya" : "none");
+  // Match world notes by the actual selection, never a shared prefix.
   async function systemPromptFor(worldKey) {
     const stored = await local([STORE.qePrompts]);
-    const key = quickEditKeyFor(worldKey);
+    const key = worldKey || "none";
     const own = stored[STORE.qePrompts]?.[key];
     const d = globalScope.SaveToGalleryQuickEditDefaults;
     return d?.resolve ? d.resolve(key, own) : typeof own === "string" ? own : d?.byKey(key)?.prompt || "";

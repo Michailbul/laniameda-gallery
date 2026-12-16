@@ -17,11 +17,14 @@ export const RELEVANCE_PART_FALSE = "This is absent, doubtful, or true only of s
 // match = whole-request answer x weakest part. At 0.7: 88% of returned pieces
 // right by a strict judge, none wrong, 84% of the right pieces kept.
 export const RELEVANCE_MATCH_AT = 0.7;
+// Replayed 29 graded searches on Decision 2 with required parts (16 Dec).
+// The product is lower than a single answer. See agent-docs/SEARCH_EVAL.md.
+export const GEMINI_PARTS_MATCH_AT = 0.6;
 // The whole-request answer alone at 0.5: the main subject is there, a detail
 // may be doubtful. Offered as "near", so nothing the agent might want is lost.
 export const RELEVANCE_NEAR_AT = 0.5;
 
 export type RelevanceTier = "match" | "near";
 
-export const relevanceTier = (match: number, whole: number): RelevanceTier | undefined =>
-  match >= RELEVANCE_MATCH_AT ? "match" : whole >= RELEVANCE_NEAR_AT ? "near" : undefined;
+export const relevanceTier = (match: number, whole: number, matchAt = RELEVANCE_MATCH_AT): RelevanceTier | undefined =>
+  match >= matchAt ? "match" : whole >= RELEVANCE_NEAR_AT ? "near" : undefined;

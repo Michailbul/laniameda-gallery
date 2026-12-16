@@ -149,6 +149,24 @@ describe("inspiration captures and safety gates", () => {
     expect(new Set(seen).size).toBe(5);
   });
 
+  test("a single timestamp larger than one scan still pages to the last reference", async () => {
+    for (let i = 0; i < 327; i++) {
+      await env.db.insert("inspirationSources", {
+        ownerUserId: OWNER, kind: "text", title: "Idea", assetIds: [], categories: [], adaptationCount: 0,
+        updatedAt: T0, createdAt: T0, review: "new", preservation: "text",
+      });
+    }
+    let cursor = {};
+    const found = new Set<string>();
+    for (let page = 0; page < 20; page++) {
+      const result = await agent(listInspiration)(ctx, { ownerUserId: OWNER, limit: 30, ...cursor });
+      for (const row of result.rows) found.add(row.sourceId);
+      if (result.nextBefore === undefined) break;
+      cursor = { before: result.nextBefore, beforeTie: result.nextBeforeTie };
+    }
+    expect(found.size).toBe(327);
+  });
+
   test("undoing a promotion that created the piece moves it to the Archive tray; promoting again brings it back", async () => {
     const world = await env.db.insert("folders", { ownerUserId: OWNER, name: "DEAR ANNETE", normalizedName: "dear annete", worldKey: "dear-annete" });
     const shelf = await env.db.insert("folders", { ownerUserId: OWNER, name: "Scenes", normalizedName: "dear annete/scenes", parentFolderId: world });

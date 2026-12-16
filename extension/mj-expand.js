@@ -404,13 +404,10 @@
   const setLocal = (value) => { try { chrome.storage.local.set(value); } catch { /* reloaded */ } };
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-  // The quick edit's world notes cover Dear Annete and Andromeda worlds; every
-  // world's own files (rules, learnings, cast, bible) are read by the gallery
-  // when the writer runs.
-  const quickEditKeyFor = (worldKey) => (/^dear-annete/.test(worldKey || "") ? "dear-annete" : /^andromeda/.test(worldKey || "") ? "andromeda-anya" : "none");
+  // Match world notes by the actual selection, never a shared prefix.
   async function systemPromptFor(worldKey) {
     const stored = await local([STORE.qePrompts]);
-    const key = quickEditKeyFor(worldKey);
+    const key = worldKey || "none";
     const own = stored[STORE.qePrompts]?.[key];
     const d = globalScope.SaveToGalleryQuickEditDefaults;
     return d?.resolve ? d.resolve(key, own) : typeof own === "string" ? own : d?.byKey(key)?.prompt || "";
@@ -1339,7 +1336,7 @@
       setLine(`<span class="spin"></span><span>Writing ${move ? `${move.label.toLowerCase()} ×${count}` : "your idea"}…</span>`);
       const res = await ask("run", runRequest({
         image: state.prepared, source, move, idea: steer, world: settings.world, frame: frameLink(source),
-        system: worldKey() ? await systemPromptFor(worldKey()) : undefined,
+        system: settings.world !== "none" ? await systemPromptFor(settings.world) : undefined,
         keepImages: state.keepImages, attach: settings.attach, previous, replay: settings.replay,
       }));
       if (state.source !== source) return;

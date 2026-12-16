@@ -21,6 +21,10 @@ general cast reference guidance. Check the composed command before handoff,
 including inherited references on a rerun or fork. Style URLs belong after
 `--sref`.
 
+Use `--v 9` for new jobs unless Michael asks for V8.2 or chooses Niji 8.
+Use personalization. Niji 8 takes moodboards only. Inspect a rerun before
+queuing. Legacy commands may still contain V8.2 or edit attachments.
+
 ## Threads
 
 A batch is a **thread**: one line of work (a direction, a round), e.g.
@@ -60,16 +64,15 @@ the same label join that batch after its last item. Each item:
   … left out: Niji takes moodboards only". Moodboard codes stay.
 - `omniRef` / `characterRef`: V8.2 has neither; the Edit model replaced both.
   `--oref` is never added; `--cref` only with `--niji 6`. Otherwise the item
-  carries a warning he sees: attach the picture as an `editRefs` image instead.
+  carries a compatibility warning. Check the command before queuing.
 - `editRefs`: images attached for the Edit model (`--edit url`, V8.2, up to
-  four), written after the params. A restyle of a locked frame uses it.
+  four), written after the params. Never use these for a restyle.
 - `note`: plain words for him: what to look for in this one.
 - `ingestKey`: stable key; repeating it returns the existing item unchanged.
 
 References must be public image URLs Midjourney can fetch. Pass gallery images
 as `asset:<id>`: the gallery resolves the public R2 URL and a thumbnail.
-Upload local reference files first (prepare_uploads, then save_assets into
-the world, tagged reference/inspiration, never public), then queue their ids.
+Use only references Michael selected for upload. Keep private originals local.
 
 The answer returns each item's `ref` (mjq:<id>), the composed `command` and
 `warnings`. Read the command back before telling Michael the batch is ready.
@@ -240,7 +243,8 @@ lens, camera, composition, staging, light) and a style-neutral
 `Base prompt`. Tags: `cinematic-shot` plus shot types (extreme-wide,
 over-the-shoulder, low-angle, planimetric …). To use one in a world, put the
 world style's opening sentence in front of the base prompt, add that style's
-codes, and attach the frame in Midjourney V8.2 Edit so the layout holds.
+codes and describe the shot in words. Use a leading image prompt only for
+intentional reuse of that particular composition.
 The extension's writer (quick edit, Grow) reads the shelf by itself when a
 request asks for cinematic shots, framing or a camera angle
 (convex/cinematicShots.ts, lib/cinematic-shots.ts). Save a new shot with the

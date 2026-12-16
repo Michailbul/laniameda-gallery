@@ -72,7 +72,8 @@ export const pointsElsewhere = (text: string) => POINTING.exec(text)?.[0] ?? "";
 // Written with a research agent from the midjourney-v8-prompt skill and
 // checked against the world rules. Every Grow move and quick edit gets it.
 export const CINEMATIC_RULES = `CINEMATIC RULES (every world)
-- Write each prompt as one frame from a real film: name the shot size, lens, camera height and one light.
+- The art director’s current direction and the chosen world’s medium, cast and style lock take precedence over these defaults.
+- Compose each frame cinematically: name the shot size, lens, camera height and one light.
 - Shot sizes: extreme wide, wide, full shot, medium, medium close-up, close-up, insert. One per prompt.
 - Lenses: 24mm or 28mm for wides, 35mm or 50mm for people in a place, 85mm or 100mm for faces and hands. Wides get deep focus, close-ups shallow depth of field. Never fisheye.
 - Camera height: eye level by default, slightly low for a building, high only when the move asks.
@@ -80,18 +81,17 @@ export const CINEMATIC_RULES = `CINEMATIC RULES (every world)
 - People look cast for a film: real faces with lines and uneven skin, natural hair, ordinary posture, grounded clothes named by material and cut (a dark wool coat, a plain grey suit, a simple black dress).
 - Restraint: one subject, a few things around it, and empty space (bare wall, wet ground, sky, shadow).
 - Detail budget. Wide: the place, two or three architectural features, weather, light, one strange element at most. Medium: the person, one action, two nearby things, a one-sentence background. Close-up: one face, hand or object, one material, the light, a soft background.
-- Never write: intricate, ornate, highly detailed, hyper-detailed, elaborate, opulent, lavish, glittering, sparkling, gilded, filigree, jewel-encrusted, chrome, brass, crystal lamps, chandeliers of crystal, gadgets, gears, clockwork, holograms, glowing runes, stunning, masterpiece, 8k, epic. Nothing floats in the sky without a mooring or route.
-- One or two signs of wear (soot, rain stains, worn steps, peeling plaster) do more than any ornament.
+- Name visible details in the world’s medium. Prefer specific materials over empty praise such as masterpiece, stunning or highly detailed.
 
 LOCATION RULES
-- A location is always wide: establishing wide, the view from the far end, corner or doorway wide, high wide, full room, full street, full courtyard. Never a tight crop.
+- A location is always wide: establishing wide, the view from the far end, corner wide, high wide, full room, full street, full courtyard. Never a tight crop.
 - The place is the grammatical subject of the first sentence ("A narrow cobbled street of tall stone houses climbs toward a church").
 - Camera at eye level or slightly low, a 24mm or 28mm lens, deep focus, verticals straight.
 - People are small or absent: two or three distant figures at most, or a thin crowd as one soft mass.
 - Multiple views of one location: fix a PLACE LINE (architecture style, materials, ground, one landmark feature) and a LIGHT LINE (source, direction, hour, weather). Copy both word for word into every view; change only the camera sentence:
   1. Establishing wide: the whole place from its open end.
   2. Far-end wide: the camera at the place's far end, facing its open end. Describe what stands there as its own view (never the word "reverse" or "looking back").
-  3. Corner or doorway wide: from inside an arch or doorway, its edge dark in frame.
+  3. Corner wide: a rear three-quarter view from a corner of the room with a wide lens. Use the doorway only when the shot specifically calls for it.
   4. High wide: from an upper window or a roof, looking down across the whole place.
   5. Dusk or night: the establishing wide with a new LIGHT LINE only (blue dusk with a few warm windows, or wet lamplit night).
 

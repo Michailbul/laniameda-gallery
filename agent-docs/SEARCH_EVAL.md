@@ -78,3 +78,37 @@ Jev: ~3,500 input tokens a piece with three questions, about $0.00015 a piece,
 so about $0.01–0.04; repeats answer from `pictureJudgments`. This evaluation
 spent about $0.35 on Jev and used up the remaining Gemini prepaid credit
 (~4.8M tokens, ~$0.50 at the list price).
+
+## Decision 2 migration, 16 December 2026
+
+Replayed the 29 previously graded searches on both Gemini versions. Each
+request used a gallery thumbnail, the saved evaluation text, the original
+required parts and the current whole + per-part questions. Ranked the matches
+as in the app, by rounded tenths then original order, up to 24 per search.
+The comparison includes 1,596 paired candidate judgments with usable inputs
+and answers on both versions. It measures the check on a frozen pool, not
+new retrieval, video motion, or the owner's taste.
+
+| Model and product threshold | Exact | Partial | Wrong | Precision | Recall |
+|---|---:|---:|---:|---:|---:|
+| Decision 1 at 0.70 | 454 | 72 | 1 | 86.1% | 86.6% |
+| Decision 2 at 0.70 | 418 | 46 | 0 | 90.1% | 79.8% |
+| Decision 2 at 0.60 | 459 | 71 | 1 | 86.4% | 87.6% |
+
+Precision here pools all returned candidates. Recall divides the exact hits
+by the available exact hits capped at 24 per search (524). Scores use older
+independent model labels. The threshold was selected on these data and the
+small aggregate difference needs a fresh sample before claiming a general win.
+The 12 original holdout searches went from 189/217 exact to 192/212. On the
+other 17 queries, 265/310 became 267/319. This trade-off keeps useful matches
+on multi-condition requests. Leave single-question and Jev checks at 0.70.
+Use the threshold of the model that scored each piece, including cache hits.
+
+For tagging, 168 of 173 previously labelled images were still available for
+paired checks. Across the 11 current questions, counting only labelled
+answers, Decision 1 agreed on 1,625/1,681 and Decision 2 on 1,635/1,681.
+These are answers, not applied tags. Keep the existing tag rules and avoid a
+bulk backfill. Video posters do not establish anything about motion.
+
+[Google's migration notes](https://aistudio.google.com/docs/decisions-api#calibration-migration)
+explain the expanded probability range and why the question batch matters.

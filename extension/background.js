@@ -1543,8 +1543,6 @@ async function quickEditRequest(message) {
     system: message.system ? String(message.system) : undefined,
     // The default writer model (MJ settings → Writer), the same for every tool.
     model: (await writerSettings()).model,
-    // The gallery reads the world from the prompt's own codes and hands the
-    // writer that world's files; the world picked in the bar is the fallback.
     // Only the world picked for the quick edit is read (Michael, 23 Nov 2026):
     // never one guessed from the prompt's codes.
     world: message.fallbackWorld && message.fallbackWorld !== "none" && message.fallbackWorld !== "auto" ? String(message.fallbackWorld) : "none",

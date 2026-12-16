@@ -102,7 +102,7 @@ export const createSemanticHarness = () => {
   const originalFetch = globalThis.fetch;
   const env = {
     SEMANTIC_EMBEDDINGS_ENABLED: "true",
-    GEMINI_API_KEY: "test-semantic-key",
+    GEMINI_API_KEY_AIPRO: "test-semantic-key",
     R2_PUBLIC_BASE_URL: "https://cdn.example",
   };
   const previousEnv = Object.fromEntries(

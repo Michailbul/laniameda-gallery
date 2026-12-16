@@ -4,11 +4,12 @@ import { internalQuery, type QueryCtx } from "./_generated/server";
 import { signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { assetFolderIds, childrenOf, resolveWorld, worldRootOfFolder, type WorldMemo } from "./worldCore";
+import { archiveEntryOf } from "./assetArchiveCore";
 import { recipeViewsOf } from "./styleRecipes";
 import { WORLD_DOC_LEARNINGS, WORLD_DOC_MAIN } from "../lib/world-docs";
 import { mjFilePrefix, mjIdentityOf, mjMatches, mjSourcePrefixes, parseLookupQuery } from "../lib/world-styles";
 import {
-  VOTE, WRITER_BRIEF_LIMITS, castLines, commandCodes, composeBrief, isBibleTitle, isCastTitle, isWorldKnowledgeDoc, pickWorld, recipeCodes,
+  VOTE, WRITER_BRIEF_LIMITS, castLines, commandCodes, composeBrief, isBibleTitle, isCastTitle, isWorldKnowledgeDoc, pickWorld, recipeCodes, styleCodeKey,
   type BriefPart, type BriefTier, type WorldVote,
 } from "../lib/writer-brief";
 
@@ -65,14 +66,17 @@ async function worldOfFrame(ctx: Ctx, owner: string, frame: string | undefined) 
   const worlds = new Map<Id<"folders">, Folder>();
   const styles = new Map<Id<"worldStyles">, Doc<"worldStyles">>();
   for (const asset of found.values()) {
+    if (asset.worldPageHidden || await archiveEntryOf(ctx, asset._id)) continue;
     for (const folderId of await assetFolderIds(ctx, asset)) {
       const world = await worldRootOfFolder(ctx, folderId, memo);
       if (!world?.worldKey || !owned(owner, world)) continue;
       worlds.set(world._id, world);
       for (const candidate of resolveUserIdCandidates(owner)) {
-        const style = await ctx.db.query("worldStyles")
-          .withIndex("by_owner_shelf", (q) => q.eq("ownerUserId", candidate).eq("shelfFolderId", folderId)).first();
-        if (style && style.status !== "merged" && style.status !== "archived") styles.set(style._id, style);
+        const linked = await ctx.db.query("worldStyles")
+          .withIndex("by_owner_shelf", (q) => q.eq("ownerUserId", candidate).eq("shelfFolderId", folderId)).collect();
+        for (const style of linked) {
+          if (style.worldFolderId === world._id && style.status !== "merged" && style.status !== "archived") styles.set(style._id, style);
+        }
       }
     }
   }
@@ -133,28 +137,23 @@ async function worldOfCommand(ctx: Ctx, owner: string, command: string | undefin
 
 /** The named style of the world whose recipe is made of exactly the command's codes. */
 async function styleOfCommand(ctx: Ctx, owner: string, worldId: Id<"folders">, command: string | undefined) {
-  const codes = commandCodes(command);
-  const wanted = new Set([...codes.profiles, ...codes.srefs]);
-  if (wanted.size === 0) return null;
-  let best: { style: Doc<"worldStyles">; share: number } | null = null;
+  const wanted = styleCodeKey(command);
+  if (!wanted) return null;
+  let match: Doc<"worldStyles"> | null = null;
   for (const style of await stylesOfOwner(ctx, owner, worldId)) {
-    for (const view of await recipeViewsOf(ctx, owner, style)) {
-      const found = commandCodes(view.params);
-      const own = new Set([...found.profiles, ...found.srefs]);
-      if (own.size === 0) continue;
-      // Only a recipe with exactly the command's codes: a style is named for
-      // the writer as fact, so a near match is not good enough.
-      const shared = [...own].filter((code) => wanted.has(code)).length;
-      const share = shared === own.size && shared === wanted.size ? 1 : 0;
-      if (share === 1 && !best) best = { style, share };
-    }
+    const views = await recipeViewsOf(ctx, owner, style, true);
+    if (!views.some((view) => styleCodeKey(view.params) === wanted)) continue;
+    // Two named styles can share all their codes. Never let database order
+    // decide whose notes and lock are passed to the writer.
+    if (match && match._id !== style._id) return null;
+    match = style;
   }
-  return best?.style ?? null;
+  return match;
 }
 
 const stylePart = async (ctx: Ctx, owner: string, style: Doc<"worldStyles">): Promise<BriefPart> => {
   const lockStory = style.lockStoryId ? await ctx.db.get(style.lockStoryId) : null;
-  const lock = owned(owner, lockStory) ? lockStory.body : "";
+  const lock = owned(owner, lockStory) && lockStory.status !== "archived" ? lockStory.body : "";
   return {
     key: "style", label: "style", title: `THE NAMED STYLE OF THIS FRAME: ${style.name}`,
     text: [
@@ -304,16 +303,20 @@ async function buildBrief(ctx: Ctx, args: BriefArgs) {
       if (root) by = "codes";
     }
     auto = Boolean(root);
-    if (!root) root = await named(args.fallbackWorld);
+    if (!root && tie.length === 0) root = await named(args.fallbackWorld);
   } else {
     root = await named(wanted);
+    if (root && args.frame) {
+      const saved = await worldOfFrame(ctx, owner, args.frame);
+      if (saved.world?._id === root._id) style = saved.style;
+    }
   }
   if (!root?.worldKey) return { ...none, tie };
 
   if (!style) style = await styleOfCommand(ctx, owner, root._id, args.command);
   const brief = composeBrief(root.name, await partsOf(ctx, owner, root, style), args.tier ?? "full");
   return {
-    world: { key: root.worldKey, name: root.name }, auto, by, tie: root ? [] : tie, style: style?.name,
+    world: { key: root.worldKey, name: root.name }, auto, by, tie, style: style?.name,
     read: brief.read, chars: brief.chars, text: brief.text,
   };
 }

@@ -51,7 +51,7 @@ const PART_CAP: Record<BriefPartKey, number> = {
 /** How the files bind the writer. The art director's own words still win. */
 export const WRITER_BRIEF_RULES = [
   "- A never-rule or a lock in the rule file holds in every prompt you write. The art director's own words in this request outrank the files; nothing else does.",
-  "- When two lines of the files disagree, the newer dated one wins. The art director's direction of 17 Nov 2026 outranks every older file line: locations are always wide; close-ups are part of the world; half of every frame is plain reality (real faces, stone, clothes, light); real people in grounded, believable clothes; no brass, no crystal lamps, no mechanical hands or limbs.",
+  "- When two rules for this world disagree, the newer dated one wins. Use only this world's material and exclusions. A kept reference alone never sets a rule.",
   "- A character the files name is written with the look the files give them (hair, build, face, costume), in the same words each time, except a part a dated never-rule bans. Never invent a new look for a named character.",
   "- People, wardrobe, vehicles, buildings and props come from this world's own materials and era as the files describe them. A trade, garment or object the files exclude stays out.",
   "- A story or a scene agrees with the bible's facts, relationships and tone.",
@@ -127,6 +127,22 @@ export function commandCodes(command: string | undefined) {
     }
   }
   return { profiles, srefs };
+}
+
+/** Code identity for naming a style. Preserve roles and weights. If any
+ * reference cannot be identified, a partial recipe is too weak to name it. */
+export function styleCodeKey(command: string | undefined) {
+  const tokens: string[] = [];
+  if (!command || command.length > WRITER_BRIEF_LIMITS.command) return null;
+  for (const { name, values } of parseFlags(command)) {
+    if (name !== "profile" && name !== "sref") continue;
+    if (!values.length) return null;
+    for (const value of values) {
+      if (!/^[a-z0-9]{5,24}(?:::\d+(?:\.\d+)?)?$/i.test(value)) return null;
+      tokens.push(name + ":" + value.toLowerCase());
+    }
+  }
+  return tokens.length ? [...new Set(tokens)].sort().join("|") : null;
 }
 
 /** Every code a style recipe's own text carries (parameters, template, loose codes). */

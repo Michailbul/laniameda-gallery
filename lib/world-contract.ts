@@ -12,6 +12,7 @@ const shelfRefs = z.array(z.string().trim().min(1).max(200)).max(20);
 
 export const worldOpenSchema = z.object({
   world: world.optional(),
+  direction: z.boolean().optional().describe("With world, return a compact creative brief with recent owner choices and comments instead of the full inventory. Read-only, sampled, never an inferred preference."),
   journalLimit: z.number().int().min(0).max(50).optional().describe("How many recent journal entries to include (default 5)."),
 });
 

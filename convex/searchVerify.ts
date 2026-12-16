@@ -22,6 +22,8 @@ import {
 } from "./decisionGemini";
 import { sha256Hex } from "./semanticStorage";
 import {
+  GEMINI_PARTS_MATCH_AT,
+  RELEVANCE_MATCH_AT,
   RELEVANCE_PART_FALSE,
   RELEVANCE_PART_TRUE,
   RELEVANCE_WHOLE_FALSE,
@@ -56,6 +58,8 @@ export type VerifiablePiece = {
 };
 
 export type Relevance = {
+  // Selected per piece because cached scores and fresh answers can come from different models.
+  matchAt: number;
   // Good result for the whole request: whole-request answer x weakest part.
   match: number;
   // The whole-request answer alone: high while a detail is doubtful.
@@ -68,7 +72,7 @@ export const normalizeParts = (parts?: string[]) =>
   [...new Set((parts ?? []).map((part) => clean(part, MAX_PART_CHARS).replace(/[.\s]+$/, "")).filter(Boolean))]
     .slice(0, MAX_PARTS);
 
-export const relevanceOf = (whole: number, parts: number[]): Relevance => ({
+export const relevanceOf = (whole: number, parts: number[]) => ({
   whole,
   match: parts.length === 0 ? whole : whole * Math.min(...parts),
 });
@@ -124,7 +128,9 @@ const MODEL_OF: Record<Provider, string> = { gemini: GEMINI_DECISION_MODEL, jev:
 
 const cacheKeys = async (provider: Provider, request: string, parts: string[]) => {
   const digest = await sha256Hex(JSON.stringify([request.toLowerCase(), parts.map((part) => part.toLowerCase())]));
-  const base = `relevance|${QUESTION_VERSION}|${provider}|${digest}`;
+  // Preserve existing Jev entries. The old "gemini" namespace contains Decision 1 scores.
+  const namespace = provider === "gemini" ? GEMINI_DECISION_MODEL : provider;
+  const base = `relevance|${QUESTION_VERSION}|${namespace}|${digest}`;
   return { match: `${base}|match`, whole: `${base}|whole` };
 };
 
@@ -214,6 +220,8 @@ export const verifyPieces = async (
   if (pieces.length === 0) return { judged, asked: 0 };
   if (providers.length === 0) return { judged, asked: 0, unavailable: "No decision model is configured." };
 
+  const matchAt = (provider: Provider) =>
+    provider === "gemini" && parts.length > 0 ? GEMINI_PARTS_MATCH_AT : RELEVANCE_MATCH_AT;
   const keysByProvider = new Map<Provider, { match: string; whole: string }>();
   for (const provider of providers) keysByProvider.set(provider, await cacheKeys(provider, request, parts));
   const kept = (await ctx.runQuery(getJudgmentsQueryRef, {
@@ -225,7 +233,7 @@ export const verifyPieces = async (
     const keys = keysByProvider.get(provider)!;
     const match = new Map(kept.filter((row) => row.phrase === keys.match).map((row) => [row.assetId, row.probability]));
     const whole = new Map(kept.filter((row) => row.phrase === keys.whole).map((row) => [row.assetId, row.probability]));
-    for (const [assetId, value] of match) judged.set(assetId, { match: value, whole: whole.get(assetId) ?? value });
+    for (const [assetId, value] of match) judged.set(assetId, { match: value, whole: whole.get(assetId) ?? value, matchAt: matchAt(provider) });
   }
 
   let unasked = pieces.filter((piece) => !judged.has(piece._id));
@@ -244,7 +252,7 @@ export const verifyPieces = async (
       const rows: Array<{ assetId: Id<"assets">; phrase: string; probability: number }> = [];
       for (const row of answer.judged) {
         const relevance = relevanceOf(row.whole, row.parts);
-        judged.set(row.assetId, relevance);
+        judged.set(row.assetId, { ...relevance, matchAt: matchAt(provider) });
         rows.push(
           { assetId: row.assetId, phrase: keys.match, probability: relevance.match },
           { assetId: row.assetId, phrase: keys.whole, probability: relevance.whole },

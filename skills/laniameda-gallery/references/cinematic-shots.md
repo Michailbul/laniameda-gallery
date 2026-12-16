@@ -61,7 +61,7 @@ Light & colour: <sources, direction, hardness, palette>
 Base prompt (style-neutral; put a world's style sentence in front and add its codes):
 <one paragraph that draws this layout in any style>
 
-Reference frame: attach this image in Midjourney V8.2 Edit to keep the layout while the look changes. Source: <film or series>, screenshot shared by Michael for shot study, <date>.
+Reference frame: use this shot as a layout study. Source: <film or series>, screenshot shared by Michael for shot study, <date>.
 ```
 
 The base prompt describes what the camera sees and nothing else: shot size,
@@ -122,8 +122,8 @@ shelf.
 - **Use a shot in a world:** take the base prompt, replace the film's people,
   place, clothes, props and era with the world's own (the camera, the staging
   and the kind of moment stay), put the world style's opening sentence in
-  front, add that style's codes, and attach the frame as the reference in
-  Midjourney V8.2 Edit so the layout holds. Queue it with `queue_mj_prompts`
+  front and add that style's codes. Start with words. Use an image prompt only
+  for intentional reuse of that exact composition. Queue with `queue_mj_prompts`
   (references/mj-queue.md); Michael sends each job himself.
 - **The extension's writer** (Grow, quick edit, Make it ours) reads the shelf
   by itself when a request asks for shots, framing or a camera angle, or when

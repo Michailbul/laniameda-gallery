@@ -11,7 +11,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.length === 0) {
     console.log("Usage: bun scripts/backfill-semantic-identities.ts --check|--apply [--batch-size=25] [--cursor=CURSOR]");
-    console.log("--check audits metadata coverage. --apply copies only identity metadata; requires separate deployment/migration approval.");
+    console.log("--check audits metadata coverage. --apply copies only identity metadata; requires separate migration approval.");
     return;
   }
   const apply = args.includes("--apply");

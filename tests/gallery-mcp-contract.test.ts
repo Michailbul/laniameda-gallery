@@ -23,8 +23,9 @@ test("MCP batch preflight reports a failed file while preserving successful item
 });
 test("MCP reads have read hints and destructive recipe/media tools disclose deletion", async () => {
   const tools = registry(async () => ({}));
-  for (const name of ["list_srefs", "list_assets_page", "get_gallery_contract", "get_skill_instructions", "list_menu_filters", "list_collections", "list_video_refs_page", "list_assets", "list_skills", "get_skill", "get_gallery_item"]) expect(tools.get(name)!.config.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
-  for (const name of ["delete_skill", "delete_collection", "delete_video_ref", "delete_gallery_item"]) expect(tools.get(name)!.config.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  for (const [name, { config }] of tools) expect(typeof (config.annotations as JsonRecord)?.readOnlyHint, name).toBe("boolean");
+  for (const name of ["get_story", "get_story_revisions", "list_filter_presets", "list_srefs", "list_assets_page", "get_gallery_contract", "get_skill_instructions", "list_menu_filters", "list_collections", "list_video_refs_page", "list_assets", "list_skills", "get_skill", "get_gallery_item"]) expect(tools.get(name)!.config.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+  for (const name of ["delete_story", "archive_tag", "delete_skill", "delete_collection", "delete_video_ref", "delete_gallery_item"]) expect(tools.get(name)!.config.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   const result = await tools.get("get_gallery_contract")!.handler({});
   expect(JSON.parse(result.content[0].text)).toMatchObject({ serverVersion: "1.0.0", pagination: { includeSkillExamples: { default: false } }, videoReferencePagination: { tool: "list_video_refs_page" }, scopes: { read: "gallery:read", writes: "gallery:write", deletion: "gallery:delete" } });
 });
@@ -100,6 +101,7 @@ test("world tools reach one scoped route, scope search by world and disclose the
   }
   expect(String(tools.get("open_world")!.config.description)).toContain("Start here");
   await tools.get("open_world")!.handler({ world: "dear-annete" });
+  await tools.get("open_world")!.handler({ world: "dear-annete", direction: true });
   await tools.get("world_doc")!.handler({ world: "dear-annete", op: "read", path: "WORLD.md" });
   await tools.get("world_undo")!.handler({ session: "s1", dryRun: true });
   await tools.get("world_move")!.handler({ world: "dear-annete-3d", shelf: "collection:x", dryRun: true });
@@ -107,6 +109,7 @@ test("world tools reach one scoped route, scope search by world and disclose the
   await tools.get("world_recount")!.handler({ world: "dear-annete", dryRun: true });
   expect(calls).toEqual([
     { path: "/api/agent/worlds", input: { action: "open", world: "dear-annete" } },
+    { path: "/api/agent/worlds", input: { action: "open", world: "dear-annete", direction: true } },
     { path: "/api/agent/worlds", input: { action: "doc", world: "dear-annete", op: "read", path: "WORLD.md" } },
     { path: "/api/agent/worlds", input: { action: "undo", session: "s1", dryRun: true } },
     { path: "/api/agent/worlds", input: { action: "move", world: "dear-annete-3d", shelf: "collection:x", dryRun: true } },

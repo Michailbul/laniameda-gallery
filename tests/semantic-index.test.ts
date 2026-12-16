@@ -163,12 +163,12 @@ describe("semantic index backend", () => {
   });
 
   test("a text-only provider failure schedules a text-only retry and preserves the pixel vector", async () => {
-    const names = ["SEMANTIC_EMBEDDINGS_ENABLED", "SEMANTIC_EMBEDDING_DIMENSIONS", "GEMINI_API_KEY"];
+    const names = ["SEMANTIC_EMBEDDINGS_ENABLED", "SEMANTIC_EMBEDDING_DIMENSIONS", "GEMINI_API_KEY_AIPRO"];
     const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
     const originalFetch = globalThis.fetch;
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "fake-test-key-no-network";
+    process.env.GEMINI_API_KEY_AIPRO = "fake-test-key-no-network";
     const pixel = [0.1, 0.2, 0.3];
     const semanticId = await callAsOwner(upsertSemanticDocument)(harness.ctx, {
       ownerUserId: "owner", sourceType: "asset", sourceId: "assets:one", assetId: "assets:one", isPublic: false,

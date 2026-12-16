@@ -1939,10 +1939,9 @@
     if (!key || key === state.worldKey) return;
     state.worldKey = key;
     try {
-      const qe = quickEditWorldFor(state.worldKey);
       chrome.storage.local.set({
         [WORLD_STORAGE_KEY]: state.worldKey,
-        ...(qe ? { quickEditWorld: qe } : {}),
+        quickEditWorld: state.worldKey,
       });
     } catch {
       // storage unavailable after an extension reload
@@ -2373,14 +2372,6 @@
     chip.addEventListener("mouseleave", hideSnapshot);
     chip.addEventListener("blur", hideSnapshot);
     return chip;
-  }
-
-  // The quick edit (mj-quick-edit.js) follows the dock's world, so one switch
-  // sets both the moodboards and the system prompt the rewrite uses.
-  function quickEditWorldFor(key) {
-    if (/^dear-annete/.test(key)) return "dear-annete";
-    if (/^andromeda/.test(key)) return "andromeda-anya";
-    return null;
   }
 
   // Two lines: moodboards | profiles next to the prompt; under them world ·

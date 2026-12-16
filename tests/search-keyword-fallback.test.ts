@@ -99,7 +99,7 @@ describe("search without embedding credit", () => {
   beforeEach(() => {
     process.env.SEMANTIC_EMBEDDINGS_ENABLED = "true";
     process.env.SEMANTIC_EMBEDDING_DIMENSIONS = "3";
-    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.GEMINI_API_KEY_AIPRO = "test-gemini-key";
     global.fetch = (async () => new Response(
       JSON.stringify({ error: { code: 402, message: "Your prepayment credits are depleted." } }),
       { status: 402 },
@@ -109,7 +109,7 @@ describe("search without embedding credit", () => {
     global.fetch = originalFetch;
     delete process.env.SEMANTIC_EMBEDDINGS_ENABLED;
     delete process.env.SEMANTIC_EMBEDDING_DIMENSIONS;
-    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_AIPRO;
   });
 
   test("the grid answers by words and tags, says so, and pages on", async () => {

@@ -36,7 +36,7 @@ restyles now). They live on the project page,
 - `currentStyle`, `takes` (frames made from it: style, mode, job), revisions
   (every content change; `expectedRevision` guards edits).
 
-## Restyle: two modes
+## Restyle a locked location
 
 `restyle_locked_prompts {world, prompts | places, styles, mode}` writes one
 MJ Queue thread ("CASSANDRA · School · in CAS STORYBOOK"), one item per
@@ -45,10 +45,10 @@ recipe (sref, profiles, moodboards, parameters, template; lib/mj-recipe).
 
 - `seed` (Same prompt and seed): a new generation, similar composition. Say
   it plainly: a different sref or profile still moves the picture.
-- `frame` (Restyle the locked frame): the locked frame attached with
-  `--edit` (Midjourney V8.2's Edit model, which replaced Retexture). It holds
-  the frame's layout and changes the look; image prompts are left out.
-  Prompts without a locked frame go as `seed`, with a warning.
+- The legacy `frame` mode uses `--edit`. Never use it to restyle. Inspect
+  `seed` with `dryRun` for inherited attachments and version first. If you
+  need the precise layout, use an intentional leading image prompt with
+  `queue_mj_prompts`. New scenes start with words.
 
 The style's template wraps the words: its lead sentence goes first ("Painted
 storybook animation frame. [subject]"), its medium words follow; words the

@@ -79,9 +79,9 @@ const getSemanticEmbeddingDimensions = () => {
 };
 
 const getGeminiApiKey = () => {
-  const key = normalizeOptionalString(process.env.GEMINI_API_KEY);
+  const key = normalizeOptionalString(process.env.GEMINI_API_KEY_AIPRO);
   if (!key || key.length < 10) {
-    throw new Error("GEMINI_API_KEY is missing or invalid for semantic search.");
+    throw new Error("GEMINI_API_KEY_AIPRO is missing or invalid for semantic search.");
   }
   return key;
 };
@@ -1041,7 +1041,7 @@ const verifiedSearchValidator = v.object({
     checked: v.number(),
     matched: v.number(),
     near: v.number(),
-    // Candidates not checked: asking for more, or exhaustive, reaches them.
+    // Candidates left to check, including pieces the model could not judge.
     unchecked: v.number(),
     note: v.optional(v.string()),
   }),
@@ -1102,7 +1102,7 @@ export const searchAssetsVerified = ownerAction({
     const note = vectors
       ? undefined
       : canVerify
-        ? `${SEARCHING_BY_WORDS} Each candidate was still checked.`
+        ? `${SEARCHING_BY_WORDS} Relevance checks used keyword candidates.`
         : `${SEARCHING_BY_WORDS} Unchecked.`;
     const ranked = vectors
       ? await rankAllCandidates(ctx, { vectors, spec, storage, optionalVisual: searchMode === "hybrid" })
@@ -1123,31 +1123,31 @@ export const searchAssetsVerified = ownerAction({
         results,
         summary: {
           mode: mode === "keyword" ? mode : ("ranked" as const), candidates, checked: 0, matched: 0, near: 0,
-          unchecked: left(), ...(note ? { note } : {}),
+          unchecked: candidates, ...(note ? { note } : {}),
         },
       };
     }
 
     const relevance = new Map<Id<"assets">, Relevance>();
     const read: ScoredAsset[] = [];
-    let checked = 0;
+    let attempted = 0;
     let stopped: string | undefined;
     const matchedSoFar = () =>
       read.filter((asset) => {
         const answer = relevance.get(asset._id);
-        return answer !== undefined && relevanceTier(answer.match, answer.whole) === "match";
+        return answer !== undefined && relevanceTier(answer.match, answer.whole, answer.matchAt) === "match";
       }).length;
     const checkBudget = args.exhaustive ? candidates : Math.max(VERIFY_CHECK_DEFAULT, limit * 6);
-    while (left() > 0 && checked < checkBudget && (args.exhaustive || matchedSoFar() < limit)) {
-      const size = Math.min(Math.max(limit * 4, VERIFY_WAVE_MIN), VERIFY_WAVE_MAX, checkBudget - checked);
+    while (left() > 0 && attempted < checkBudget && (args.exhaustive || matchedSoFar() < limit)) {
+      const size = Math.min(Math.max(limit * 4, VERIFY_WAVE_MIN), VERIFY_WAVE_MAX, checkBudget - attempted);
       const wave = await nextWave(size);
       if (wave.length === 0) continue;
       const outcome = await verifyPieces(ctx, wave, query, args.mustShow);
-      checked += wave.length;
+      attempted += wave.length;
       read.push(...wave);
       for (const [assetId, answer] of outcome.judged) relevance.set(assetId, answer);
       if (outcome.unavailable) {
-        stopped = "The relevance check stopped: no decision model can be used right now (credit or key). Unchecked pieces are not in the results.";
+        stopped = "The relevance check stopped: no decision model can be used right now (credit or key).";
         break;
       }
     }
@@ -1167,7 +1167,7 @@ export const searchAssetsVerified = ownerAction({
     for (const asset of read) {
       const answer = relevance.get(asset._id);
       if (!answer) continue;
-      const tier = relevanceTier(answer.match, answer.whole);
+      const tier = relevanceTier(answer.match, answer.whole, answer.matchAt);
       if (tier) tiered.push({ ...asset, match: answer.match, tier });
     }
     // Answers are probabilities; two in the same tenth are equally sure, and
@@ -1177,16 +1177,19 @@ export const searchAssetsVerified = ownerAction({
     const matches = tiered.filter((asset) => asset.tier === "match").sort(byMatch);
     const near = tiered.filter((asset) => asset.tier === "near").sort(byMatch);
     const results = [...matches, ...(args.includeNear ? near : [])].slice(0, limit);
-    const notes = [note, stopped].filter(Boolean).join(" ");
+    const unanswered = attempted - relevance.size;
+    const notes = [note, stopped, unanswered > 0
+      ? `No verdict for ${unanswered} ${unanswered === 1 ? "candidate" : "candidates"}. Verified results omit unanswered pieces.`
+      : undefined].filter(Boolean).join(" ");
     return {
       results,
       summary: {
         mode: mode === "keyword" ? mode : ("verified" as const),
         candidates,
-        checked,
+        checked: relevance.size,
         matched: matches.length,
         near: near.length,
-        unchecked: left(),
+        unchecked: left() + unanswered,
         ...(notes ? { note: notes } : {}),
       },
     };

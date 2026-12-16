@@ -66,6 +66,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         count: page.rows.length,
         nextBefore: page.nextBefore,
+        nextBeforeTie: page.nextBeforeTie,
         sources: page.rows.map((row) => ({ id: `inspiration:${row.sourceId}`, url: inspirationUrl(row.sourceId), ...row })),
         note: input.includeDrafts
           ? "latestOutput rows are unpromoted drafts: use them only for the inspiration work you were asked to do, never as production references."
