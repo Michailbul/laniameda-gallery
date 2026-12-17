@@ -6,6 +6,7 @@ import { canActorAccessOwnerUserId } from "./authz";
 import { listOwnerMenuFilters, pendingMenuCount, resolveTagIdsForNames, scheduleMenuCounts } from "./menuFilterCounts";
 import { ownerMutation, ownerQuery } from "./actor";
 import { publicCollectionCountsReady } from "./publicCollectionCounts";
+import { isHiddenSkillExampleAsset } from "./assetVisibility";
 
 // Curated filter pills for the main gallery menu. The owner decides which
 // filters surface (the raw tag cloud never renders directly). Two kinds:
@@ -92,6 +93,7 @@ const collectFolderMemberAssetIds = async (
     )
     .take(limit);
   for (const link of links) {
+    if (link.excludedFromCount) continue;
     memberIds.add(link.assetId);
   }
   return { memberIds, reads: links.length };
@@ -140,7 +142,9 @@ const buildMenuFilters = async (
           .query("assets")
           .withIndex("by_isPublic_createdAt", (q) => q.eq("isPublic", true))
           .collect()
-      ).map((asset) => ({ _id: asset._id, tagIds: asset.tagIds }));
+      )
+        .filter((asset) => !isHiddenSkillExampleAsset(asset))
+        .map((asset) => ({ _id: asset._id, tagIds: asset.tagIds }));
       return publicAssets;
     };
     const countPublicTagged = async (tagIds: Id<"tags">[]) => {

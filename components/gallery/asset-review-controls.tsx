@@ -83,6 +83,9 @@ export type ArchiveStore = {
   hiddenIds: () => ReadonlySet<string>;
   showArchived: () => boolean;
   setShowArchived: (show: boolean) => void;
+  /** Active collection name when key 2 drops a frame from the open collection. */
+  dropLabel: () => string | null;
+  setDropLabel: (label: string | null) => void;
 };
 
 const SHOW_ARCHIVED_KEY = "lm-show-archived";
@@ -115,6 +118,7 @@ export function createArchiveStore(): ArchiveStore {
   const likes = new Map<string, { level: LikeLevel; liked: boolean }>();
   let superLiked: ReadonlySet<string> = NO_IDS;
   let noted: ReadonlySet<string> = NO_IDS;
+  let dropLabel: string | null = null;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((listener) => listener());
   return {
@@ -194,6 +198,12 @@ export function createArchiveStore(): ArchiveStore {
       if (heroes.get(assetId) === hero) return;
       if (hero === undefined) heroes.delete(assetId);
       else heroes.set(assetId, hero);
+      emit();
+    },
+    dropLabel: () => dropLabel,
+    setDropLabel: (label) => {
+      if (label === dropLabel) return;
+      dropLabel = label;
       emit();
     },
   };
@@ -296,6 +306,12 @@ function useTrayOpen() {
   return useSyncExternalStore(store.subscribe, store.trayOpen, () => false);
 }
 
+/** Collection label when key 2 drops a frame from the open collection. */
+export function useDropLabel() {
+  const store = useArchiveStore();
+  return useSyncExternalStore(store.subscribe, store.dropLabel, () => null);
+}
+
 /**
  * The archived state on a frame: the picture stays visible, grayed, with
  * one small chip that restores. Nothing covers the image. Archive never
@@ -348,9 +364,13 @@ export function ReviewDockHints() {
   const active = useReviewActive();
   const count = useArchiveItems().length;
   const open = useTrayOpen();
+  const dropLabel = useDropLabel();
   // On a moodboard the frame keys are the board's: D off the board, Z undo.
   const onBoard = useMoodboardKeysActive();
   if (!active) return null;
+  const keys = dropLabel
+    ? [...KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...KEYS.slice(2)]
+    : KEYS;
   return (
     <div className="asset-review-dock" aria-label="Frame keys">
       <span className="asset-review-dock-keys">
@@ -359,7 +379,7 @@ export function ReviewDockHints() {
             <kbd>{key}</kbd>
             <span className="asset-review-dock-label">{label}</span>
           </span>
-        )) : KEYS.map(({ key, label }) => (
+        )) : keys.map(({ key, label }) => (
           <span
             key={key}
             title={
@@ -369,7 +389,9 @@ export function ReviewDockHints() {
                   ? "1: like the hovered frame · 1 again takes the like off"
                   : key === "1 1"
                     ? "1 twice, quickly: super like. The image is ready to use."
-                    : `${key}: ${label} the hovered frame`
+                    : key === "2" && dropLabel
+                      ? `2: drop the hovered frame from ${dropLabel} (stays in the gallery · Z undoes)`
+                      : `${key}: ${label} the hovered frame`
             }
           >
             <kbd>{key}</kbd>
@@ -396,13 +418,24 @@ export function ReviewDockHints() {
 export function ReviewHeaderHints({ assetId }: { assetId?: string }) {
   const active = useReviewActive();
   const deleteAt = useArchivedAt(assetId);
+  const dropLabel = useDropLabel();
   if (!active || !assetId) return null;
   if (deleteAt !== undefined)
     return <ArchivedChip assetId={assetId} deleteAt={deleteAt} />;
+  const keys = dropLabel
+    ? [...KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...KEYS.slice(2)]
+    : KEYS;
   return (
     <span className="asset-review-header-keys" aria-label="Frame keys">
-      {KEYS.map(({ key, label }) => (
-        <span key={key}>
+      {keys.map(({ key, label }) => (
+        <span
+          key={key}
+          title={
+            key === "2" && dropLabel
+              ? `2: drop from ${dropLabel} (stays in the gallery · Z undoes)`
+              : undefined
+          }
+        >
           <kbd>{key}</kbd>
           {label}
         </span>
@@ -577,12 +610,18 @@ export function AssetReviewControls({
   ownerUserId,
   enabled,
   selectedAssetIds,
+  collectionDrop,
   children,
 }: {
   ownerUserId?: string;
   enabled: boolean;
   /** The grid selection: R promotes all of it when several are selected. */
   selectedAssetIds?: string[];
+  /** Active in collection mode: key 2 drops the hovered/open frame from this collection. */
+  collectionDrop?: {
+    label: string;
+    onDrop: (assetId: string) => Promise<void> | void;
+  } | null;
   children: ReactNode;
 }) {
   const { isAuthenticated } = useConvexAuth();
@@ -656,10 +695,16 @@ export function AssetReviewControls({
     element: promoteElement,
   } = useReviewPromote({ ownerUserId, active });
   const selection = useRef<string[]>([]);
+  const collectionDropRef = useRef<typeof collectionDrop>(null);
 
   useEffect(() => {
     selection.current = selectedAssetIds ?? [];
   }, [selectedAssetIds]);
+
+  useEffect(() => {
+    collectionDropRef.current = active ? (collectionDrop ?? null) : null;
+    store.setDropLabel(active && collectionDrop ? collectionDrop.label : null);
+  }, [store, active, collectionDrop]);
 
   useEffect(() => {
     store.set(active ? archived : EMPTY_ARCHIVE, active);
@@ -712,16 +757,26 @@ export function AssetReviewControls({
       // The key set and the typing guard live in lib/asset-hotkeys.ts.
       const promoteKey = promoteHotkeyOf(event);
       const key = promoteKey ? null : assetHotkeyOf(event);
-      // An edit take under the pointer (or in the wipe) owns 1: it approves the take.
-      if (key === ASSET_HOTKEYS.like && handleEditTakeKey(event)) {
+      // An edit take under the pointer (or in the wipe) owns 1 (approve) and 2 (discard).
+      if ((key === ASSET_HOTKEYS.like || key === ASSET_HOTKEYS.drop) && handleEditTakeKey(event)) {
         event.stopImmediatePropagation();
         return;
       }
-      // 2 and O belong to the world page.
-      if (!promoteKey && (!key || key === ASSET_HOTKEYS.drop || key === ASSET_HOTKEYS.open)) return;
+      // O belongs to the world page; 2 drops from the open collection when in collection mode.
+      if (
+        !promoteKey &&
+        (!key ||
+          key === ASSET_HOTKEYS.open ||
+          (key === ASSET_HOTKEYS.drop && !collectionDropRef.current))
+      )
+        return;
       // On a moodboard (or an image opened from one), D takes the image off
       // that board instead: components/gallery/moodboard-frame-keys.tsx.
-      if (key === ASSET_HOTKEYS.archive && (moodboardKeysActive() || document.querySelector("[data-mb-open]"))) return;
+      if (
+        (key === ASSET_HOTKEYS.archive || key === ASSET_HOTKEYS.drop) &&
+        (moodboardKeysActive() || document.querySelector("[data-mb-open]"))
+      )
+        return;
       // Other open dialogs own their keys. The gallery detail view is allowed.
       const visible = visibleNode;
       if (
@@ -749,7 +804,7 @@ export function AssetReviewControls({
       if (
         detail?.querySelector<HTMLElement>(".lm-wipe")?.getClientRects()
           .length &&
-        key === ASSET_HOTKEYS.archive
+        (key === ASSET_HOTKEYS.archive || key === ASSET_HOTKEYS.drop)
       )
         return;
       const pointed = pointer.current
@@ -826,6 +881,14 @@ export function AssetReviewControls({
             notify(error instanceof Error ? error.message : "Could not feature asset", true),
           )
           .finally(() => store.setStarOverride(target.id, undefined));
+      } else if (key === ASSET_HOTKEYS.drop) {
+        const drop = collectionDropRef.current;
+        if (!drop || inFlight.current.has(target.id)) return;
+        inFlight.current.add(target.id);
+        ownerKit.current?.flashFrame(frameNodeOf(target.id, frame), "Dropped", "coral");
+        void Promise.resolve(drop.onDrop(target.id)).finally(() => {
+          inFlight.current.delete(target.id);
+        });
       } else if (key === ASSET_HOTKEYS.archive) {
         if (inFlight.current.has(target.id)) return;
         // D toggles: on an archived frame it brings the frame back.

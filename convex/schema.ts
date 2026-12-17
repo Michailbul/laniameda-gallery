@@ -1434,6 +1434,10 @@ export default defineSchema({
     assetId: v.id("assets"),
     folderId: v.id("folders"),
     createdAt: v.number(),
+    // True when the linked asset is archived or a hidden skill example, so
+    // folders.memberCount reflects visible gallery pieces without reading
+    // every asset document during recountFolderMembers.
+    excludedFromCount: v.optional(v.boolean()),
   })
     .index("by_asset", ["assetId"])
     .index("by_asset_folder", ["assetId", "folderId"])

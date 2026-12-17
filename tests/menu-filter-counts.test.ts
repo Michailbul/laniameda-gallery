@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
-import { bulkAssignAssetType, createAsset, internalDeleteAsset, setAssetTagState, setAssetTags } from "../convex/assets";
-import { backfill } from "../convex/menuFilterCounts";
+import {
+  bulkAssignAssetType,
+  createAsset,
+  internalDeleteAsset,
+  setAssetTagState,
+  setAssetTags,
+  updateAssetMetadata,
+} from "../convex/assets";
+import { archive, purge, restore } from "../convex/assetReview";
+import { backfill, resetAndBackfill } from "../convex/menuFilterCounts";
 import { createMenuFilter, listMenuFilters, updateMenuFilter } from "../convex/menuFilters";
 import { callAsOwner } from "./helpers/call-as-owner";
 import { createMockConvexMutationCtx } from "./helpers/mock-convex-context";
@@ -137,4 +145,98 @@ test("a full bulk type change reuses the menu across both owner aliases and all 
   const result = await read();
   expect(result[0].count).toBe(0);
   expect(result[1].count).toBe(500);
+});
+
+test("hidden skill examples and archived assets are excluded from menu filter counts across backfill, archive, restore, purge and role edits", async () => {
+  const { ctx, db, addTag, addFilter, read, step } = setup();
+  const character = await addTag("character");
+  await addFilter("character");
+
+  const visibleId = await db.insert("assets", {
+    ownerUserId,
+    kind: "image",
+    tagIds: [character],
+    isPublic: true,
+    createdAt: 1,
+  });
+  const archivedId = await db.insert("assets", {
+    ownerUserId,
+    kind: "image",
+    tagIds: [character],
+    createdAt: 2,
+  });
+  await db.insert("assetArchive", { ownerUserId, assetId: archivedId, archivedAt: 10 });
+  const skillId = await db.insert("assets", {
+    ownerUserId,
+    kind: "image",
+    tagIds: [character],
+    assetRole: "skill_example",
+    isPublic: true,
+    createdAt: 3,
+  });
+  await db.insert("assets", {
+    ownerUserId,
+    kind: "image",
+    tagIds: [character],
+    assetRole: "workflow_asset",
+    isPublic: true,
+    createdAt: 4,
+  });
+
+  expect((await step()).complete).toBe(true);
+  expect((await read())[0].count).toBe(1);
+  // Public counts also exclude hidden skill/workflow examples.
+  const pub = await callAsOwner(listMenuFilters)(ctx, { ownerUserId, isPublic: true });
+  expect(pub[0].count).toBe(1);
+
+  // Creating a hidden skill_example does not bump owner counts; creating a normal asset does.
+  await callAsOwner(createAsset)(ctx, {
+    ownerUserId,
+    kind: "image",
+    sourceUrl: "https://example.com/skill.jpg",
+    assetRole: "skill_example",
+    tagIds: [character],
+  });
+  expect((await read())[0].count).toBe(1);
+
+  const created = await callAsOwner(createAsset)(ctx, {
+    ownerUserId,
+    kind: "image",
+    sourceUrl: "https://example.com/char.jpg",
+    tagIds: [character],
+  });
+  expect((await read())[0].count).toBe(2);
+
+  // Archiving decrements once; purging an archived asset must not double-decrement.
+  await callAsOwner(archive)(ctx, { ownerUserId, assetId: created.assetId });
+  expect((await read())[0].count).toBe(1);
+  await callAsOwner(purge)(ctx, { ownerUserId, assetIds: [created.assetId] });
+  expect((await read())[0].count).toBe(1);
+
+  // Restoring a pre-archived asset adds it back.
+  await callAsOwner(restore)(ctx, { ownerUserId, assetId: archivedId });
+  expect((await read())[0].count).toBe(2);
+
+  // Flipping assetRole into and out of skill_example (including clearing to undefined) stays exact.
+  await callAsOwner(updateAssetMetadata)(ctx, {
+    ownerUserId,
+    assetId: visibleId,
+    tagIds: [character],
+    assetRole: "skill_example",
+  });
+  expect((await read())[0].count).toBe(1);
+  await callAsOwner(updateAssetMetadata)(ctx, {
+    ownerUserId,
+    assetId: skillId,
+    tagIds: [character],
+    assetRole: undefined,
+  });
+  expect((await read())[0].count).toBe(2);
+
+  // resetAndBackfill resets drifted counts and recounts cleanly.
+  const [filterDoc] = await db.query("menuFilters").collect();
+  await db.patch(filterDoc._id, { assetCount: 999 });
+  await callAsOwner(resetAndBackfill)(ctx, { ownerUserId });
+  expect((await step()).complete).toBe(true);
+  expect((await read())[0].count).toBe(2);
 });

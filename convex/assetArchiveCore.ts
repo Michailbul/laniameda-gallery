@@ -1,57 +1,36 @@
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
 import { recountFolderMembers } from "./folderHelpers";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { assetFolderIds, worldIdOfFolder, worldsOfFolders } from "./worldCore";
-import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
+import { canActorAccessOwnerUserId } from "./authz";
+import {
+  archiveEntryForAsset,
+  archivedAssetLookup,
+  isHiddenSkillExampleAsset,
+  syncAssetFolderCountFlags,
+} from "./assetVisibility";
+import { updateMenuCounts } from "./menuFilterCounts";
 
 // Gallery archive. A project Drop lives on its draft placements only.
 
 /** The world-page hide reason archive sets, so restore undoes only its own hide. */
 export const ARCHIVE_HIDE_REASON = "Archived (D)";
 
-export const archiveEntryOf = async (ctx: QueryCtx | MutationCtx, assetId: Id<"assets">) =>
-  await ctx.db
-    .query("assetArchive")
-    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
-    .unique();
+export const archiveEntryOf = archiveEntryForAsset;
+export const archivedLookup = archivedAssetLookup;
 
-// Past this many archive rows, archivedLookup goes back to one index read per
-// asset. Rows are tiny; this keeps the scan far under Convex's document limits.
-const ARCHIVE_SCAN_CAP = 8000;
-
-/**
- * "Is this asset archived?" for a long list of assets (a review round of
- * thousands of frames). Convex allows 4096 reads per function, so one index
- * read per frame plus one asset read per frame breaks a 2048-frame round.
- * This reads the owner's whole archive in one indexed scan instead, and falls
- * back to per-asset reads only when that archive is very large.
- */
-export const archivedLookup = async (ctx: QueryCtx | MutationCtx, ownerUserId: string) => {
-  const archived = new Set<string>();
-  let complete = true;
-  for (const candidate of resolveUserIdCandidates(ownerUserId)) {
-    const rows = await ctx.db
-      .query("assetArchive")
-      .withIndex("by_owner", (q) => q.eq("ownerUserId", candidate))
-      .take(ARCHIVE_SCAN_CAP + 1);
-    if (rows.length > ARCHIVE_SCAN_CAP) complete = false;
-    for (const row of rows) archived.add(row.assetId);
-  }
-  const cache = new Map<string, boolean>();
-  return async (assetId: Id<"assets">) => {
-    if (archived.has(assetId)) return true;
-    if (complete) return false;
-    const hit = cache.get(assetId);
-    if (hit !== undefined) return hit;
-    const value = Boolean(await archiveEntryOf(ctx, assetId));
-    cache.set(assetId, value);
-    return value;
-  };
-};
+// Bulk curation recounts each affected folder once and syncs public counts
+// after changing visibility. Standalone owner actions do both here.
+type Touched = Set<Id<"folders">>;
 
 /** Archive one asset; returns when it was archived (the existing time if it already was). */
-const ensureArchive = async (ctx: MutationCtx, ownerUserId: string, asset: Doc<"assets">) => {
+const ensureArchive = async (
+  ctx: MutationCtx,
+  ownerUserId: string,
+  asset: Doc<"assets">,
+  batch?: Touched,
+) => {
   const prior = await archiveEntryOf(ctx, asset._id);
   if (prior) return { id: prior._id, archivedAt: prior.archivedAt ?? prior._creationTime, prior };
   const archivedAt = Date.now();
@@ -60,6 +39,16 @@ const ensureArchive = async (ctx: MutationCtx, ownerUserId: string, asset: Doc<"
   if (!asset.worldPageHidden) {
     await ctx.db.patch(asset._id, { worldPageHidden: true, worldPageHiddenReason: ARCHIVE_HIDE_REASON });
   }
+  await updateMenuCounts(ctx, asset, [], {
+    beforeExcluded: isHiddenSkillExampleAsset(asset),
+    afterExcluded: true,
+  });
+  const flagged = await syncAssetFolderCountFlags(ctx, asset._id, true);
+  if (batch) {
+    for (const folderId of flagged) batch.add(folderId);
+  } else if (flagged.length > 0) {
+    await recountFolderMembers(ctx, flagged);
+  }
   return { id, archivedAt, prior };
 };
 
@@ -67,14 +56,10 @@ export const archiveAsset = async (ctx: MutationCtx, ownerUserId: string, asset:
   return (await ensureArchive(ctx, ownerUserId, asset)).archivedAt;
 };
 
-// Bulk curation recounts each affected folder once and syncs public counts
-// after changing visibility. Standalone owner actions do both here.
-type Touched = Set<Id<"folders">>;
-
 export const archiveFromWorld = async (
   ctx: MutationCtx, ownerUserId: string, asset: Doc<"assets">, batch?: Touched,
 ) => {
-  const { id, archivedAt, prior } = await ensureArchive(ctx, ownerUserId, asset);
+  const { id, archivedAt, prior } = await ensureArchive(ctx, ownerUserId, asset, batch);
   if (prior?.worldPlacement) return archivedAt;
   const links = await ctx.db.query("assetFolders").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).collect();
   const membership = new Map(links.map((link) => [link.folderId, link.createdAt]));
@@ -107,7 +92,7 @@ export const archiveFromWorld = async (
   }
   if (primary) await ctx.db.patch(asset._id, { folderId: links.find((l) => !removed.has(l.folderId))?.folderId });
   if (batch) {
-    for (const id of removed.keys()) batch.add(id);
+    for (const folderId of removed.keys()) batch.add(folderId);
   } else {
     await recountFolderMembers(ctx, removed.keys());
     await syncPublicCollectionMembership(ctx, asset._id);
@@ -118,10 +103,12 @@ export const archiveFromWorld = async (
 export const restoreAsset = async (ctx: MutationCtx, entry: Doc<"assetArchive">, batch?: Touched) => {
   const asset = await ctx.db.get(entry.assetId);
   const placement = entry.worldPlacement;
+  const keepArchived = Boolean(batch && placement?.previouslyArchived);
+  const touched = batch ?? new Set<Id<"folders">>();
+  const hiddenSkill = asset ? isHiddenSkillExampleAsset(asset) : false;
   if (asset && placement) {
     const current = new Set(await assetFolderIds(ctx, asset));
     const worlds = await worldsOfFolders(ctx, current);
-    const touched = batch ?? new Set<Id<"folders">>();
     // A later move wins. Never recreate deleted shelves or follow a reparented shelf.
     if (placement.worldId && (!worlds.size || (worlds.size === 1 && worlds.has(placement.worldId)))) {
       for (const { folderId, createdAt } of placement.links) {
@@ -129,22 +116,37 @@ export const restoreAsset = async (ctx: MutationCtx, entry: Doc<"assetArchive">,
         if (!folder || !canActorAccessOwnerUserId(entry.ownerUserId, folder.ownerUserId)) continue;
         if (await worldIdOfFolder(ctx, folderId) !== placement.worldId) continue;
         if (!current.has(folderId)) {
-          await ctx.db.insert("assetFolders", { ownerUserId: entry.ownerUserId, assetId: asset._id, folderId, createdAt });
+          await ctx.db.insert("assetFolders", {
+            ownerUserId: entry.ownerUserId,
+            assetId: asset._id,
+            folderId,
+            createdAt,
+            ...(keepArchived || hiddenSkill ? { excludedFromCount: true } : {}),
+          });
           touched.add(folderId);
         }
         if (folderId === placement.primary) await ctx.db.patch(asset._id, { folderId });
       }
     }
-    if (!batch) {
-      await recountFolderMembers(ctx, touched);
-      await syncPublicCollectionMembership(ctx, asset._id);
-    } else if (placement.previouslyArchived) {
+    if (keepArchived) {
       // Undoing a portfolio drop must leave an earlier Gallery archive intact.
       await ctx.db.patch(entry._id, { worldPlacement: undefined });
       return;
     }
   }
   await ctx.db.delete(entry._id);
+  if (asset) {
+    const unflagged = await syncAssetFolderCountFlags(ctx, asset._id, hiddenSkill);
+    for (const folderId of unflagged) touched.add(folderId);
+    await updateMenuCounts(ctx, { ...asset, tagIds: [] }, asset.tagIds, {
+      beforeExcluded: true,
+      afterExcluded: hiddenSkill,
+    });
+  }
+  if (!batch && touched.size > 0) {
+    await recountFolderMembers(ctx, touched);
+    if (asset) await syncPublicCollectionMembership(ctx, asset._id);
+  }
   if (asset?.worldPageHidden && asset.worldPageHiddenReason === ARCHIVE_HIDE_REASON) {
     await ctx.db.patch(entry.assetId, { worldPageHidden: undefined, worldPageHiddenReason: undefined });
   }

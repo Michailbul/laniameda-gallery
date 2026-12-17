@@ -278,8 +278,7 @@ tag cloud never renders. Each pill is either:
   collapse), or
 - `kind: "collection"` with a `folderId`.
 
-Owner tag pills store an exact distinct-asset `assetCount`. Asset tag
-writes update the OR predicate once per asset. New or remapped filters count
+Owner tag pills store an exact distinct-asset `assetCount` for visible gallery assets (excluding hidden `skill_example`/`workflow_asset` rows and archived assets in `assetArchive`). Asset tag, role, archive, restore, and delete writes update the OR predicate once per asset. New or remapped filters count
 in bounded pages. While `countThrough` marks an unfinished scan, the menu
 still returns the full filter mapping and may omit `count` until ready.
 Public totals stay separate. Prompt and design usage never contributes.
@@ -960,6 +959,7 @@ See `convex/validators.ts`:
 - `assetTags`
 - `assetFolders`
   - The source of truth for collection membership. Reads are links-only; `assets.folderId` is just the primary pointer kept for backward compatibility.
+  - Optional `excludedFromCount: true` marks links belonging to archived assets (`assetArchive`) or hidden `skill_example`/`workflow_asset` rows so `folders.memberCount` reflects gallery-visible assets without reading every asset doc during recounts.
   - `createAsset` writes the link from the ingest payload's `folderId`, so a single `folderId` is enough — do not follow an ingest with a separate add-membership call.
 - `designInspirationTags`
 

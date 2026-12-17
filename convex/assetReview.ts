@@ -128,7 +128,9 @@ export const purge = signedOwnerMutation({
         actor: "owner",
         session: session ?? "archive-tray",
       });
-      await ctx.db.delete(entry._id);
+      if (await ctx.db.get(entry._id)) {
+        await ctx.db.delete(entry._id);
+      }
       deleted += 1;
     }
     return { deleted, skipped };

@@ -26,6 +26,11 @@ import {
 } from "./helpers";
 import { ANIMATION_TAG_KEY, PIECE_TYPE_KEYS, type Medium, type PieceType } from "./tagFilters";
 import { archiveEntryOf, archiveFromWorld, restoreAsset } from "./assetArchiveCore";
+import {
+  isAssetExcludedFromGalleryCounts,
+  isHiddenSkillExampleAsset,
+  syncAssetFolderCountFlags,
+} from "./assetVisibility";
 import { ensureFolderOwnership, recountFolderMembers } from "./folderHelpers";
 import { publicCollectionCountsReady, syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { mergedStream, stream, type QueryStream } from "convex-helpers/server/stream";
@@ -241,9 +246,10 @@ export const replaceAssetTagLinks = async (
   ctx: MutationCtx,
   asset: Doc<"assets">,
   tagIds: Id<"tags">[],
+  opts?: { nextAssetRole?: Doc<"assets">["assetRole"] },
 ) => {
   const nextTagIds = dedupeIds(tagIds);
-  await updateMenuCounts(ctx, asset, nextTagIds);
+  await updateMenuCounts(ctx, asset, nextTagIds, opts);
   await bumpTagUsage(ctx, asset.tagIds, -1);
   await bumpTagUsage(ctx, nextTagIds, 1);
 
@@ -332,15 +338,20 @@ export const addAssetFolderLink = async (
   }
 
   // Worlds are separate: a link may never put the asset into a second world.
-  const asset = checked ? null : await ctx.db.get(assetId);
+  const loadedAsset = await ctx.db.get(assetId);
+  const asset = checked ? null : loadedAsset;
   const current = asset ? await worldAssetFolderIds(ctx, asset) : [];
   if (asset) await assertSingleWorld(ctx, asset, current, [...current, folderId]);
+  const excludedFromCount = loadedAsset
+    ? await isAssetExcludedFromGalleryCounts(ctx, loadedAsset)
+    : false;
 
   await ctx.db.insert("assetFolders", {
     ownerUserId,
     assetId,
     folderId,
     createdAt: Date.now(),
+    ...(excludedFromCount ? { excludedFromCount: true } : {}),
   });
   await recountFolderMembers(ctx, [folderId]);
   if (asset) await journalAssetMembership(ctx, asset, current, [...current, folderId], asset.folderId ?? folderId);
@@ -775,6 +786,8 @@ const createAssetDefinition = {
     const createdAt = Date.now();
     const tagIds = dedupeIds(args.tagIds);
     const agentDescription = normalizeAgentDescription(args.agentDescription);
+    const normalizedAssetRole =
+      args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole;
     const assetId = await ctx.db.insert("assets", {
       ownerUserId,
       kind: args.kind,
@@ -807,7 +820,7 @@ const createAssetDefinition = {
       isLiked: false,
       pillar: args.pillar,
       generationType: args.generationType,
-      assetRole: args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole,
+      assetRole: normalizedAssetRole,
       ingestSource: args.ingestSource,
       cinemaMetadata: args.cinemaMetadata,
       midjourneyMetadata: args.midjourneyMetadata,
@@ -832,7 +845,11 @@ const createAssetDefinition = {
       await addAssetFolderLink(ctx, ownerUserId, assetId, args.folderId);
     }
 
-    await updateMenuCounts(ctx, { ownerUserId, tagIds: [] }, tagIds);
+    await updateMenuCounts(
+      ctx,
+      { ownerUserId, tagIds: [], assetRole: normalizedAssetRole },
+      tagIds,
+    );
     await bumpTagUsage(ctx, tagIds, 1);
     if (args.promptId) {
       await syncPromptAssetPack(ctx, {
@@ -1302,21 +1319,25 @@ const addAssetFoldersDefinition = {
 export const addAssetFolders = ownerMutation(addAssetFoldersDefinition);
 export const addAssetFoldersInternal = internalMutation(addAssetFoldersDefinition);
 
-// Drop ONE membership and leave every other one alone — the card's one-click
-// "not relevant here". Idempotent: removing a collection the asset was never
-// in reports removed: false instead of throwing, so a double click, a stale
-// tile, or a retry is harmless.
+// Drop ONE membership (or a collection and its child shelves when
+// includeDescendants is set) and leave every other one alone — the card's
+// one-click "not relevant here" and hotkey 2 in collection review mode.
+// Idempotent: removing a collection the asset was never in reports removed:
+// false instead of throwing, so a double click, a stale tile, or a retry is
+// harmless.
 export const removeAssetFolder = ownerMutation({
   args: {
     ownerUserId: v.string(),
     assetId: v.id("assets"),
     folderId: v.id("folders"),
+    includeDescendants: v.optional(v.boolean()),
   },
   returns: v.object({
     assetId: v.id("assets"),
     removed: v.boolean(),
     folderId: v.optional(v.id("folders")),
     folderIds: v.array(v.id("folders")),
+    removedFolderIds: v.array(v.id("folders")),
   }),
   handler: async (ctx, args) => {
     const ownerUserId = args.ownerUserId.trim();
@@ -1333,26 +1354,43 @@ export const removeAssetFolder = ownerMutation({
     }
     await ensureFolderOwnership(ctx, ownerUserId, args.folderId);
 
-    const existingLinks = await getAssetFolderLinks(ctx, args.assetId);
-    const removedLinks = existingLinks.filter(
-      (link) => link.folderId === args.folderId,
+    const targetFolderIds = new Set<Id<"folders">>(
+      args.includeDescendants
+        ? await folderTreeIds(ctx, args.folderId)
+        : [args.folderId],
     );
+
+    const existingLinks = await getAssetFolderLinks(ctx, args.assetId);
+    const removedLinks = existingLinks.filter((link) =>
+      targetFolderIds.has(link.folderId),
+    );
+    const removedFolderIds = dedupeFolderIds([
+      ...removedLinks.map((link) => link.folderId),
+      asset.folderId && targetFolderIds.has(asset.folderId)
+        ? asset.folderId
+        : undefined,
+    ]);
     for (const link of removedLinks) {
       await ctx.db.delete(link._id);
     }
     if (removedLinks.length > 0) {
-      await recountFolderMembers(ctx, [args.folderId]);
+      await recountFolderMembers(
+        ctx,
+        removedLinks.map((link) => link.folderId),
+      );
     }
 
     const remainingFolderIds = dedupeFolderIds(
       existingLinks
-        .filter((link) => link.folderId !== args.folderId)
+        .filter((link) => !targetFolderIds.has(link.folderId))
         .map((link) => link.folderId),
     );
 
     // The primary pointer can't keep naming a collection the asset just left.
     let primaryFolderId = asset.folderId;
-    const primaryWasRemoved = primaryFolderId === args.folderId;
+    const primaryWasRemoved = Boolean(
+      primaryFolderId && targetFolderIds.has(primaryFolderId),
+    );
     if (primaryWasRemoved) {
       primaryFolderId = remainingFolderIds[0];
       await ctx.db.patch(args.assetId, { folderId: primaryFolderId });
@@ -1364,6 +1402,7 @@ export const removeAssetFolder = ownerMutation({
       removed: removedLinks.length > 0 || primaryWasRemoved,
       folderId: primaryFolderId,
       folderIds: dedupeFolderIds([primaryFolderId, ...remainingFolderIds]),
+      removedFolderIds,
     };
   },
 });
@@ -1415,6 +1454,8 @@ export const updateAssetMetadata = ownerMutation({
 
     const tagIds = dedupeIds(args.tagIds);
     const previousPromptId = asset.promptId;
+    const nextAssetRole =
+      args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole;
     await ctx.db.patch(args.assetId, {
       tagIds,
       promptId: args.promptId,
@@ -1425,7 +1466,7 @@ export const updateAssetMetadata = ownerMutation({
       modelName: args.modelName,
       pillar: args.pillar,
       generationType: args.generationType,
-      assetRole: args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole,
+      assetRole: nextAssetRole,
       ingestSource: args.ingestSource,
       ...agentDescriptionPatch(args.agentDescription, args.agentDescriptionSource),
     });
@@ -1436,7 +1477,18 @@ export const updateAssetMetadata = ownerMutation({
     // (previously this replaced/cleared the alias while links drifted).
     await setPrimaryAssetFolder(ctx, ownerUserId, asset, args.folderId);
 
-    await replaceAssetTagLinks(ctx, asset, tagIds);
+    await replaceAssetTagLinks(ctx, asset, tagIds, { nextAssetRole });
+    if (
+      isHiddenSkillExampleAsset(asset) !==
+      isHiddenSkillExampleAsset({ assetRole: nextAssetRole })
+    ) {
+      const excluded = await isAssetExcludedFromGalleryCounts(ctx, {
+        _id: asset._id,
+        assetRole: nextAssetRole,
+      });
+      const flagged = await syncAssetFolderCountFlags(ctx, asset._id, excluded);
+      if (flagged.length > 0) await recountFolderMembers(ctx, flagged);
+    }
 
     await ctx.scheduler.runAfter(0, reindexAssetAction, {
       assetId: args.assetId,
@@ -1515,11 +1567,19 @@ export const adminUpdateAsset = mutation({
       : asset.folderId;
     await ensureFolderOwnership(ctx, ownerUserId, nextFolderId);
 
+    const nextAssetRole = hasOwn(args, "assetRole")
+      ? (args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole ?? undefined)
+      : asset.assetRole;
     const nextTagIds = hasOwn(args, "tagNames")
       ? await resolveTagIdsForNames(ctx, args.tagNames ?? [], nextPillar)
       : asset.tagIds;
     if (hasOwn(args, "tagNames")) {
-      await replaceAssetTagLinks(ctx, asset, nextTagIds);
+      await replaceAssetTagLinks(ctx, asset, nextTagIds, { nextAssetRole });
+    } else if (
+      isHiddenSkillExampleAsset(asset) !==
+      isHiddenSkillExampleAsset({ assetRole: nextAssetRole })
+    ) {
+      await updateMenuCounts(ctx, asset, asset.tagIds, { nextAssetRole });
     }
 
     const previousPromptId = asset.promptId;
@@ -1609,9 +1669,7 @@ export const adminUpdateAsset = mutation({
       generationType: hasOwn(args, "generationType")
         ? (args.generationType ?? undefined)
         : asset.generationType,
-      assetRole: hasOwn(args, "assetRole")
-        ? (args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole ?? undefined)
-        : asset.assetRole,
+      assetRole: nextAssetRole,
       ingestSource: hasOwn(args, "ingestSource")
         ? (args.ingestSource ?? undefined)
         : asset.ingestSource,
@@ -1623,6 +1681,17 @@ export const adminUpdateAsset = mutation({
       // `asset` still carries the pre-patch folderId, which is exactly the
       // previous primary this helper needs to swap out.
       await setPrimaryAssetFolder(ctx, ownerUserId, asset, nextFolderId);
+    }
+    if (
+      isHiddenSkillExampleAsset(asset) !==
+      isHiddenSkillExampleAsset({ assetRole: nextAssetRole })
+    ) {
+      const excluded = await isAssetExcludedFromGalleryCounts(ctx, {
+        _id: asset._id,
+        assetRole: nextAssetRole,
+      });
+      const flagged = await syncAssetFolderCountFlags(ctx, asset._id, excluded);
+      if (flagged.length > 0) await recountFolderMembers(ctx, flagged);
     }
 
     await ctx.scheduler.runAfter(0, reindexAssetAction, {
@@ -4701,7 +4770,11 @@ export const deleteAssetCascade = async (ctx: MutationCtx, asset: Doc<"assets">,
   if (packId) {
     await reconcileAssetPackMembership(ctx, packId);
   }
-  await updateMenuCounts(ctx, asset, []);
+  await updateMenuCounts(ctx, asset, [], { afterExcluded: true });
+  const archiveEntry = await archiveEntryOf(ctx, asset._id);
+  if (archiveEntry) {
+    await ctx.db.delete(archiveEntry._id);
+  }
   await bumpTagUsage(ctx, dedupeIds(asset.tagIds), -1);
   await ctx.scheduler.runAfter(0, reindexAssetAction, {
     assetId: asset._id,
@@ -5242,6 +5315,8 @@ export const mergeDuplicateAssets = internalMutation({
     const patch: Partial<Doc<"assets">> = {};
     const nextTagIds = new Set<string>(keeper.asset.tagIds);
 
+    const keeperExcludedFromCount = await isAssetExcludedFromGalleryCounts(ctx, keeper.asset);
+
     for (const loser of losers) {
       // Memberships the keeper doesn't have yet.
       for (const link of loser.links) {
@@ -5252,6 +5327,7 @@ export const mergeDuplicateAssets = internalMutation({
           assetId: keeper.asset._id,
           folderId: link.folderId,
           createdAt: link.createdAt,
+          ...(keeperExcludedFromCount ? { excludedFromCount: true } : {}),
         });
         foldersGained += 1;
       }

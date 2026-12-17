@@ -7,6 +7,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { normalizeFolderName, recountFolderMembers } from "./folderHelpers";
+import { isAssetExcludedFromGalleryCounts } from "./assetVisibility";
 import { canonicalTagKey, normalizeTagName } from "./helpers";
 import { archiveEntryOf } from "./assetArchiveCore";
 import { isHiddenSkillExample, replaceAssetTagLinks, resolveTagIdsForNames } from "./assets";
@@ -607,9 +608,18 @@ const applyFileState = async (ctx: MutationCtx, asset: Doc<"assets">, next: File
     }
   }
   const have = new Set(links.map((link) => link.folderId));
+  const excludedFromCount = want.size > 0 && [...want].some((id) => !have.has(id))
+    ? await isAssetExcludedFromGalleryCounts(ctx, asset)
+    : false;
   for (const folderId of want) {
     if (have.has(folderId)) continue;
-    await ctx.db.insert("assetFolders", { ownerUserId: asset.ownerUserId ?? "", assetId: asset._id, folderId, createdAt: Date.now() });
+    await ctx.db.insert("assetFolders", {
+      ownerUserId: asset.ownerUserId ?? "",
+      assetId: asset._id,
+      folderId,
+      createdAt: Date.now(),
+      ...(excludedFromCount ? { excludedFromCount: true } : {}),
+    });
     touched.add(folderId);
   }
   const primary = next.primary && want.has(next.primary) ? next.primary : next.folderIds[0];

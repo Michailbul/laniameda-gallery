@@ -51,7 +51,11 @@ export const recountFolderMembers = async (
         q.eq("folderId", folderId).gte("createdAt", 0),
       )
       .collect();
-    const memberCount = new Set(links.map((link) => link.assetId)).size;
+    const memberCount = new Set(
+      links
+        .filter((link) => !link.excludedFromCount)
+        .map((link) => link.assetId),
+    ).size;
     if (folder.memberCount !== memberCount) {
       await ctx.db.patch(folderId, { memberCount });
     }
