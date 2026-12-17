@@ -127,3 +127,30 @@ test("the project archive cannot restore a global Gallery archive or publish it"
   await expect(owner(review.publishDraft)).rejects.toThrow("Promote");
   expect(await db.query("assetArchive").collect()).toHaveLength(1);
 });
+
+test("open tabs without a draft ID can promote, revoke, drop and restore in the active draft", async () => {
+  // The runtime validator runs before the handler, which our mock calls directly.
+  for (const fn of [review.setApproved, review.setArchived]) {
+    expect(JSON.parse(fn.exportArgs()).value.draftId.optional).toBe(true);
+  }
+  const { owner, producer, picked, db, projectId, draftId } = await fixture();
+  const assetIds = [picked];
+  await expect(producer(review.setApproved, { assetIds, approved: true })).rejects.toThrow("art director");
+  await expect(producer(review.setArchived, { assetIds, archived: true })).rejects.toThrow("art director");
+  expect(await owner(review.setApproved, { assetIds, approved: true })).toMatchObject({ changed: 1 });
+  expect(await owner(review.setApproved, { assetIds, approved: false })).toMatchObject({ changed: 1 });
+  await owner(review.setApproved, { assetIds, approved: true });
+  expect(await owner(review.setArchived, { assetIds, archived: true })).toEqual({ changed: 1 });
+  await expect(owner(review.publishDraft)).rejects.toThrow("Promote");
+  expect(await owner(review.setArchived, { assetIds, archived: false })).toEqual({ changed: 1 });
+  await expect(owner(review.publishDraft)).rejects.toThrow("Promote");
+  await owner(review.setApproved, { assetIds, approved: true });
+  await owner(review.publishDraft);
+  await expect(owner(review.setArchived, { draftId, assetIds, archived: true })).rejects.toThrow("changed");
+  await owner(review.setArchived, { assetIds, archived: true });
+  expect(await producer(review.page)).toMatchObject({ items: [{ assetId: picked }] });
+  await db.patch(projectId, { draftVersionId: undefined });
+  await expect(owner(review.setApproved, { assetIds, approved: true })).rejects.toThrow("next round");
+  await db.patch(projectId, { draftVersionId: draftId });
+  await expect(owner(review.setArchived, { assetIds, archived: true })).rejects.toThrow("next round");
+});

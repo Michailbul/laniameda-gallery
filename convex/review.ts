@@ -876,14 +876,21 @@ export const setVerdict = mutation({
 /** A pick belongs to this draft only, across all placements of the frame. */
 async function changeDraftPicks(
   ctx: MutationCtx,
-  args: { slug: string; assetIds: Id<"assets">[]; draftId: Id<"reviewVersions"> },
+  args: { slug: string; assetIds: Id<"assets">[]; draftId?: Id<"reviewVersions"> },
   action: "promote" | "private" | "drop" | "restore",
 ) {
   const { project, viewer } = await requireViewer(ctx, args.slug);
   if (viewer.role !== "owner") throw new ConvexError("Only the art director can select frames.");
-  if (project.draftVersionId !== args.draftId) throw new ConvexError("The draft changed. Reopen the next round.");
-  const draft = await ctx.db.get(args.draftId);
-  if (draft?.status !== "draft") throw new ConvexError("Select frames in the next round.");
+  // Tabs opened before draft-scoped picks send only the slug and frame IDs.
+  // Never follow a supplied stale ID into a different round.
+  const draftId = project.draftVersionId;
+  if (args.draftId !== undefined && args.draftId !== draftId) {
+    throw new ConvexError("The draft changed. Reopen the next round.");
+  }
+  const draft = draftId ? await ctx.db.get(draftId) : null;
+  if (draft?.status !== "draft" || draft.projectId !== project._id) {
+    throw new ConvexError("Select frames in the next round.");
+  }
   let changed = 0;
   for (const assetId of uniqueIds(args.assetIds)) {
     const rows = await ctx.db.query("reviewItems")
@@ -909,7 +916,11 @@ async function changeDraftPicks(
   return { changed, draftLabel: draft.label };
 }
 
-const pickArgs = { slug: v.string(), assetIds: v.array(v.id("assets")), draftId: v.id("reviewVersions") };
+const pickArgs = {
+  slug: v.string(),
+  assetIds: v.array(v.id("assets")),
+  draftId: v.optional(v.id("reviewVersions")),
+};
 
 export const setArchived = mutation({
   args: { ...pickArgs, archived: v.boolean() },
