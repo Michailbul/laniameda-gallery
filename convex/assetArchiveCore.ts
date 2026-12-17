@@ -5,10 +5,7 @@ import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { assetFolderIds, worldIdOfFolder, worldsOfFolders } from "./worldCore";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 
-// The one archive every surface shares: D on a gallery board (assetReview)
-// and D on the director review page (review.setArchived). Soft: a row in
-// assetArchive grays the frame out and lists it in the gallery's Archive
-// tray; nothing is deleted until "Delete for good" there.
+// Gallery archive. A project Drop lives on its draft placements only.
 
 /** The world-page hide reason archive sets, so restore undoes only its own hide. */
 export const ARCHIVE_HIDE_REASON = "Archived (D)";

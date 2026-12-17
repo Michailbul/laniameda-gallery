@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { plural, shortDate, type ReviewVersion } from "@/lib/review-client";
+import { shortDate, type ReviewVersion } from "@/lib/review-client";
 
 // Rounds as a milestone bar on the folder title line: one milestone per published
 // round, the shown one lit (amber, the track filled up to it), earlier ones
@@ -62,11 +62,7 @@ export function Milestones({ versions, shownId, isOwner, directorName, onPick }:
     setTip({ x: rect.left + rect.width / 2, y: rect.bottom + 8, title, body });
   };
 
-  const draftLine = draft
-    ? draft.added || draft.removed
-      ? [draft.added ? plural(draft.added, "new approved frame") : "", draft.removed ? `${draft.removed} taken out` : ""].filter(Boolean).join(", ")
-      : "Frames moved or restyled"
-    : "";
+  const draftLine = draft ? `${draft.sending ?? 0} promoted, ${draft.held ?? 0} private` : "";
 
   return (
     <nav className="rv-ms" aria-label="Rounds" ref={scrollRef}>
@@ -141,7 +137,7 @@ export function Milestones({ versions, shownId, isOwner, directorName, onPick }:
           >
             <span className="dot" />
             <span className="lb">Next round</span>
-            <span className="dt">{draft ? (draft.added ? `${draft.added} approved` : "ready") : "nothing yet"}</span>
+            <span className="dt">{draft ? `${draft.sending ?? 0} promoted` : "nothing yet"}</span>
           </button>
         ) : null}
         {ghosts.map((number) => (

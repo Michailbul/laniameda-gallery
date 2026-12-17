@@ -154,11 +154,11 @@ export const reviewItemFields = {
   note: v.optional(v.string()),
   // Earlier takes this frame replaced, oldest first (iterations).
   previousAssetIds: v.optional(v.array(v.id("assets"))),
-  // Waiting for Michael's approval (art-director scope, 9 Nov 2026; Approve /
-  // Discard on his page since 15 Nov): in the draft for Michael and agents
-  // only. Publishing leaves it out and carries it into the next draft; his
-  // Approve (key 1) puts it into the round (held false).
+  // Drafts require an explicit false from Promote. Missing on legacy rows
+  // means private in a draft and unchanged in a published snapshot.
   held: v.optional(v.boolean()),
+  // Project-only archive. Restoring a placement leaves it private.
+  dropped: v.optional(v.boolean()),
   // Set by hand; left out, the page takes it from the asset's model.
   stage: v.optional(reviewStageValidator),
   // Compact media projection for R2-backed assets so review:page doesn't have

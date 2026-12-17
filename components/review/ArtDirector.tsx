@@ -319,7 +319,7 @@ export function AddFramesDialog(props: AddProps) {
         folderId: folderId as Id<"reviewFolders">,
         ...(styleId ? { styleId: styleId as Id<"worldStyles"> } : {}),
         ...(stage ? { stage } : {}),
-        held: false,
+        held: true,
       });
       onToast(`${plural(result.added + result.updated, "frame")} added to ${where} in ${result.draftLabel}.`);
       onClose();
@@ -435,7 +435,7 @@ export function AddFramesDialog(props: AddProps) {
 
       <div className="row rv-ad-foot">
         <span className="rv-ad-note">
-          {progress || (roundLabel ? `They go into ${roundLabel}, approved. Producers see them when you send it.` : "They go into the next round, approved.")}
+          {progress || (roundLabel ? `Private in ${roundLabel}. Press 1 to promote a frame for producers.` : "Frames start private. Press 1 to promote a frame for producers.")}
         </span>
         <button type="button" className="rv-btn ghost" disabled={busy} onClick={onClose}>Cancel</button>
         {tab === "upload" ? (

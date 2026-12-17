@@ -32,8 +32,10 @@ type StripProps = {
   itemCount: number;
   onShowRound: (version: ReviewVersion | null) => void;
   onToast: (text: string, error?: boolean) => void;
-  /** Hidden styles that hold frames of this round, by label (all of them, and those with approved frames). */
-  hiddenStyles?: { all: string[]; approved: string[] };
+  hiddenStyles?: string[];
+  saving: boolean;
+  activeFilter?: string;
+  onFilter: (filter: "approved" | "waiting" | "archived") => void;
   /** Who gets the round email, by first name. */
   recipients?: string[];
 };
@@ -41,7 +43,7 @@ type StripProps = {
 const names = (list: string[]) =>
   list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 
-export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRound, onToast, hiddenStyles, recipients = [] }: StripProps) {
+export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRound, onToast, hiddenStyles = [], saving, activeFilter, onFilter, recipients = [] }: StripProps) {
   const publish = useMutation(api.review.publishDraft);
   const discard = useMutation(api.review.discardDraft);
   const makeCurrent = useMutation(api.review.setCurrentVersion);
@@ -49,13 +51,10 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  // Send options (Michael, 17 Nov 2026): send everything he did not discard,
-  // make its styles visible, and email the producers.
-  const [withWaiting, setWithWaiting] = useState(true);
   const [showStyles, setShowStyles] = useState(true);
   const [notify, setNotify] = useState(true);
   // Update the round they see now, or send the draft as a new round.
-  const [target, setTarget] = useState<"current" | "new">("current");
+  const [target, setTarget] = useState<"current" | "new">("new");
 
   if (!shown || (shown.isCurrent && !shown.isDraft)) return null;
 
@@ -71,19 +70,10 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
     }
   };
 
-  // Michael's next step, in numbers: approved frames not sent yet (new
-  // against the current round), what still waits for him, what he discarded.
-  const approvedNew = shown.added ?? 0;
   const waiting = shown.held ?? 0;
   const discarded = shown.discarded ?? 0;
-  const sending = shown.sending ?? Math.max(itemCount - waiting - discarded, 0);
-  const changes = shown.isDraft
-    ? [
-        approvedNew ? plural(approvedNew, "new approved frame") : "",
-        shown.removed ? `${shown.removed} taken out` : "",
-      ].filter(Boolean).join(", ") || "No new frames"
-    : "";
-  const later = [waiting ? `${plural(waiting, "frame")} waiting for you` : "", discarded ? `${discarded} discarded` : ""].filter(Boolean).join(" and ");
+  const sending = shown.sending ?? 0;
+  const canSend = !busy && !saving && sending > 0;
 
   return (
     <>
@@ -91,27 +81,25 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
         <div className="rv-strip">
           <span className="k">Next round · {shown.label}</span>
           <span className="rv-strip-sum">
-            <b>{approvedNew ? `${approvedNew} approved` : "Nothing new approved"}</b>
-            <span>{approvedNew ? "not sent yet" : "yet"}</span>
-            {waiting ? <span className="q">{waiting} waiting for you</span> : null}
-            {discarded ? <span className="q">{discarded} discarded</span> : null}
-            {shown.removed ? <span className="q">{shown.removed} taken out</span> : null}
-            <span className="q">{sees(audience)} {current ? current.label : "nothing yet"} until you send it</span>
+            <button type="button" aria-pressed={activeFilter === "approved"} onClick={() => onFilter("approved")}>{sending} promoted</button>
+            <button type="button" aria-pressed={activeFilter === "waiting"} onClick={() => onFilter("waiting")}>{waiting} private</button>
+            <button type="button" aria-pressed={activeFilter === "archived"} onClick={() => onFilter("archived")}>Archive ({discarded})</button>
+            <span className="q">{saving ? "Saving…" : "1 Promote · 2 Drop"}</span>
           </span>
           <span className="acts">
             <button type="button" className="rv-btn ghost" disabled={busy} onClick={() => setDialog("discard")}>Throw away</button>
             <button
               type="button"
               className="rv-btn accent"
-              disabled={busy || sending + waiting === 0}
-              title={sending + waiting === 0 ? "Nothing to send yet" : undefined}
+              disabled={!canSend}
+              title={sending === 0 ? "Promote a frame first" : undefined}
               onClick={() => {
                 setTitle(shown.title ?? "");
                 setNote(shown.note ?? "");
                 setDialog("send");
               }}
             >
-              Send round to producers
+              Send promoted ({sending})
             </button>
           </span>
         </div>
@@ -151,38 +139,22 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
                   </div>
                 ) : null}
                 <p>
-                  {withWaiting && waiting
-                    ? `${plural(sending + waiting, "frame")} go out: every frame you didn't discard.`
-                    : `${changes}. ${plural(sending, "approved frame")} in all.`}
+                  Producers will receive {plural(sending, "promoted frame")}.
+                  {" "}{waiting} private and {discarded} archived stay in your project.
                   {" "}{current && target === "current"
-                    ? `${current.label} keeps its name, comments and likes, and shows these frames from now on.`
-                    : `${audience.name} and the producers see it as soon as you send it.`}
-                  {withWaiting
-                    ? discarded ? ` The ${discarded} discarded stay with you.` : ""
-                    : later ? ` ${later[0]!.toUpperCase()}${later.slice(1)} stay with you in the next round.` : ""}
+                    ? `This replaces the frames in ${current.label}. ${shown.removed ?? 0} will leave that round.`
+                    : "Earlier rounds stay available. The next draft starts with zero picks."}
                 </p>
                 <div className="rv-sendopts">
-                  {waiting ? (
-                    <label className="rv-check">
-                      <input type="checkbox" checked={withWaiting} onChange={(event) => setWithWaiting(event.target.checked)} />
-                      <span>
-                        <b>Send the {plural(waiting, "waiting frame")} too</b>
-                        <i>Approves them all as they go out. Discarded frames never go.</i>
-                      </span>
-                    </label>
-                  ) : null}
-                  {(() => {
-                    const toShow = (withWaiting ? hiddenStyles?.all : hiddenStyles?.approved) ?? [];
-                    return toShow.length ? (
+                  {hiddenStyles.length ? (
                       <label className="rv-check">
                         <input type="checkbox" checked={showStyles} onChange={(event) => setShowStyles(event.target.checked)} />
                         <span>
-                          <b>Show {plural(toShow.length, "hidden style")} to them</b>
-                          <i>{toShow.slice(0, 8).join(", ")}{toShow.length > 8 ? ` and ${toShow.length - 8} more` : ""}. Unticked, those frames go out but stay out of sight.</i>
+                          <b>Show {plural(hiddenStyles.length, "hidden style")} to them</b>
+                          <i>{hiddenStyles.slice(0, 8).join(", ")}{hiddenStyles.length > 8 ? ` and ${hiddenStyles.length - 8} more` : ""}. Only styles with promoted frames are affected.</i>
                         </span>
                       </label>
-                    ) : null;
-                  })()}
+                  ) : null}
                   {recipients.length ? (
                     <label className="rv-check">
                       <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />
@@ -206,12 +178,11 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
                   <button
                     type="button"
                     className="rv-btn accent"
-                    disabled={busy}
+                    disabled={!canSend}
                     onClick={() => void run(async () => {
                       const result = await publish({
-                        slug, title, note,
+                        slug, title, note, draftId: shown.id,
                         label: current && target === "current" ? undefined : shown.label,
-                        includeWaiting: withWaiting && waiting > 0,
                         showStyles,
                         notify: notify && recipients.length > 0,
                         intoCurrent: Boolean(current) && target === "current",
@@ -222,7 +193,7 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
                       onShowRound(null);
                     })}
                   >
-                    {busy ? "Sending…" : current && target === "current" ? `Update ${current.label}` : `Send ${shown.label}`}
+                    {busy ? "Sending…" : current && target === "current" ? `Update ${current.label}` : `Send ${sending} to producers`}
                   </button>
                 </div>
               </>

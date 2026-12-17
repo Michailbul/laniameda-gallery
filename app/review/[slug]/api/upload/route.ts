@@ -116,8 +116,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         folderId: folderId as Id<"reviewFolders">,
         ...(styleId ? { styleId: styleId as Id<"worldStyles"> } : {}),
         ...(stage ? { stage } : {}),
-        // His own pictures go straight into the round (approved).
-        held: false,
+        held: true,
       });
     } catch (cause) {
       error = cause instanceof Error ? cause.message.replace(/^[\s\S]*ConvexError: /, "").replace(/\s+at [\s\S]*$/, "") : "Promoting failed.";

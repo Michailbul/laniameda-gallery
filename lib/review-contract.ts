@@ -161,8 +161,7 @@ export const reviewPromoteSchema = z.object({
   style: styleRef.optional().describe("The style they are shown in. Omit to use the review style whose shelf holds each frame."),
   note: z.string().trim().max(400).optional().describe("Caption the director reads under each frame. Empty clears it on frames already there."),
   dryRun: z.boolean().optional().describe("Write nothing: report each frame's suggested folder and style and whether it is already in the current or draft round."),
-  confirmed: z.boolean().optional().describe("true only when Michael said in this session to show these frames to the director. Required with held: false when a frame sits on a project's art-director shelf; held frames (the default) need no confirmation."),
-  held: z.boolean().optional().describe("Waiting for Michael's approval: the frames sit in the draft for Michael alone (no mark on his page) until he approves them, and publishing leaves them out. Default true for agents; false only when Michael said to send them."),
+  held: z.literal(true).optional().describe("New frames are private. Only Michael promotes them in the draft."),
   stage: z.enum(REVIEW_STAGES).nullable().optional().describe(
     "concept (composition and structure, Seedream 5.5) or final (the finished look, Midjourney). Left out: taken from the frame's model. null clears a hand-set stage.",
   ),
@@ -184,7 +183,7 @@ export const reviewOrganizeSchema = z.object({
   style: styleRef.nullable().optional().describe("move: the style they are shown in; null takes the style off."),
   note: z.string().trim().max(400).optional().describe("move: caption under each frame; empty clears it."),
   with: frame.optional().describe("replace: the new take, asset:<id> or a bare id."),
-  held: z.boolean().optional().describe("move: true puts the frames back to waiting for Michael's approval (only he sees them, publishing leaves them out); false approves them into the round, only on Michael's word."),
+  held: z.literal(true).optional().describe("move: true puts frames back to private. Only Michael promotes them in the draft."),
   stage: z.enum(REVIEW_STAGES).nullable().optional().describe(
     "concept (composition and structure, Seedream 5.5) or final (the finished look, Midjourney). Left out: taken from the frame's model. null clears a hand-set stage.",
   ),
@@ -201,7 +200,7 @@ export const reviewRoundSchema = z.object({
   title: z.string().trim().max(120).optional().describe("publish: a short title for the round (\"New locations\")."),
   note: z.string().trim().max(1000).optional().describe("publish: a plain note to the director about what changed."),
   label: z.string().trim().max(20).optional().describe("publish: override the label (default v0.<number>)."),
-  includeWaiting: z.boolean().optional().describe("publish: also send the frames still waiting for Michael's approval (everything not discarded). Only on his word."),
+  includeWaiting: z.literal(false).optional().describe("Only frames Michael promoted can be sent."),
   showStyles: z.boolean().optional().describe("publish: make every hidden style that has a frame in the sent round visible to the director."),
   notify: z.boolean().optional().describe("publish: email the reviewers that the round is up (from Michael's Gmail)."),
   intoCurrent: z.boolean().optional().describe("publish: update the round the director sees now (keeps its label, comments and likes) instead of publishing a new round."),

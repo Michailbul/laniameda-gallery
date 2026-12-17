@@ -44,7 +44,7 @@ type Props = {
   onList?: (key: ListKey) => void;
   focusComment: number;
   onVerdict: (verdict: Verdict) => void;
-  /** The art director: D (and 2) discard the frame (the gallery's archive) instead of disliking it. */
+  /** The art director: 2 or D drops a draft frame into the project archive. */
   archived?: boolean;
   onArchive?: () => void;
   /** The art director: 1 approves the frame into the next round; undefined outside the draft. */
@@ -250,11 +250,11 @@ export default function Lightbox(props: Props) {
         keys.onNav(1);
       } else if (key === "1" && keys.onApprove) {
         keys.onApprove();
-      } else if (key === "1" && canVote) {
+      } else if (key === "1" && canVote && !isOwner) {
         keys.onVerdict("like");
       } else if (keys.onArchive && (key === "d" || key === "2")) {
         keys.onArchive();
-      } else if (key === "2" && canVote) {
+      } else if (key === "2" && canVote && !isOwner) {
         keys.onVerdict("dislike");
       } else if (key === "c" && canVote) {
         event.preventDefault();
@@ -269,7 +269,7 @@ export default function Lightbox(props: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canVote]);
+  }, [canVote, isOwner]);
 
   const [copied, setCopied] = useState(false);
   const copyCode = async () => {
@@ -361,19 +361,20 @@ export default function Lightbox(props: Props) {
 
         {isOwner ? <MadeWith detail={detail} onToast={onToast} /> : null}
 
-        {isOwner && onArchive ? (
+        {isOwner ? (
           // The art director: approve into the next round, discard, comment.
           <div className="rv-lb-acts rv-lb-oacts">
-            {approved !== undefined ? (
+            {approved !== undefined && !archived ? (
               <button type="button" className="rv-act approve" aria-pressed={approved && !archived} onClick={onApprove}>
                 <kbd>1</kbd>
-                <span>{approved && !archived ? "Approved" : "Approve"}</span>
+                <span>{approved && !archived ? "Promoted" : "Promote"}</span>
               </button>
             ) : null}
-            <button type="button" className="rv-act discard" aria-pressed={Boolean(archived)} onClick={onArchive}>
+            {item.galleryArchived ? <span className="rv-chip arch">Restore in Gallery</span> : null}
+            {onArchive ? <button type="button" className="rv-act discard" aria-pressed={Boolean(archived)} onClick={onArchive}>
               <kbd>2</kbd>
-              <span>{archived ? "Restore" : "Discard"}</span>
-            </button>
+              <span>{archived ? "Restore" : "Drop"}</span>
+            </button> : null}
             <button type="button" className="rv-act" onClick={() => areaRef.current?.focus()}>
               <kbd>C</kbd>
               <span>Comment</span>

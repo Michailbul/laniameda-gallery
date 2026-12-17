@@ -64,7 +64,7 @@ type Folder = Overview["folders"][number];
 type Style = Overview["styles"][number];
 type ItemRow = {
   itemId: string; asset: string; code: string; folder?: string; folderId: string; style?: string; styleId?: string;
-  order: number; note?: string; previousAssetIds?: string[]; held?: boolean;
+  order: number; note?: string; previousAssetIds?: string[]; held?: boolean; dropped?: boolean;
   stage?: "concept" | "final"; stageSet?: boolean;
 };
 type ItemList = { version: { id: string; label: string; status: string } | null; items: ItemRow[] };
@@ -272,7 +272,7 @@ export async function POST(request: Request) {
             item: row.itemId, asset: row.asset, code: row.code,
             folder: home?.slug, folderName: home?.name, section: home?.section,
             style: shownIn ? styleLabel(shownIn) : row.style, styleId: row.styleId ? styleHandle(row.styleId) : undefined,
-            order: row.order, note: row.note, previous: row.previousAssetIds?.map(asset), held: row.held || undefined,
+            order: row.order, note: row.note, previous: row.previousAssetIds?.map(asset), held: row.held || undefined, dropped: row.dropped,
             stage: row.stage, stageSet: row.stageSet,
             rank: [sectionRank(home?.section), home?.order ?? 0, row.order] as const,
           };
@@ -596,18 +596,6 @@ export async function POST(request: Request) {
           next: "Nothing was changed. Call review_promote again without dryRun.",
         });
       }
-      // Art-director scope first (Michael, 9 Nov 2026): frames on a project's
-      // art-director shelf reach the director only on his word. Held frames
-      // stay Michael's alone (only he sees them in the draft until he approves
-      // them), so adding them to the project needs no extra confirmation
-      // (Michael, 20 Nov 2026: what is added to the project is in the gallery
-      // and in the project).
-      if (input.confirmed !== true && input.held === false) {
-        const private_ = await client.query(api.projects.artDirectorOnly, { ownerUserId, assetIds });
-        if (private_.length) {
-          fail(`${private_.length} of these frames are on art-director shelves (${listOf(unique(private_.map((row) => row.shelf)))}) and stay with Michael until he promotes them. Ask him; with his go in this session, call again with confirmed: true.`);
-        }
-      }
       const groups = new Map<string, string[]>();
       const unplaced: string[] = [];
       if (folder) groups.set(folder.id, assetIds);
@@ -626,8 +614,7 @@ export async function POST(request: Request) {
           const result = await client.mutation(api.review.promote, {
             ownerUserId, slug: input.project, assetIds: batch as Id<"assets">[],
             folderId: folderId as Id<"reviewFolders">, styleId: style?.styleId as Id<"worldStyles"> | undefined, note: input.note,
-            // Art-director scope: an agent's promotion waits for Michael's approval unless he said to send (held: false).
-            held: input.held ?? true,
+            held: true,
             stage: input.stage,
           });
           added += result.added;
@@ -638,11 +625,11 @@ export async function POST(request: Request) {
       }
       return NextResponse.json({
         ok: unplaced.length === 0, project: input.project, draft: draftLabel ?? null, added, updated, placed,
-        held: input.held ?? true,
+        held: true,
         unplaced: unplaced.length ? unplaced.map(asset) : undefined,
         next: [
           unplaced.length ? "Unplaced frames have no folder named like their shelves: promote them again with folder." : "",
-          (input.held ?? true) ? "Waiting for Michael's approval: only he sees them, and publishing leaves them out until he approves them on the review page (1 Approve; review_organize op move, held: false, only on his word)." : "",
+          "Private until Michael presses 1 to promote them in the draft.",
           "review_items {round: \"draft\"} checks the draft. Publish only on Michael's go.",
         ].filter(Boolean).join(" "),
       });
@@ -728,7 +715,7 @@ export async function POST(request: Request) {
       if (action === "publish") {
         const result = await client.mutation(api.review.publishDraft, {
           ownerUserId, slug: input.project, title: input.title, note: input.note, label: input.label,
-          includeWaiting: input.includeWaiting, showStyles: input.showStyles, notify: input.notify, intoCurrent: input.intoCurrent,
+          showStyles: input.showStyles, notify: input.notify, intoCurrent: input.intoCurrent,
         });
         const overview = await overviewOf(input.project);
         return NextResponse.json({

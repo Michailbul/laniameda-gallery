@@ -111,6 +111,7 @@ export type ViewState = {
   world: string; // fantasy world slug (when section === "fantasies"), "" = all fantasies
   style: string; // style slug, "" = all styles
   filter: FeedbackFilter;
+  projectWide?: boolean;
   size: GridSize;
   round: string; // round label ("v0.1"), "" = the default round
   open: string; // frame code when the open view shows a frame
@@ -134,6 +135,7 @@ export const readViewState = (search: string, fallbackSize: GridSize): Partial<V
     folder: params.has("f") ? (params.get("f") === "all" ? "" : params.get("f") ?? "") : undefined,
     world: params.get("fw") ?? undefined,
     style: params.get("style") ?? undefined,
+    projectWide: params.get("scope") === "project",
     filter: filter && FILTERS.includes(filter) ? filter : undefined,
     size: size && SIZES.includes(size) ? size : fallbackSize,
     round: params.get("r") ?? undefined,
@@ -163,6 +165,7 @@ export const writeViewState = (state: ViewState, mode: "replace" | "push" = "rep
   set("fw", state.section === "fantasies" ? state.world : "", "");
   set("style", state.style, "");
   set("show", state.filter, "all");
+  set("scope", state.projectWide ? "project" : "", "");
   set("size", state.size, "");
   set("r", state.round, "");
   set("open", state.open, "");
