@@ -234,6 +234,10 @@ export function GalleryFilterBar({
   const showMenuChips =
     viewMode !== "skills" &&
     (menuFilters.length > 0 || canManageMenuFilters || Boolean(onBookmarksOnlyChange));
+  // Stored counts on tag pills are whole-vault totals: hide them when the grid
+  // is scoped to a collection or hides collections ("Not in") so the badge
+  // never overstates what clicking the tag inside this view will show.
+  const hideTagCounts = Boolean(selectedFolderId) || hiddenCollectionIds.length > 0;
   const showManage = canManageMenuFilters || Boolean(onPublishAll);
   const viewName = views ? activeViewName(views) : null;
 
@@ -420,6 +424,7 @@ export function GalleryFilterBar({
                       <MenuFilterPill
                         key={entry._id}
                         entry={entry}
+                        hideCount={hideTagCounts && entry.kind === "tag"}
                         isActive={
                           entry.kind === "tag"
                             ? selectedTagSet.has(entry._id)
@@ -909,6 +914,7 @@ function HiddenCollectionChip({
 
 function MenuFilterPill({
   entry,
+  hideCount = false,
   isActive,
   isExcluded,
   showMinus,
@@ -917,6 +923,7 @@ function MenuFilterPill({
   onExclude,
 }: {
   entry: MenuFilterItem;
+  hideCount?: boolean;
   isActive: boolean;
   isExcluded: boolean;
   showMinus: boolean;
@@ -1024,7 +1031,7 @@ function MenuFilterPill({
           <FolderOpen className="h-2.5 w-2.5" aria-hidden />
         ) : null}
         {entry.label}
-        {(entry.count ?? 0) > 0 ? (
+        {!hideCount && (entry.count ?? 0) > 0 ? (
           <span style={{ opacity: 0.5, fontSize: "8px", fontWeight: 800 }}>
             {entry.count}
           </span>

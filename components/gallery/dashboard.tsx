@@ -186,7 +186,7 @@ import {
 import { CINEMATOGRAPHY_TAG } from "@/lib/cinematography";
 import { useBreakpoint } from "@/lib/use-breakpoint";
 import { takeMoodboardPick } from "@/lib/moodboard-pick-handoff";
-import { MoodboardFrameKeys, MoodboardKeyHint } from "@/components/gallery/moodboard-frame-keys";
+import { MoodboardFrameKeys, MoodboardKeyHint, moodboardKeysActive } from "@/components/gallery/moodboard-frame-keys";
 
 type SelectedImage = {
   id: string;
@@ -542,6 +542,9 @@ export function GalleryDashboard({
   // The board a collection's Moodboards panel opens on, after picking.
   const [collectionBoardToOpen, setCollectionBoardToOpen] = useState<string | null>(null);
   const [moodboardNotice, setMoodboardNotice] = useState<DashboardNotice | undefined>(undefined);
+  const [collectionDropNotice, setCollectionDropNotice] = useState<DashboardNotice | undefined>(undefined);
+  const collectionDropUndoRef = useRef<Array<{ assetId: string; folderIds: string[]; label: string }>>([]);
+  const excludingAssetIdsRef = useRef<Set<string>>(new Set());
   // The board an open expanded view was opened from (valid while that asset is open).
   const [moodboardOpenFrame, setMoodboardOpenFrame] = useState<{ id: string; name: string; mirrored: boolean; assetId: string } | null>(null);
   const [selectedModelName, setSelectedModelName] = useState<
@@ -651,6 +654,10 @@ export function GalleryDashboard({
 
   const [selectedImage, setSelectedImage] =
     useState<SelectedImage | null>(null);
+  const selectedImageRef = useRef<SelectedImage | null>(null);
+  useEffect(() => {
+    selectedImageRef.current = selectedImage;
+  }, [selectedImage]);
   // Which frame of an open pack is on show. Held here, not in the panel: the
   // desktop view and the mobile sheet can both be mounted (until the
   // breakpoint is known, and across a resize), the keyboard steps
@@ -4043,32 +4050,68 @@ export function GalleryDashboard({
     [folderNameById, ownerUserId, setAssetFoldersMutation],
   );
 
-  // ── One-click exclude ──
-  // Exclude drops the piece from the collection the grid is pointed at. The
-  // flat gallery has no scope to leave, so no button there.
+  // ── One-click exclude & hotkey 2 (drop from open collection) ──
+  // Exclude drops the piece from the collection the grid is pointed at
+  // (including its child shelves when browsing a world/parent folder). The
+  // flat gallery and non-grid tabs have no collection scope to leave.
   const excludeScope = useMemo<
-    { kind: "folder"; folderId: string; label: string } | null
+    { kind: "folder"; folderId: string; label: string; includeDescendants: boolean } | null
   >(() => {
-    if (!canManageFoldersInCurrentView) return null;
+    if (
+      !canManageFoldersInCurrentView ||
+      viewMode !== "grid" ||
+      storybooksView ||
+      bookmarksView ||
+      extraTabView ||
+      srefsCollectionView ||
+      moodboardsViewActive ||
+      activeWorldPanel
+    ) {
+      return null;
+    }
     if (effectiveSelectedFolderId && !activeSmartCollectionFilter) {
       return {
         kind: "folder",
         folderId: effectiveSelectedFolderId,
         label:
           folderNameById.get(effectiveSelectedFolderId) ?? "this collection",
+        includeDescendants: browsingWorldFolder,
       };
     }
     return null;
   }, [
     activeSmartCollectionFilter,
+    activeWorldPanel,
+    bookmarksView,
+    browsingWorldFolder,
     canManageFoldersInCurrentView,
     effectiveSelectedFolderId,
+    extraTabView,
     folderNameById,
+    moodboardsViewActive,
+    srefsCollectionView,
+    storybooksView,
+    viewMode,
   ]);
+
+  const selectImageByEntryRef = useRef<((entry: (typeof images)[number]) => void) | null>(null);
 
   const excludeAssetFromCurrentView = useCallback(
     async (imageId: string) => {
-      if (!excludeScope) return;
+      if (!excludeScope || excludingAssetIdsRef.current.has(imageId)) return;
+      excludingAssetIdsRef.current.add(imageId);
+
+      // Snapshot neighbors before the mutation so an open detail view advances
+      // smoothly to the next frame instead of closing on every 2 press.
+      const entriesSnapshot = imagesRef.current;
+      const openBefore = selectedImageRef.current;
+      const openIndexBefore = openBefore
+        ? entriesSnapshot.findIndex(
+            (entry) =>
+              entry.id === openBefore.id ||
+              (entry.previewImages ?? []).some((preview) => preview.id === imageId),
+          )
+        : -1;
 
       // Fade the tile first, then mutate — by the time the mutation resolves
       // the grid has already re-read without it, so the card leaves cleanly
@@ -4081,27 +4124,121 @@ export function GalleryDashboard({
       await new Promise((resolve) => setTimeout(resolve, 240));
 
       try {
-        await removeAssetFolderMutation({
+        const result = await removeAssetFolderMutation({
           ownerUserId,
           assetId: imageId as Id<"assets">,
           folderId: excludeScope.folderId as Id<"folders">,
+          includeDescendants: excludeScope.includeDescendants || undefined,
         });
-        setSelectedImage((current) =>
-          current?.id === imageId ? null : current,
-        );
+
+        const openNow = selectedImageRef.current;
+        if (openNow) {
+          const previews = openNow.previewImages ?? [];
+          const inPack = previews.some((preview) => preview.id === imageId);
+          if (inPack && previews.length > 1) {
+            const remaining = previews.filter((preview) => preview.id !== imageId);
+            setSelectedImage((current) => {
+              if (!current) return current;
+              const currentPreviews = current.previewImages ?? [];
+              const nextRemaining = currentPreviews.filter((preview) => preview.id !== imageId);
+              if (nextRemaining.length === 0) return null;
+              if (current.id !== imageId) {
+                return { ...current, previewImages: nextRemaining };
+              }
+              const nextSlide = nextRemaining[0]!;
+              return {
+                ...current,
+                id: nextSlide.id,
+                promptId: nextSlide.promptId,
+                thumbSrc: nextSlide.src,
+                fullSrc: nextSlide.fullSrc,
+                prompt: nextSlide.prompt,
+                width: nextSlide.width,
+                height: nextSlide.height,
+                kind: nextSlide.kind,
+                contentType: nextSlide.contentType,
+                previewImages: nextRemaining,
+              };
+            });
+            setSlideState((current) => ({
+              entryId: openNow.id === imageId ? remaining[0]!.id : current.entryId,
+              index: Math.min(current.index, Math.max(0, remaining.length - 1)),
+            }));
+          } else if (openNow.id === imageId || inPack) {
+            const isNavigable = (entry: (typeof entriesSnapshot)[number]) =>
+              entry.id !== imageId &&
+              entry.galleryItemType !== "storybook" &&
+              entry.galleryItemType !== "collection" &&
+              !(entry.previewImages ?? []).some((preview) => preview.id === imageId);
+            let nextEntry: (typeof entriesSnapshot)[number] | undefined;
+            if (openIndexBefore >= 0) {
+              for (let i = openIndexBefore + 1; i < entriesSnapshot.length; i += 1) {
+                if (isNavigable(entriesSnapshot[i]!)) {
+                  nextEntry = entriesSnapshot[i];
+                  break;
+                }
+              }
+              if (!nextEntry) {
+                for (let i = openIndexBefore - 1; i >= 0; i -= 1) {
+                  if (isNavigable(entriesSnapshot[i]!)) {
+                    nextEntry = entriesSnapshot[i];
+                    break;
+                  }
+                }
+              }
+            }
+            if (nextEntry && selectImageByEntryRef.current) {
+              selectImageByEntryRef.current(nextEntry);
+            } else {
+              setSelectedImage(null);
+            }
+          }
+        }
+
         setSelectedAssetIds((current) => {
           if (!current.has(imageId)) return current;
           const next = new Set(current);
           next.delete(imageId);
           return next;
         });
-        setMoveStatus({ text: `Removed from ${excludeScope.label}` });
+
+        const removedIds = result.removedFolderIds.map((id) => String(id));
+        if (result.removed && removedIds.length > 0) {
+          collectionDropUndoRef.current = [
+            ...collectionDropUndoRef.current.slice(-19),
+            {
+              assetId: imageId,
+              folderIds: removedIds,
+              label: excludeScope.label,
+            },
+          ];
+          setCollectionDropNotice({
+            title: `Dropped from ${excludeScope.label}`,
+            message: "Stays in the gallery · Z to undo",
+            type: "success",
+            at: Date.now(),
+          });
+          setMoveStatus({ text: `Removed from ${excludeScope.label}` });
+        } else {
+          setCollectionDropNotice({
+            title: `Already outside ${excludeScope.label}`,
+            type: "warning",
+            at: Date.now(),
+          });
+        }
       } catch (error) {
+        const message = error instanceof Error ? error.message : "Remove failed.";
+        setCollectionDropNotice({
+          title: message,
+          type: "warning",
+          at: Date.now(),
+        });
         setMoveStatus({
-          text: error instanceof Error ? error.message : "Remove failed.",
+          text: message,
           error: true,
         });
       } finally {
+        excludingAssetIdsRef.current.delete(imageId);
         setExitingAssetIds((previous) => {
           if (!previous.has(imageId)) return previous;
           const next = new Set(previous);
@@ -4116,6 +4253,75 @@ export function GalleryDashboard({
       removeAssetFolderMutation,
     ],
   );
+
+  // Z undoes the most recent collection drop (hotkey 2 or hover exclude),
+  // restoring every folder membership that drop removed. Yields to moodboards.
+  useEffect(() => {
+    if (!canManageFoldersInCurrentView || !ownerUserId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.isContentEditable ||
+        target?.closest?.("input, textarea, select, [role=textbox]")
+      ) {
+        return;
+      }
+      if (moodboardKeysActive() || document.querySelector("[data-mb-open]")) return;
+      const visible = (node: HTMLElement) => node.getClientRects().length > 0;
+      if (
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '[role="dialog"]:not([data-asset-detail])',
+          ),
+        ).some(visible) ||
+        document.querySelector('[data-state="open"][role="menu"]')
+      ) {
+        return;
+      }
+      const last = collectionDropUndoRef.current.at(-1);
+      if (!last) return;
+      collectionDropUndoRef.current = collectionDropUndoRef.current.slice(0, -1);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void addAssetFoldersMutation({
+        ownerUserId,
+        assetId: last.assetId as Id<"assets">,
+        folderIds: last.folderIds as Id<"folders">[],
+      })
+        .then(() => {
+          setCollectionDropNotice({
+            title: `Restored to ${last.label}`,
+            type: "success",
+            at: Date.now(),
+          });
+        })
+        .catch((error) => {
+          collectionDropUndoRef.current = [...collectionDropUndoRef.current, last];
+          setCollectionDropNotice({
+            title:
+              error instanceof Error
+                ? error.message
+                : `Could not restore to ${last.label}.`,
+            type: "warning",
+            at: Date.now(),
+          });
+        });
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [addAssetFoldersMutation, canManageFoldersInCurrentView, ownerUserId]);
 
   // Per-card menu targets: plain collections (Move/Add) plus storybooks
   // (always additive).
@@ -4767,6 +4973,10 @@ export function GalleryDashboard({
     },
     [handleImageSelect],
   );
+
+  useEffect(() => {
+    selectImageByEntryRef.current = selectImageByEntry;
+  }, [selectImageByEntry]);
 
   // A moodboard item opens the normal asset detail; the live read fills in
   // its tags, filing and flags. Opened from a board, D there takes it off
@@ -6109,6 +6319,14 @@ export function GalleryDashboard({
       ownerUserId={ownerUserId}
       enabled={canManageFoldersInCurrentView}
       selectedAssetIds={selectedAssetIdList}
+      collectionDrop={
+        excludeScope
+          ? {
+              label: excludeScope.label,
+              onDrop: excludeAssetFromCurrentView,
+            }
+          : null
+      }
     >
     {/* Grid deletes have no inline error surface (the card just returns),
         so failures fire a toast — otherwise a failed delete looks like a
@@ -6117,6 +6335,7 @@ export function GalleryDashboard({
     <NoticeToast notice={folderPublishNotice} />
     <NoticeToast notice={bulkDeleteNotice} />
     <NoticeToast notice={moodboardNotice} />
+    <NoticeToast notice={collectionDropNotice} />
     {canAccessMyGallery && ownerUserId ? (
       <MoodboardFrameKeys ownerUserId={ownerUserId} session="moodboard-keys" onOpenRemoved={closeSelectedImage} />
     ) : null}

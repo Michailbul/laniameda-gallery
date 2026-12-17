@@ -26,6 +26,7 @@ import {
 } from "../lib/collection-groups";
 import { ownerMutation, ownerQuery, signedOwnerQuery } from "./actor";
 import { publicCollectionCountsReady, syncPublicCollectionMembership } from "./publicCollectionCounts";
+import { archivedAssetLookup, isHiddenSkillExampleAsset, syncAssetFolderCountFlags } from "./assetVisibility";
 import { rehomeFolderMoodboards } from "./moodboards";
 
 export const validateOwnedFolders = signedOwnerQuery({
@@ -1237,26 +1238,85 @@ export const backfillNormalizedNames = internalMutation({
 
 // Backfill/repair for folders.memberCount (see recountFolderMembers). Safe to
 // re-run any time:
-//   bunx convex run folders:recountAllFolderMembers
+//   bunx convex run folders:recountAllFolderMembers '{}'
 export const recountAllFolderMembers = internalMutation({
-  args: {},
-  returns: v.object({ scanned: v.number(), patched: v.number() }),
-  handler: async (ctx) => {
-    const folders = await ctx.db.query("folders").collect();
+  args: { cursor: v.optional(v.union(v.string(), v.null())), batchSize: v.optional(v.number()) },
+  returns: v.object({
+    scanned: v.number(),
+    patched: v.number(),
+    isDone: v.boolean(),
+    continueCursor: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const batchSize = Math.min(Math.max(1, args.batchSize ?? 40), 200);
+    const page = await ctx.db.query("folders").paginate({
+      cursor: args.cursor ?? null,
+      numItems: batchSize,
+    });
     let patched = 0;
-    for (const folder of folders) {
+    for (const folder of page.page) {
       const links = await ctx.db
         .query("assetFolders")
         .withIndex("by_folder_createdAt", (q) =>
           q.eq("folderId", folder._id).gte("createdAt", 0),
         )
         .collect();
-      const memberCount = new Set(links.map((link) => link.assetId)).size;
+      const memberCount = new Set(
+        links
+          .filter((link) => !link.excludedFromCount)
+          .map((link) => link.assetId),
+      ).size;
       if (folder.memberCount !== memberCount) {
         await ctx.db.patch(folder._id, { memberCount });
         patched += 1;
       }
     }
-    return { scanned: folders.length, patched };
+    return {
+      scanned: page.page.length,
+      patched,
+      isDone: page.isDone,
+      continueCursor: page.isDone ? null : page.continueCursor,
+    };
+  },
+});
+
+// Paginated backfill for assetFolders.excludedFromCount (archived assets and
+// hidden skill examples). Run to completion before recountAllFolderMembers.
+export const syncFolderCountFlagsPage = internalMutation({
+  args: {
+    ownerUserId: v.string(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    batchSize: v.optional(v.number()),
+  },
+  returns: v.object({
+    scanned: v.number(),
+    patchedLinks: v.number(),
+    touchedFolders: v.number(),
+    isDone: v.boolean(),
+    continueCursor: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const batchSize = Math.min(Math.max(1, args.batchSize ?? 150), 250);
+    const isArchived = await archivedAssetLookup(ctx, args.ownerUserId);
+    const page = await ctx.db.query("assets").paginate({
+      cursor: args.cursor ?? null,
+      numItems: batchSize,
+      maximumBytesRead: 2_000_000,
+    });
+    const touched = new Set<Id<"folders">>();
+    let patchedLinks = 0;
+    for (const asset of page.page) {
+      const excluded = isHiddenSkillExampleAsset(asset) || await isArchived(asset._id);
+      const changed = await syncAssetFolderCountFlags(ctx, asset._id, excluded);
+      patchedLinks += changed.length;
+      for (const folderId of changed) touched.add(folderId);
+    }
+    return {
+      scanned: page.page.length,
+      patchedLinks,
+      touchedFolders: touched.size,
+      isDone: page.isDone,
+      continueCursor: page.isDone ? null : page.continueCursor,
+    };
   },
 });

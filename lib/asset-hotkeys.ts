@@ -6,8 +6,8 @@
 // Taken elsewhere, so not used here: ` opens Feedback (feedback-button),
 // 1–9 answer Decisions cards and F zooms there (inbox/stack-screen, its own
 // screen), E/C/0 drive the inbox zoom viewer, S saves the world doc editor.
-// 2 (drop from the world page) and O (open) are world-page keys; the vault
-// ignores them.
+// O (open) is a world-page key; the vault ignores it. 2 drops the frame from
+// the open collection in collection mode, or from the world page on /w/<slug>/admin.
 // The styles page (components/styles) has its own map; 1 and R mean the same
 // there (it also takes ⇧1 for a super like).
 export const ASSET_HOTKEYS = {
@@ -25,7 +25,7 @@ export const ASSET_HOTKEYS = {
   scene: "v",
   /** Hero: a full-screen insert on the world page. Shift+H pairs it into the previous one. */
   hero: "h",
-  /** Drop from the world page (worldPageHidden), recoverable with 2 again. */
+  /** Drop from the open collection (collection mode, Z undoes) or from the world page (worldPageHidden). */
   drop: "2",
   /** Open the frame large. */
   open: "o",

@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { resolveUserIdCandidates } from "./authz";
 import { cascadeDeleteFolder } from "./folders";
 import { recountFolderMembers } from "./folderHelpers";
+import { isAssetExcludedFromGalleryCounts } from "./assetVisibility";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import {
   bumpTagUsage,
@@ -214,11 +215,13 @@ export const flattenSectionCollections = internalMutation({
         if (!existing) {
           linkedToParent += 1;
           if (!dryRun) {
+            const excludedFromCount = await isAssetExcludedFromGalleryCounts(ctx, asset);
             await ctx.db.insert("assetFolders", {
               ownerUserId: parent.ownerUserId ?? args.ownerUserId,
               assetId: asset._id,
               folderId: parent._id,
               createdAt: now,
+              ...(excludedFromCount ? { excludedFromCount: true } : {}),
             });
           }
         }

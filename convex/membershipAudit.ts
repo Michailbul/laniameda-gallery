@@ -1,5 +1,6 @@
 import { internalMutation } from "./_generated/server";
 import { recountFolderMembers } from "./folderHelpers";
+import { isAssetExcludedFromGalleryCounts } from "./assetVisibility";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
@@ -56,11 +57,13 @@ export const run = internalMutation({
       if (!link) {
         missingLinksInserted += 1;
         if (!dryRun) {
+          const excludedFromCount = await isAssetExcludedFromGalleryCounts(ctx, asset);
           await ctx.db.insert("assetFolders", {
             ownerUserId: asset.ownerUserId ?? "",
             assetId: asset._id,
             folderId: asset.folderId,
             createdAt: now,
+            ...(excludedFromCount ? { excludedFromCount: true } : {}),
           });
           touchedFolderIds.add(asset.folderId);
           await syncPublicCollectionMembership(ctx, asset._id);

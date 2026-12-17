@@ -118,6 +118,28 @@ describe("asset archive (D) is soft", () => {
     expect(await rows("assetDeletions")).toEqual([expect.objectContaining({ assetId: archived, via: "archive.purge" })]);
   });
 
+  test("archive, restore and purge keep folder memberCount aligned with visible unarchived frames", async () => {
+    const { context, db, shelf, asset, rows } = await setup();
+    const first = await asset(shelf);
+    const second = await asset(shelf);
+    await db.patch(shelf, { memberCount: 2 });
+
+    await callAsOwner(archive)(context, { ownerUserId: "owner", assetId: first });
+    expect(await db.get(shelf)).toMatchObject({ memberCount: 1 });
+    expect((await rows("assetFolders")).find((link) => link.assetId === first)).toMatchObject({
+      excludedFromCount: true,
+    });
+
+    await callAsOwner(restore)(context, { ownerUserId: "owner", assetId: first });
+    expect(await db.get(shelf)).toMatchObject({ memberCount: 2 });
+    expect((await rows("assetFolders")).find((link) => link.assetId === first)?.excludedFromCount).toBeUndefined();
+
+    await callAsOwner(archive)(context, { ownerUserId: "owner", assetId: second });
+    expect(await db.get(shelf)).toMatchObject({ memberCount: 1 });
+    await callAsOwner(purge)(context, { ownerUserId: "owner", assetIds: [second] });
+    expect(await db.get(shelf)).toMatchObject({ memberCount: 1 });
+  });
+
   test("another owner cannot archive, restore or purge an asset", async () => {
     const { context, db, shelf, asset } = await setup();
     const assetId = await asset(shelf);
@@ -241,6 +263,10 @@ test("portfolio drops and restores use the world archive, ordinary visibility ch
     await curate(true, true);
     expect(await rows("assetFolders")).toHaveLength(2);
     expect((await rows("assetArchive")).map((a) => a.assetId)).toEqual([ids[1]]);
+    // ids[1] is still archived in the owner's gallery, so owner memberCount
+    // counts only the visible frame while publicMemberCount reflects both.
+    expect(await db.get(world)).toMatchObject({ memberCount: 1, publicMemberCount: 2 });
+    await callAsOwner(restore)(context, { ownerUserId: "owner", assetId: ids[1] });
     expect(await db.get(world)).toMatchObject({ memberCount: 2, publicMemberCount: 2 });
   } finally {
     if (secret === undefined) delete process.env.CURATION_ADMIN_SECRET;

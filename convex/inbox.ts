@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { recountFolderMembers } from "./folderHelpers";
+import { isAssetExcludedFromGalleryCounts } from "./assetVisibility";
 import { stackAssetsInto, unstack } from "./stacks";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
@@ -149,8 +150,13 @@ const addToCollection = async (ctx: MutationCtx, folder: Doc<"folders">, asset: 
   // Additive: every other membership stays as it is, inside one world.
   const current = await assetFolderIds(ctx, asset);
   await assertSingleWorld(ctx, asset, current, [...current, folder._id]);
+  const excludedFromCount = await isAssetExcludedFromGalleryCounts(ctx, asset);
   await ctx.db.insert("assetFolders", {
-    ownerUserId: asset.ownerUserId ?? folder.ownerUserId ?? "", assetId: asset._id, folderId: folder._id, createdAt: Date.now(),
+    ownerUserId: asset.ownerUserId ?? folder.ownerUserId ?? "",
+    assetId: asset._id,
+    folderId: folder._id,
+    createdAt: Date.now(),
+    ...(excludedFromCount ? { excludedFromCount: true } : {}),
   });
   await recountFolderMembers(ctx, [folder._id]);
   const setPrimary = !asset.folderId;

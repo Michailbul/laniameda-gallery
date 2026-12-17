@@ -140,7 +140,9 @@ export const recountWorldCounts = ownerMutation({
               .withIndex("by_asset_folder", (q) => q.eq("assetId", link.assetId).eq("folderId", folder._id)).first();
             if (first && first._id !== link._id) continue;
           }
-          state.members += 1;
+          if (!link.excludedFromCount) {
+            state.members += 1;
+          }
           if (!publicCounts) continue;
           reads += 1;
           if (!isPublicMember(await ctx.db.get(link.assetId))) continue;

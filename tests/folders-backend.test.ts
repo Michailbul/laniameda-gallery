@@ -4,6 +4,7 @@ import {
   addAssetFolders,
   createAsset,
   listGalleryAssets,
+  removeAssetFolder,
   setAssetFolder,
   setAssetFolders,
 } from "../convex/assets";
@@ -12,6 +13,8 @@ import {
   deleteFolder,
   listChildCollectionEntries,
   listFolders,
+  recountAllFolderMembers,
+  syncFolderCountFlagsPage,
   updateFolder,
 } from "../convex/folders";
 import { groupChildCollections, orderChildCollections } from "../lib/collection-groups";
@@ -413,5 +416,116 @@ describe("folders backend", () => {
     expect(asset?.folderId).toBeUndefined();
     expect(prompt?.folderId).toBeUndefined();
     expect(harness.db.getTableDocs("assetFolders")).toEqual([]);
+  });
+
+  test("removeAssetFolder with includeDescendants removes world root and child shelves while preserving other collections", async () => {
+    const world = await callAsOwner(createFolder)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      name: "Dear Annete",
+    });
+    const shelf = await callAsOwner(createFolder)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      name: "Skyfall",
+      parentFolderId: world.folderId,
+    });
+    const other = await callAsOwner(createFolder)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      name: "Apocalypse",
+    });
+
+    const assetResult = await callAsOwner(createAsset)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      kind: "image",
+      tagIds: [],
+      folderId: shelf.folderId,
+      sourceUrl: "https://example.com/city.png",
+    });
+    await callAsOwner(addAssetFolders)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      assetId: assetResult.assetId,
+      folderIds: [world.folderId, other.folderId],
+    });
+
+    const removed = await callAsOwner(removeAssetFolder)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      assetId: assetResult.assetId,
+      folderId: world.folderId,
+      includeDescendants: true,
+    });
+
+    expect(removed.removed).toBe(true);
+    expect(removed.removedFolderIds.sort()).toEqual([shelf.folderId, world.folderId].sort());
+    expect(removed.folderId).toBe(other.folderId);
+    expect(removed.folderIds).toEqual([other.folderId]);
+    expect(await harness.db.get(world.folderId)).toMatchObject({ memberCount: 0 });
+    expect(await harness.db.get(shelf.folderId)).toMatchObject({ memberCount: 0 });
+    expect(await harness.db.get(other.folderId)).toMatchObject({ memberCount: 1 });
+  });
+
+  test("syncFolderCountFlagsPage and paginated recountAllFolderMembers exclude archived and hidden skill examples", async () => {
+    const folder = await callAsOwner(createFolder)(harness.ctx as never, {
+      ownerUserId: "user-1",
+      name: "Motion Design",
+    });
+    const visible = await harness.db.insert("assets", {
+      ownerUserId: "user-1",
+      kind: "image",
+      tagIds: [],
+      folderId: folder.folderId,
+      createdAt: 1,
+    });
+    const archived = await harness.db.insert("assets", {
+      ownerUserId: "user-1",
+      kind: "image",
+      tagIds: [],
+      folderId: folder.folderId,
+      createdAt: 2,
+    });
+    const skillExample = await harness.db.insert("assets", {
+      ownerUserId: "user-1",
+      kind: "image",
+      tagIds: [],
+      assetRole: "skill_example",
+      folderId: folder.folderId,
+      createdAt: 3,
+    });
+    await harness.db.insert("assetArchive", {
+      ownerUserId: "user-1",
+      assetId: archived,
+      archivedAt: 10,
+    });
+    for (const assetId of [visible, archived, skillExample]) {
+      await harness.db.insert("assetFolders", {
+        ownerUserId: "user-1",
+        assetId,
+        folderId: folder.folderId,
+        createdAt: 1,
+      });
+    }
+    await harness.db.patch(folder.folderId, { memberCount: 3 });
+
+    const syncPage = await (
+      syncFolderCountFlagsPage as unknown as {
+        _handler: (ctx: unknown, args: unknown) => Promise<{
+          scanned: number;
+          patchedLinks: number;
+          touchedFolders: number;
+          isDone: boolean;
+        }>;
+      }
+    )._handler(harness.ctx, { ownerUserId: "user-1", batchSize: 10 });
+    expect(syncPage).toMatchObject({ scanned: 3, patchedLinks: 2, touchedFolders: 1, isDone: true });
+
+    const recountPage = await (
+      recountAllFolderMembers as unknown as {
+        _handler: (ctx: unknown, args: unknown) => Promise<{
+          scanned: number;
+          patched: number;
+          isDone: boolean;
+        }>;
+      }
+    )._handler(harness.ctx, { batchSize: 10 });
+    expect(recountPage).toMatchObject({ scanned: 1, patched: 1, isDone: true });
+    expect(await harness.db.get(folder.folderId)).toMatchObject({ memberCount: 1 });
   });
 });
