@@ -18,9 +18,8 @@ the art director scope. Not to the public/director views."
   An art-director shelf never feeds the public wall, the public showcase or
   the review by itself.
 - `review_promote` puts frames into the draft **held** (only Michael sees
-  them until he approves them on the review page). Sending frames straight to
-  the director (`held: false`) is refused for art-director-shelf frames unless
-  Michael said to show them in this session (`confirmed: true`).
+  them until he promotes them in the draft and sends a round). Agents cannot
+  mark a frame promoted through the filing or move tools.
 - Frames that were already public before they joined an art-director shelf
   stay public: the shelf hides nothing that was published another way.
 

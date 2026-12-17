@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import { REVIEWER_SUBJECT_PREFIX, TEASER_SUBJECT_PREFIX, actorMatchesUserId, signedOwnerArgs, signedOwnerMutation, signedOwnerQuery } from "./actor";
 import { canActorAccessOwnerUserId } from "./authz";
 import { buildR2PublicUrl } from "./r2_url";
-import { archiveAsset, archiveEntryOf, archivedLookup, restoreAsset } from "./assetArchiveCore";
+import { archiveEntryOf, archivedLookup } from "./assetArchiveCore";
 import { buildReviewMediaCache } from "./reviewCacheCore";
 import { assetFolderIds, worldsOfAsset } from "./worldCore";
 import { fileAssetsInWorld } from "./worlds";
@@ -236,8 +236,9 @@ const pageItemValidator = v.object({
   previous: v.optional(v.array(v.object({ assetId: v.id("assets"), thumb: v.optional(v.string()) }))),
   // Owner only: held back from the director (only in the draft).
   held: v.optional(v.boolean()),
-  // Owner only: archived in the gallery (D). Reviewers never get archived frames.
+  // Owner only: dropped here or archived in the Gallery.
   archived: v.optional(v.boolean()),
+  galleryArchived: v.optional(v.boolean()),
   // Concept (Seedream composition) or final (Midjourney look): set by hand,
   // else from the asset's model. Undefined when neither says.
   stage: v.optional(reviewStageValidator),
@@ -298,6 +299,31 @@ const pageValidator = v.object({
   versionId: v.optional(v.id("reviewVersions")),
   items: v.array(pageItemValidator),
 });
+
+// Only explicit picks count in a draft. Published rounds predate that field.
+const promoted = (row: Doc<"reviewItems">) => row.held === false && !row.dropped;
+const publishedFrame = (row: Doc<"reviewItems">) => !row.held && !row.dropped;
+
+// Feedback follows a frame across versions. A draft placement alone never
+// grants a reviewer access, even if they already know the asset ID.
+const reviewerAccess = async (ctx: Ctx, project: Project) => {
+  const versions = await versionsOf(ctx, project._id);
+  const published = new Set(versions.filter((v) => v.status === "published").map((v) => v._id));
+  const archived = await archivedLookup(ctx, project.ownerUserId);
+  return async (assetId: Id<"assets">) => {
+    if (!published.size || await archived(assetId)) return false;
+    const rows = await ctx.db.query("reviewItems")
+      .withIndex("by_project_asset", (q) => q.eq("projectId", project._id).eq("assetId", assetId))
+      .collect();
+    for (const row of rows) {
+      if (!published.has(row.versionId) || !publishedFrame(row)) continue;
+      if (!project.referencesHidden) return true;
+      const stage = row.stage ?? row.mediaCache?.modelStage;
+      if (stage ? stage !== "concept" : !hiddenReference(project, row, await ctx.db.get(assetId))) return true;
+    }
+    return false;
+  };
+};
 
 /**
  * Everything the review page needs for one round, in one read: the folder
@@ -378,18 +404,19 @@ export const page = query({
       shownRows = rows;
       const codeOf = uniqueCodes(rows.map((row) => row.assetId));
 
-      const candidates: Array<{ row: Doc<"reviewItems">; archived: boolean }> = [];
+      const candidates: Array<{ row: Doc<"reviewItems">; archived: boolean; galleryArchived: boolean }> = [];
       const idsToLoad = new Set<Id<"assets">>();
       for (const row of rows) {
-        // A held frame is the owner's alone: never on a reviewer's page.
-        if (row.held && !isOwner) continue;
+        // Never expose held frames from a legacy published round.
+        if (!isOwner && !publishedFrame(row)) continue;
         // References hidden by the art director (explicit or cached model stage).
         const knownStage = row.stage ?? row.mediaCache?.modelStage;
         if (!isOwner && project.referencesHidden && knownStage === "concept") continue;
         // Archived (D) frames are out of the review for non-owners.
-        const archived = await isArchivedAsset(row.assetId);
+        const galleryArchived = await isArchivedAsset(row.assetId);
+        const archived = Boolean(row.dropped) || galleryArchived;
         if (archived && !isOwner) continue;
-        candidates.push({ row, archived });
+        candidates.push({ row, archived, galleryArchived });
         // Cached R2-backed items skip reading the full ~5 KB `assets` document.
         if (!row.mediaCache) idsToLoad.add(row.assetId);
       }
@@ -400,7 +427,7 @@ export const page = query({
         assetCache.set(uniqueIds[i]!, loaded[i] ?? null);
       }
 
-      for (const { row, archived } of candidates) {
+      for (const { row, archived, galleryArchived } of candidates) {
         let media: {
           kind: "image" | "video";
           width: number;
@@ -421,7 +448,7 @@ export const page = query({
           stage = row.stage ?? stageOfModel(asset.modelName);
         }
         let previous: Array<{ assetId: Id<"assets">; thumb?: string }> | undefined;
-        if (row.previousAssetIds?.length) {
+        if (isOwner && row.previousAssetIds?.length) {
           previous = [];
           for (const previousId of row.previousAssetIds) {
             const earlier = await getAsset(previousId);
@@ -445,16 +472,15 @@ export const page = query({
           isNew: previousAssets.size > 0 && !previousAssets.has(row.assetId),
           note: row.note,
           previous,
-          held: isOwner && row.held ? true : undefined,
+          held: isOwner && shown.status === "draft" ? !promoted(row) : undefined,
           ...(archived ? { archived: true } : {}),
+          ...(galleryArchived ? { galleryArchived: true } : {}),
           ...(stage ? { stage } : {}),
         });
       }
     }
 
-    // Owner only: what the draft changes against the current round, so the
-    // page can say "24 approved · not sent yet" without opening it. Approved =
-    // not held; a discarded (archived) frame never goes out, approved or not.
+    // The owner strip counts unique frames across all folders.
     let draftChange: { added: number; removed: number; held: number; sending: number; discarded: number } | undefined;
     if (isOwner && project.draftVersionId) {
       const draftRows = shown?._id === project.draftVersionId ? shownRows : await itemsOf(ctx, project.draftVersionId);
@@ -462,8 +488,8 @@ export const page = query({
       const waiting = new Set<string>();
       const discarded = new Set<string>();
       for (const row of draftRows) {
-        if (await isArchivedAsset(row.assetId)) discarded.add(row.assetId);
-        else if (row.held) waiting.add(row.assetId);
+        if (row.dropped || await isArchivedAsset(row.assetId)) discarded.add(row.assetId);
+        else if (!promoted(row)) waiting.add(row.assetId);
         else sending.add(row.assetId);
       }
       const currentAssets = !project.currentVersionId
@@ -494,14 +520,14 @@ export const page = query({
       if (!style) continue;
       // A hidden style with no frames is the owner's alone (a style he just
       // made shows in his pickers before it has frames).
-      if (entry.hidden && !isOwner && !items.some((item) => item.styleId === entry.styleId)) continue;
+      if (!isOwner && !items.some((item) => item.styleId === entry.styleId)) continue;
       let cover: string | undefined;
       const coverId = style.coverAssetIds[0];
       const cachedCover = coverId ? items.find((item) => item.assetId === coverId) : undefined;
       if (cachedCover) {
         cover = cachedCover.thumbs.find((thumb) => thumb.w >= 400)?.src ?? cachedCover.thumbs[0]?.src;
       } else {
-        const coverAsset = coverId ? await getAsset(coverId) : null;
+        const coverAsset = isOwner && coverId ? await getAsset(coverId) : null;
         if (coverAsset) {
           const media = await mediaOf(ctx, coverAsset);
           cover = media.thumbs.find((thumb) => thumb.w >= 400)?.src ?? media.thumbs[0]?.src;
@@ -520,8 +546,9 @@ export const page = query({
       });
     }
 
+    const visibleFolders = new Set(items.map((item) => item.folderId));
     const folders = (await foldersOf(ctx, project._id))
-      .filter((row) => !row.archivedAt)
+      .filter((row) => !row.archivedAt && (isOwner || visibleFolders.has(row._id)))
       .map((row) => ({
         id: row._id, section: row.section, area: row.area, name: row.name, slug: row.slug,
         note: row.note, scenes: row.scenes, icon: row.icon, order: row.order,
@@ -660,8 +687,15 @@ export const feedback = query({
       entry.lastAt = Math.max(entry.lastAt, row.createdAt);
       byStyle.set(row.styleId, entry);
     }
+    const hidden = new Set<Id<"assets">>();
+    if (viewer.role !== "owner" && (commentRows.length || verdictRows.length)) {
+      const visible = await reviewerAccess(ctx, project);
+      const ids = new Set([...commentRows, ...verdictRows].map((row) => row.assetId));
+      for (const id of ids) if (!(await visible(id))) hidden.add(id);
+    }
     const byAsset = new Map<string, { assetId: Id<"assets">; count: number; open: number; lastAt: number; lastByOwner: boolean }>();
     for (const row of commentRows) {
+      if (hidden.has(row.assetId)) continue;
       const entry = byAsset.get(row.assetId) ?? { assetId: row.assetId, count: 0, open: 0, lastAt: 0, lastByOwner: false };
       entry.count += 1;
       if (!row.resolvedAt) entry.open += 1;
@@ -688,7 +722,7 @@ export const feedback = query({
     ];
     return {
       people,
-      verdicts: verdictRows.map((row) => ({
+      verdicts: verdictRows.filter((row) => !hidden.has(row.assetId)).map((row) => ({
         assetId: row.assetId,
         email: isOwner || row.reviewerEmail === mine ? row.reviewerEmail : whoOf(row.reviewerEmail),
         who: whoOf(row.reviewerEmail),
@@ -752,6 +786,10 @@ export const comments = query({
     if (!project) return [];
     const viewer = await resolveViewer(ctx, project);
     if (!viewer) return [];
+    if (viewer.role !== "owner") {
+      const visible = await reviewerAccess(ctx, project);
+      if (!(await visible(args.assetId))) return [];
+    }
     const rows = await ctx.db
       .query("reviewComments")
       .withIndex("by_project_asset_createdAt", (q) => q.eq("projectId", project._id).eq("assetId", args.assetId))
@@ -795,9 +833,11 @@ export const setVerdict = mutation({
     if (viewer.role === "viewer") throw new ConvexError("This account can look but not vote.");
     const key = feedbackKey(viewer);
     const now = Date.now();
+    const visible = viewer.role === "owner" ? null : await reviewerAccess(ctx, project);
     let changed = 0;
     for (const assetId of uniqueIds(args.assetIds)) {
-      await assertInProject(ctx, project._id, assetId);
+      if (!visible) await assertInProject(ctx, project._id, assetId);
+      else if (!(await visible(assetId))) throw new ConvexError("That frame is not in this review.");
       const existing = await ctx.db
         .query("reviewFeedback")
         .withIndex("by_project_asset_reviewer", (q) =>
@@ -833,77 +873,57 @@ export const setVerdict = mutation({
   },
 });
 
-/**
- * The art director's D on the review page: archive frames (or bring them
- * back) with the gallery's own soft archive, so they gray out here, leave the
- * reviewers' view and sit in the gallery's Archive tray. Owner only.
- */
+/** A pick belongs to this draft only, across all placements of the frame. */
+async function changeDraftPicks(
+  ctx: MutationCtx,
+  args: { slug: string; assetIds: Id<"assets">[]; draftId: Id<"reviewVersions"> },
+  action: "promote" | "private" | "drop" | "restore",
+) {
+  const { project, viewer } = await requireViewer(ctx, args.slug);
+  if (viewer.role !== "owner") throw new ConvexError("Only the art director can select frames.");
+  if (project.draftVersionId !== args.draftId) throw new ConvexError("The draft changed. Reopen the next round.");
+  const draft = await ctx.db.get(args.draftId);
+  if (draft?.status !== "draft") throw new ConvexError("Select frames in the next round.");
+  let changed = 0;
+  for (const assetId of uniqueIds(args.assetIds)) {
+    const rows = await ctx.db.query("reviewItems")
+      .withIndex("by_version_asset", (q) => q.eq("versionId", draft._id).eq("assetId", assetId))
+      .collect();
+    if (!rows.length) throw new ConvexError("That frame is no longer in this draft.");
+    if ((action === "promote" || action === "restore") && await archiveEntryOf(ctx, assetId)) {
+      throw new ConvexError("This frame is in the Gallery archive. Restore it there first.");
+    }
+    if (action === "promote" && rows.some((row) => row.dropped)) {
+      throw new ConvexError("Restore this frame from the project archive before promoting it.");
+    }
+    let touched = false;
+    for (const row of rows) {
+      const dropped = action === "private" ? row.dropped : action === "drop" || undefined;
+      const held = action !== "promote";
+      if (row.held === held && row.dropped === dropped) continue;
+      await ctx.db.patch(row._id, { held, dropped });
+      touched = true;
+    }
+    if (touched) changed += 1;
+  }
+  return { changed, draftLabel: draft.label };
+}
+
+const pickArgs = { slug: v.string(), assetIds: v.array(v.id("assets")), draftId: v.id("reviewVersions") };
+
 export const setArchived = mutation({
-  args: { slug: v.string(), assetIds: v.array(v.id("assets")), archived: v.boolean() },
+  args: { ...pickArgs, archived: v.boolean() },
   returns: v.object({ changed: v.number() }),
   handler: async (ctx, args) => {
-    const { project, viewer } = await requireViewer(ctx, args.slug);
-    if (viewer.role !== "owner") throw new ConvexError("Only the art director can archive frames.");
-    let changed = 0;
-    for (const assetId of uniqueIds(args.assetIds)) {
-      await assertInProject(ctx, project._id, assetId);
-      const entry = await archiveEntryOf(ctx, assetId);
-      if (args.archived) {
-        if (entry) continue;
-        const asset = await ctx.db.get(assetId);
-        if (!asset || !canActorAccessOwnerUserId(project.ownerUserId, asset.ownerUserId)) {
-          throw new ConvexError("That frame is not in this review.");
-        }
-        await archiveAsset(ctx, project.ownerUserId, asset);
-        changed += 1;
-      } else if (entry) {
-        await restoreAsset(ctx, entry);
-        changed += 1;
-      }
-    }
+    const { changed } = await changeDraftPicks(ctx, args, args.archived ? "drop" : "restore");
     return { changed };
   },
 });
 
-/**
- * The art director's Approve on the review page (key 1, Michael 15 Nov 2026):
- * an approved frame goes out with the next round (held false); taking it back
- * leaves it waiting for him again (held). Approving a discarded (archived)
- * frame brings it back from the archive. Owner only, on the draft round: a
- * frame of the current round is approved through its copy in the draft.
- */
 export const setApproved = mutation({
-  args: { slug: v.string(), assetIds: v.array(v.id("assets")), approved: v.boolean() },
+  args: { ...pickArgs, approved: v.boolean() },
   returns: v.object({ changed: v.number(), draftLabel: v.string() }),
-  handler: async (ctx, args) => {
-    const { project, viewer } = await requireViewer(ctx, args.slug);
-    if (viewer.role !== "owner") throw new ConvexError("Only the art director can approve frames.");
-    const draft = project.draftVersionId ? await ctx.db.get(project.draftVersionId) : null;
-    if (!draft) throw new ConvexError("There is no next round yet. Frames are approved in the next round.");
-    let changed = 0;
-    for (const assetId of uniqueIds(args.assetIds)) {
-      const rows = await ctx.db
-        .query("reviewItems")
-        .withIndex("by_version_asset", (q) => q.eq("versionId", draft._id).eq("assetId", assetId))
-        .collect();
-      if (rows.length === 0) throw new ConvexError(`That frame is not in the next round (${draft.label}).`);
-      let touched = false;
-      for (const row of rows) {
-        if (Boolean(row.held) === !args.approved) continue;
-        await ctx.db.patch(row._id, { held: args.approved ? undefined : true });
-        touched = true;
-      }
-      if (args.approved) {
-        const entry = await archiveEntryOf(ctx, assetId);
-        if (entry) {
-          await restoreAsset(ctx, entry);
-          touched = true;
-        }
-      }
-      if (touched) changed += 1;
-    }
-    return { changed, draftLabel: draft.label };
-  },
+  handler: (ctx, args) => changeDraftPicks(ctx, args, args.approved ? "promote" : "private"),
 });
 
 /** Like, dislike or clear (verdict null) a whole style of the project. */
@@ -964,8 +984,10 @@ export const addComment = mutation({
     const ids = uniqueIds(args.assetIds);
     const now = Date.now();
     const batchId = ids.length > 1 ? `b${now.toString(36)}${Math.random().toString(36).slice(2, 8)}` : undefined;
+    const visible = viewer.role === "owner" ? null : await reviewerAccess(ctx, project);
     for (const assetId of ids) {
-      await assertInProject(ctx, project._id, assetId);
+      if (!visible) await assertInProject(ctx, project._id, assetId);
+      else if (!(await visible(assetId))) throw new ConvexError("That frame is not in this review.");
       await ctx.db.insert("reviewComments", {
         projectId: project._id,
         assetId,
@@ -1438,8 +1460,9 @@ export const notifications = query({
         .query("reviewItems")
         .withIndex("by_project_asset", (q) => q.eq("projectId", project._id).eq("assetId", assetId))
         .collect();
-      const item = rows[0];
-      if (!isOwner && (!rows.some((row) => publishedIds.has(row.versionId) && !row.held) || (await archiveEntryOf(ctx, assetId)))) {
+      const item = isOwner ? rows[0] : rows.find((row) =>
+        publishedIds.has(row.versionId) && publishedFrame(row) && !hiddenReference(project, row, asset));
+      if (!isOwner && (!item || await archiveEntryOf(ctx, assetId))) {
         hiddenFromReviewers.add(assetId);
       }
       const value = {
@@ -1665,7 +1688,8 @@ export const listItems = signedOwnerQuery({
         order: row.order,
         note: row.note,
         previousAssetIds: row.previousAssetIds,
-        held: row.held ? true : undefined,
+        held: version.status === "draft" ? !promoted(row) : row.held,
+        dropped: row.dropped,
         ...stageField(row, assets[index]),
         stageSet: row.stage ? true : undefined,
       })),
@@ -1986,7 +2010,9 @@ const resolveVersion = async (ctx: Ctx, project: Project, version?: string) => {
   return versions.find((row) => row._id === wanted || row.label.toLowerCase() === wanted || String(row.number) === wanted);
 };
 
-const ensureDraft = async (ctx: MutationCtx, project: Project, fromVersionId?: Id<"reviewVersions">) => {
+const ensureDraft = async (
+  ctx: MutationCtx, project: Project, fromVersionId?: Id<"reviewVersions">, seed?: Doc<"reviewItems">[],
+) => {
   if (project.draftVersionId) {
     const existing = await ctx.db.get(project.draftVersionId);
     if (existing) return existing;
@@ -2005,11 +2031,13 @@ const ensureDraft = async (ctx: MutationCtx, project: Project, fromVersionId?: I
     createdAt: now,
   });
   if (base) {
-    for (const row of await itemsOf(ctx, base)) {
+    for (const row of seed ?? await itemsOf(ctx, base)) {
       await ctx.db.insert("reviewItems", {
         ownerUserId: row.ownerUserId,
         projectId: row.projectId,
         versionId: draftId,
+        held: true,
+        mediaCache: row.mediaCache,
         assetId: row.assetId,
         folderId: row.folderId,
         styleId: row.styleId,
@@ -2233,9 +2261,8 @@ export const promote = reviewOwnerMutation({
     folderSlug: v.optional(v.string()),
     styleId: v.optional(v.id("worldStyles")),
     note: v.optional(v.string()),
-    // Held · only you: true holds the frames back from the director, false
-    // releases them; left out keeps a frame's state (new frames: not held).
-    held: v.optional(v.boolean()),
+    // Adding to the PM never promotes. Only setApproved can do that.
+    held: v.optional(v.literal(true)),
     // Concept or final by hand; null clears it (back to the model's stage).
     stage: v.optional(v.union(reviewStageValidator, v.null())),
   },
@@ -2273,15 +2300,16 @@ export const promote = reviewOwnerMutation({
         }
       }
       const mediaCache = buildReviewMediaCache(asset);
-      const existing = (await ctx.db
+      const placements = await ctx.db
         .query("reviewItems")
         .withIndex("by_version_asset", (q) => q.eq("versionId", draft._id).eq("assetId", assetId))
-        .collect()).find((row) => row.folderId === folder._id);
+        .collect();
+      const existing = placements.find((row) => row.folderId === folder._id);
       if (existing) {
         await ctx.db.patch(existing._id, {
           ...(styleId ? { styleId } : {}),
           ...(args.note !== undefined ? { note: args.note.trim() || undefined } : {}),
-          ...(args.held !== undefined ? { held: args.held || undefined } : {}),
+          ...(args.held ? { held: true } : {}),
           ...(args.stage !== undefined ? { stage: args.stage ?? undefined } : {}),
           ...(mediaCache ? { mediaCache } : {}),
         });
@@ -2299,7 +2327,8 @@ export const promote = reviewOwnerMutation({
         styleId,
         order: order++,
         note: args.note?.trim() || undefined,
-        held: args.held || undefined,
+        held: true,
+        dropped: placements.some((row) => row.dropped) || undefined,
         stage: args.stage ?? undefined,
         ...(mediaCache ? { mediaCache } : {}),
         addedAt: Date.now(),
@@ -2340,7 +2369,7 @@ export const updateItems = reviewOwnerMutation({
     folderSlug: v.optional(v.string()),
     styleId: v.optional(v.union(v.id("worldStyles"), v.null())),
     note: v.optional(v.string()),
-    held: v.optional(v.boolean()),
+    held: v.optional(v.literal(true)),
     stage: v.optional(v.union(reviewStageValidator, v.null())),
   },
   returns: v.object({
@@ -2366,7 +2395,7 @@ export const updateItems = reviewOwnerMutation({
         ...(folder ? { folderId: folder._id } : {}),
         ...(args.styleId !== undefined ? { styleId: args.styleId ?? undefined } : {}),
         ...(args.note !== undefined ? { note: args.note.trim() || undefined } : {}),
-        ...(args.held !== undefined ? { held: args.held || undefined } : {}),
+        ...(args.held ? { held: true } : {}),
         ...(args.stage !== undefined ? { stage: args.stage ?? undefined } : {}),
       });
       if (args.styleId !== undefined && (args.styleId ?? undefined) !== row.styleId) {
@@ -2673,6 +2702,7 @@ export const replaceItemAsset = signedOwnerMutation({
     if (row.assetId !== args.assetId) {
       await ctx.db.patch(row._id, {
         assetId: args.assetId,
+        held: true,
         previousAssetIds: [...(row.previousAssetIds ?? []), row.assetId],
         mediaCache: buildReviewMediaCache(asset),
       });
@@ -2699,10 +2729,7 @@ export const createDraft = signedOwnerMutation({
 export const publishDraft = reviewOwnerMutation({
   args: {
     ...ownerArgs, title: v.optional(v.string()), note: v.optional(v.string()), label: v.optional(v.string()),
-    // Send the frames still waiting for approval too: everything not
-    // discarded goes out (Michael, 17 Nov 2026: "promote to the version
-    // public that producers can see when I'm done with discarding").
-    includeWaiting: v.optional(v.boolean()),
+    draftId: v.optional(v.id("reviewVersions")),
     // Make every style that has a frame in the sent round visible to them.
     showStyles: v.optional(v.boolean()),
     // Email the reviewers that a new round is up.
@@ -2728,8 +2755,9 @@ export const publishDraft = reviewOwnerMutation({
   handler: async (ctx, args) => {
     const project = await requireOwnedProject(ctx, args.ownerUserId!, args.slug);
     if (!project.draftVersionId) throw new ConvexError("There is no draft round to publish.");
+    if (args.draftId && args.draftId !== project.draftVersionId) throw new ConvexError("The draft changed. Reopen the next round.");
     const draft = await ctx.db.get(project.draftVersionId);
-    if (!draft) throw new ConvexError("There is no draft round to publish.");
+    if (draft?.status !== "draft") throw new ConvexError("There is no draft round to publish.");
     const rows = await itemsOf(ctx, draft._id);
     const archived = new Set<string>();
     const isArchivedAsset = await archivedLookup(ctx, project.ownerUserId);
@@ -2740,16 +2768,15 @@ export const publishDraft = reviewOwnerMutation({
     // discarded (archived) leaves the round being published and waits in the
     // next draft, held, so a frame restored from the archive later comes back
     // as waiting for his approval, never straight into a sent round.
-    const outRows = rows.filter((row) => archived.has(row.assetId) || (row.held && !args.includeWaiting));
-    const items = rows.length - outRows.length;
-    if (items === 0) throw new ConvexError(outRows.length ? "Nothing is approved yet. Approve the frames to send first." : "The draft round is empty.");
+    const sent: Doc<"reviewItems">[] = [];
+    const outRows: Doc<"reviewItems">[] = [];
+    for (const row of rows) {
+      if (promoted(row) && !archived.has(row.assetId)) sent.push(row);
+      else outRows.push(row);
+    }
+    const items = new Set(sent.map((row) => row.assetId)).size;
+    if (items === 0) throw new ConvexError(outRows.length ? "Promote at least one frame before sending." : "The draft round is empty.");
     const now = Date.now();
-    const carried = outRows.map(({ _id, _creationTime, versionId, ...rest }) => { void _creationTime; void versionId; void _id; return rest; });
-    for (const row of outRows) await ctx.db.delete(row._id);
-    const outIds = new Set(outRows.map((row) => row._id as string));
-    const sent = rows.filter((row) => !outIds.has(row._id));
-    // Waiting frames sent along become approved frames of the round.
-    if (args.includeWaiting) for (const row of sent) if (row.held) await ctx.db.patch(row._id, { held: false });
     let shownStyles = 0;
     if (args.showStyles) {
       const sentStyles = new Set(sent.map((row) => row.styleId).filter(Boolean) as string[]);
@@ -2790,16 +2817,16 @@ export const publishDraft = reviewOwnerMutation({
       });
       await ctx.db.patch(project._id, { currentVersionId: draft._id, draftVersionId: undefined, updatedAt: now });
     }
-    if (carried.length) {
-      const next = await ensureDraft(ctx, (await ctx.db.get(project._id))!);
-      for (const row of carried) await ctx.db.insert("reviewItems", { ...row, versionId: next._id, held: true });
-    }
-    const discarded = outRows.filter((row) => archived.has(row.assetId)).length;
+    // Keep private placements, captions and take history in the workspace.
+    // Copy sent frames back as private too, even when everything was picked.
+    const next = await ensureDraft(ctx, (await ctx.db.get(project._id))!, publishedId, sent);
+    for (const row of outRows) await ctx.db.patch(row._id, { versionId: next._id, held: true });
+    const discarded = outRows.filter((row) => row.dropped || archived.has(row.assetId)).length;
     const recipients = args.notify ? project.reviewers.filter((row) => row.email) : [];
     if (recipients.length) {
       await ctx.scheduler.runAfter(0, internal.reviewMail.roundPublished, { projectId: project._id, versionId: publishedId });
     }
-    return { versionId: publishedId, label, items, held: carried.length - discarded, discarded, shownStyles, emailed: recipients.length };
+    return { versionId: publishedId, label, items, held: outRows.length - discarded, discarded, shownStyles, emailed: recipients.length };
   },
 });
 
@@ -2978,7 +3005,7 @@ export const signInTeaser = query({
     const allowed = subject === `${TEASER_SUBJECT_PREFIX}${project.slug}` || Boolean(await resolveViewer(ctx, project));
     if (!allowed) return null;
     const version = project.currentVersionId ? await ctx.db.get(project.currentVersionId) : null;
-    const rows = version && version.status === "published" ? await itemsOf(ctx, version._id) : [];
+    const rows = version && version.status === "published" ? (await itemsOf(ctx, version._id)).filter(publishedFrame) : [];
     const folders = (await foldersOf(ctx, project._id)).filter((row) => !row.archivedAt);
     const folderIndex = new Map(folders.map((row, index) => [row._id as string, index]));
     const counts = new Map<string, number>();
@@ -3019,10 +3046,10 @@ export const signInTeaser = query({
       round: version && version.status === "published"
         ? { label: version.label, title: version.title, publishedAt: version.publishedAt }
         : undefined,
-      folders: folders.map((row) => ({
+      folders: folders.filter((row) => counts.has(row._id)).map((row) => ({
         section: row.section, area: row.area, name: row.name, icon: row.icon, count: counts.get(row._id) ?? 0,
       })),
-      styles: [...styleLabels.entries()].map(([id, label]) => ({ label, count: styleCounts.get(id) ?? 0 })),
+      styles: [...styleLabels.entries()].filter(([id]) => styleCounts.has(id)).map(([id, label]) => ({ label, count: styleCounts.get(id) ?? 0 })),
       frames,
     };
   },
@@ -3061,7 +3088,7 @@ export const downloadList = query({
         .query("reviewItems")
         .withIndex("by_project_asset", (q) => q.eq("projectId", project._id).eq("assetId", assetId))
         .collect())
-        .filter((row) => viewer.role === "owner" || versions.get(row.versionId)?.status === "published");
+        .filter((row) => viewer.role === "owner" || (publishedFrame(row) && versions.get(row.versionId)?.status === "published"));
       const row = rows[rows.length - 1];
       if (!row) continue;
       const asset = await ctx.db.get(assetId);

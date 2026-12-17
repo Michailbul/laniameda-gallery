@@ -16,7 +16,7 @@ type BulkBarProps = {
   /** The art director, in the round he is preparing: approve them all (again: back to waiting). */
   onApprove?: () => void;
   allApproved?: boolean;
-  /** The art director: 2 / D discards (the gallery's archive) instead of disliking. */
+  isOwner: boolean;
   onArchive?: () => void;
   allArchived?: boolean;
   onComment: (body: string) => Promise<boolean>;
@@ -27,7 +27,7 @@ type BulkBarProps = {
 };
 
 export function BulkBar(props: BulkBarProps) {
-  const { count, canVote, onLike, onDislike, onApprove, allApproved, onArchive, allArchived, onComment, onDownload, onClear, composeSignal, ownerTools } = props;
+  const { count, isOwner, canVote, onLike, onDislike, onApprove, allApproved, onArchive, allArchived, onComment, onDownload, onClear, composeSignal, ownerTools } = props;
   const [composerOpen, setOpen, composeRef, composePop] = usePopover();
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -57,17 +57,17 @@ export function BulkBar(props: BulkBarProps) {
       <span className="count">{plural(count, "frame")} selected</span>
       {canVote ? (
         <>
-          {onArchive ? (
+          {isOwner ? (
             // The art director approves and discards; like and dislike are the director's.
             <>
               {onApprove ? (
                 <button type="button" className="rv-btn" data-on={allApproved ? "" : undefined} onClick={onApprove}>
-                  <kbd>1</kbd> {allApproved ? "Back to waiting" : "Approve all"}
+                  <kbd>1</kbd> {allApproved ? "Keep private" : "Promote selected"}
                 </button>
               ) : null}
-              <button type="button" className="rv-btn" onClick={onArchive}>
-                <kbd>2</kbd> {allArchived ? "Restore all" : "Discard all"}
-              </button>
+              {onArchive ? <button type="button" className="rv-btn" onClick={onArchive}>
+                <kbd>2</kbd> {allArchived ? "Restore selected" : "Drop selected"}
+              </button> : null}
             </>
           ) : (
             <>

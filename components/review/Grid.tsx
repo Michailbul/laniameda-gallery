@@ -53,7 +53,7 @@ export type TileMark = {
   fresh: boolean;
   // Owner lists the frame is in, e.g. "AC".
   lists: string;
-  // Owner only: archived (D), grayed out in place until the page reloads.
+  // Owner only: visible in Archive.
   archived?: boolean;
   // Owner only, in the round he is preparing: approved (goes out when sent).
   // Undefined anywhere else.
@@ -564,7 +564,7 @@ const Tile = memo(function Tile(props: TileProps) {
         </button>
         {/* In the round he is preparing, the owner reads APPROVED (or nothing) instead. */}
         {item.isNew && !approving && !item.held ? <span className="rv-chip new">New</span> : null}
-        {archived ? <span className="rv-chip arch">Discarded · 2 restores</span> : null}
+        {archived ? <span className="rv-chip arch">{item.galleryArchived ? "Restore in Gallery" : "Archived · 2 restores"}</span> : null}
       </div>
 
       <div className="rv-t-marks">
@@ -594,10 +594,10 @@ const Tile = memo(function Tile(props: TileProps) {
 
       {styleName ? <span className={`rv-chip rv-t-style${canVote ? " up" : ""}`}>{styleName}</span> : null}
 
-      {approved && !archived ? <span className="rv-t-ok">Approved</span> : null}
+      {approved && !archived ? <span className="rv-t-ok">Promoted</span> : null}
 
       {isOwner ? (
-        <OwnerActs approving={approving} approved={approved} archived={archived} />
+        <OwnerActs approving={approving && !item.galleryArchived} approved={approved} archived={archived} />
       ) : canVote ? (
         <div className="rv-t-acts">
           <button type="button" className="rv-act like" data-act="like" aria-pressed={mine === "like"}>
@@ -619,25 +619,23 @@ const Tile = memo(function Tile(props: TileProps) {
 });
 
 /**
- * The art director's hover hint on a frame, as small plain text with tiny
- * keycaps, no pills (Michael, 16 Nov 2026): 1 APPROVE (APPROVED, in the like
- * colour, once approved) · 2 DISCARD (RESTORE once discarded) · C COMMENT.
- * Approve shows only in the round he is preparing. The style book's tiles
- * use it too.
+ * Only the private draft has promotion and archive controls.
  */
 export function OwnerActs({ approving, approved, archived }: { approving: boolean; approved: boolean; archived: boolean }) {
   return (
     <div className="rv-t-acts rv-oacts">
-      {approving ? (
-        <button type="button" className="rv-oact approve" data-act="approve" aria-pressed={approved && !archived} title={approved && !archived ? "Approved: it goes out when you send the round. 1 takes it back." : "Approve: it goes out when you send the round"}>
+      {approving && !archived ? (
+        <button type="button" className="rv-oact approve" data-act="approve" aria-pressed={approved && !archived} title={approved && !archived ? "Keep private again (1)" : "Promote for producers (1). Shared when you send this round."}>
           <kbd>1</kbd>
-          <span>{approved && !archived ? "Approved" : "Approve"}</span>
+          <span>{approved && !archived ? "Promoted" : "Promote"}</span>
         </button>
       ) : null}
-      <button type="button" className="rv-oact discard" data-act="archive" aria-pressed={archived} title={archived ? "Bring it back" : "Discard: producers never see it; the gallery's Archive keeps it"}>
-        <kbd>2</kbd>
-        <span>{archived ? "Restore" : "Discard"}</span>
-      </button>
+      {approving ? (
+        <button type="button" className="rv-oact discard" data-act="archive" aria-pressed={archived} title={archived ? "Restore as private" : "Drop into the project archive (2)"}>
+          <kbd>2</kbd>
+          <span>{archived ? "Restore" : "Drop"}</span>
+        </button>
+      ) : null}
       <button type="button" className="rv-oact" data-act="comment">
         <kbd>C</kbd>
         <span>Comment</span>

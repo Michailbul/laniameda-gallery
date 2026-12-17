@@ -52,21 +52,11 @@ rolling back and choosing who may look stay Michael's calls.
   older round stays exactly as it was shown. A round is a `draft` (being
   prepared, only Michael sees it) or `published`. One published round is
   `current`: what the director sees by default. There is at most one draft.
-- **Waiting for Michael's approval** (`held` in the data): a draft item an
-  agent promoted waits for Michael. He sees it in its folder with no mark at
-  all; the director and producers never see it. On the review page he
-  decides per frame (Michael, 15 Nov 2026: "clicking to approve or
-  discard"): **Approve** (key 1, the APPROVE pill on hover, or a selection's
-  Approve all) puts it into the round (`held` false) and it carries one quiet
-  APPROVED pill; 1 again puts it back to waiting. **Discard** (2 or D) is the
-  archive below. The draft's top strip counts approved frames not sent yet
-  ("24 approved · not sent yet") next to "Send round to producers".
-  Publishing sends only approved frames: waiting and discarded ones leave
-  the published round and wait, held, in the next draft. Agent promotions
-  wait by default (`review_promote` `held`, default true for agents);
-  `review_organize {op: "move", held: false}` approves, only on Michael's
-  word. Michael's own promotions from the gallery are approved at once.
-  (Michael, 9 Nov 2026: art-director scope first.)
+- **Promote (1)** selects a frame for the next producer round. Press 1 again
+  to keep it private. Gallery additions, uploads, replacements and copies of
+  sent frames start private. Missing approval on a legacy draft means private.
+  Agents can file frames and return them to private with `held: true`.
+  Only Michael selects frames for producers in the draft.
 - **Item**: a frame in a round: the asset, its folder, its style, an optional
   caption the director reads, and earlier takes it replaced. One frame may sit
   in two folders (a place and a person).
@@ -102,16 +92,11 @@ rolling back and choosing who may look stay Michael's calls.
   hidden by default (`review.createStyle`); "Add frames" (or dropping files on
   the page) adds pictures from his computer (saved to the gallery on the
   style's shelf, then promoted) or from the gallery's shelves, into a folder,
-  a style and a kind, approved, in the draft round.
-- **Discarded (2 or D)**: on the review page Michael's 2 (and D) discards a
-  frame instead of disliking it: the gallery's soft archive (`assetArchive`,
-  the same as D on a board). It grays out in place for him, leaves the
-  director's, producers' and guests' view, teaser, downloads and bell, is
-  left out when the round is published, and sits in the gallery's Archive
-  tray; 2 again, Approve, or Restore there brings it back (into the draft as
-  waiting, once a round was sent without it). The Discarded filter lists
-  them. Never discard or approve for him; it is his call. (Michael, 9 Nov
-  2026: "for me as art director the dislike doesn't matter.")
+  a style and a kind, private in the draft.
+- **Drop (2 or D)** removes the frame from the active draft view across its
+  folders. Show → Archive lists dropped frames. Restore returns them to private.
+  This leaves the Gallery and published rounds intact. Frames previously
+  archived in the Gallery must be restored there first.
 - **Verdict**: one like or dislike per frame per person. It belongs to the
   frame (the asset), not the round, so a like carries into the next round.
 - **Style verdict**: one like or dislike per style per person, on the look as
@@ -161,26 +146,14 @@ world style's name, any case; a round as `"draft"`, `"current"`, `"v0.2"` or
    (or `review_round {op: "draft"}` starts it now; `round` copies an older
    one instead). Everything an agent changes lands in the draft. The director
    sees nothing of it. Michael approves or discards the frames that wait.
-2. **Publish.** On the page Michael's "Send round to producers" offers three
-   ticks, all on by default (Michael, 17 Nov 2026: "promote to the version
-   public that producers can see when I'm done with discardings"): send the
-   frames still waiting too (everything he did not discard, approved as they
-   go out; `includeWaiting`), show the hidden styles those frames are in
-   (`showStyles`), and email the reviewers (`notify`). The email goes from
-   Michael's Gmail through ClawLink (Convex env `CLAWLINK_API_KEY` and
-   `REVIEW_MAIL_CONNECTION`), one plain-text note per reviewer with a link to the
-   project's public address (an HTML card went to Spam in the test); `convex/reviewMail.ts`. Agents pass the same
-   three flags only on his word. A fourth choice at the top of the dialog
-   (Michael, 17 Nov 2026) is "Update v0.x", the default, or "New round":
-   updating puts the frames into the round the director sees now, which
-   keeps its label, comments and likes (`intoCurrent`); waiting and
-   discarded frames still stay with him in the next draft.
-   `review_round {op: "publish", title, note, confirmed: true}`
-   makes the draft the current round (on the page: "Send round to
-   producers"). Only approved frames go out; the answer's `held` and
-   `discarded` count the frames that stayed with Michael in the next draft.
-   The title and note tell the director what changed, in plain words. Frames
-   not in the round before show as new.
+2. **Publish.** Send promoted creates a new round by default. Only Michael's
+   picks are included. Empty selections cannot be sent. Update replaces the
+   current round with those picks and keeps its label. Each send keeps all
+   frames in the next draft with zero picks and preserves the project archive.
+   Use `review_round {op: "publish", title, note, confirmed: true}` only on
+   Michael's explicit request. Options are `showStyles`, `notify` and
+   `intoCurrent`. The response counts private and archived placements as
+   `held` and `discarded`.
 3. **Roll back.** `review_round {op: "set_current", round: "v0.1",
    confirmed: true}` shows an earlier published round instead; the same call
    goes forward again. Nothing is lost.

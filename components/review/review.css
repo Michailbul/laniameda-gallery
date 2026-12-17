@@ -1358,8 +1358,9 @@ button.rv-note:hover { background: var(--hover); color: var(--text); }
 
 /* The owner strip's numbers: what is approved and not sent, then the quiet rest. */
 .rv-strip-sum { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 0; }
-.rv-strip-sum b { font-weight: 600; }
-.rv-strip-sum > span { margin-left: 6px; }
+.rv-strip-sum button { color: var(--muted); font: inherit; background: none; padding: 5px 8px; border: 0; cursor: pointer; }
+.rv-strip-sum button:first-child { color: var(--text); font-weight: 600; }
+.rv-strip-sum button:hover, .rv-strip-sum button[aria-pressed="true"] { color: var(--glow); text-decoration: underline; text-underline-offset: 4px; }
 .rv-strip-sum .q { color: var(--faint); }
 .rv-strip-sum .q::before { content: "·"; margin: 0 8px 0 2px; color: var(--faint); }
 

@@ -193,6 +193,7 @@ function initialView(search: string, page: ReviewPage): ViewState {
     world,
     style,
     filter: parsed.filter ?? "all",
+    projectWide: parsed.projectWide,
     size: parsed.size,
     round: parsed.round ?? "",
     open: parsed.open && index.byCode.has(parsed.open) ? parsed.open : "",
@@ -301,34 +302,35 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   );
 
   // ---------------------------------------------------------- archive (owner, D)
-  // The art director archives instead of disliking: the gallery's soft
-  // archive, which takes the frame out of the reviewers' view. A frame
-  // archived while the page is open stays in place, grayed out, so D again
-  // brings it back; after a reload it lives under the Archived filter.
+  // Drops leave the active grid immediately and remain in this project's archive.
   const [archivedOverride, setArchivedOverride] = useState<Map<string, boolean>>(() => new Map());
-  const [keptInPlace, setKeptInPlace] = useState<Set<string>>(() => new Set());
   const isArchived = useCallback(
     (assetId: string) => isOwner && (archivedOverride.get(assetId) ?? Boolean(index.byAsset.get(assetId)?.archived)),
     [isOwner, archivedOverride, index],
   );
   const characters = useMemo(
-    () => characterNav(index.folders, index.itemsByFolder, (id) => isArchived(id) && !keptInPlace.has(id)),
-    [index, isArchived, keptInPlace],
+    () => characterNav(index.folders, index.itemsByFolder, isArchived),
+    [index, isArchived],
   );
-  const sectionCounts = useMemo(
-    () => ({ ...index.sectionCounts, characters: characters.total }),
-    [index, characters.total],
-  );
+  const { sectionCounts, folderCounts } = useMemo(() => {
+    const sectionCounts = { ...index.sectionCounts };
+    const folderCounts = new Map(index.folderCounts);
+    for (const item of page.items) {
+      if (!isArchived(item.assetId)) continue;
+      const folder = index.folderById.get(item.folderId);
+      if (folder) sectionCounts[folder.section] -= 1;
+      folderCounts.set(item.folderId, (folderCounts.get(item.folderId) ?? 1) - 1);
+    }
+    sectionCounts.characters = characters.total;
+    return { sectionCounts, folderCounts };
+  }, [index, characters.total, page.items, isArchived]);
 
   // ---------------------------------------------------------- approve (owner, 1)
-  // Michael, 15 Nov 2026: approve or discard instead of "held · release".
-  // In the round he is preparing, an approved frame goes out when he sends
-  // it (held false) and carries one quiet APPROVED pill; a frame waiting for
-  // his decision carries no mark. 1 again takes it back to waiting.
-  const approving = isOwner && Boolean(shownVersion?.isDraft);
+  const draftId = isOwner && shownVersion?.isDraft ? shownVersion.id : undefined;
+  const approving = Boolean(draftId);
   const [approvedOverride, setApprovedOverride] = useState<Map<string, boolean>>(() => new Map());
   const isApproved = useCallback(
-    (assetId: string) => approving && !isArchived(assetId) && (approvedOverride.get(assetId) ?? !index.byAsset.get(assetId)?.held),
+    (assetId: string) => approving && !isArchived(assetId) && (approvedOverride.get(assetId) ?? index.byAsset.get(assetId)?.held === false),
     [approving, isArchived, approvedOverride, index],
   );
 
@@ -465,6 +467,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         open: parsed.open ?? "",
         style: parsed.style ?? "",
         filter: parsed.filter ?? "all",
+        projectWide: parsed.projectWide,
         mode: parsed.mode ?? "styles",
       }));
     };
@@ -516,31 +519,32 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const listSet = useMemo(() => new Set(listView ? lists.items[listView] : []), [listView, lists]);
   const inCharacters = view.section === "characters";
   const showArchive = view.filter === "archived";
-  const mainCast = inCharacters && !listView && view.folder === MAIN_CAST && characters.hasRoster;
+  const projectWide = approving && view.projectWide && !listView;
+  const mainCast = inCharacters && !projectWide && !listView && view.folder === MAIN_CAST && characters.hasRoster;
 
   const scope = useMemo(() => {
+    if (projectWide) return page.items;
     if (listView) return page.items.filter((item) => listSet.has(item.assetId));
     const sheets = (id: string) => {
       const all = index.itemsByFolder.get(id) ?? [];
       const cast = characters.hasRoster && characters.cast.get(id);
       // Discarded sheets stay reachable from Show → Discarded. Untagged
       // studies stay in All characters, out of the selected comparisons.
-      return cast ? [...cast, ...all.filter((item) => isArchived(item.assetId) && !keptInPlace.has(item.assetId))] : all;
+      return cast ? [...cast, ...all.filter((item) => isArchived(item.assetId))] : all;
     };
     if (folder) return sheets(folder.id);
     if (mainCast) return characters.roster.flatMap((row) => sheets(row.id));
     if (activeFantasyWorld) return activeFantasyWorld.folders.flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
     return index.folders.filter((row) => row.section === view.section).flatMap((row) => index.itemsByFolder.get(row.id) ?? []);
-  }, [index, folder, activeFantasyWorld, view.section, listView, listSet, page.items, mainCast, characters, isArchived, keptInPlace]);
+  }, [index, folder, activeFantasyWorld, view.section, projectWide, listView, listSet, page.items, mainCast, characters, isArchived]);
 
   // Keep the full scope for the Discarded filter, but don't put an archived
   // cover or a style with no visible frames back above the current sheets.
   const chipScope = useMemo(() => {
-    if (!inCharacters || listView) return scope;
     return scope.filter((item) => showArchive
       ? isArchived(item.assetId)
-      : !isArchived(item.assetId) || keptInPlace.has(item.assetId));
-  }, [scope, inCharacters, listView, showArchive, isArchived, keptInPlace]);
+      : !isArchived(item.assetId));
+  }, [scope, showArchive, isArchived]);
 
   // A style is a filter only while it has frames in what is open: none left in the
   // shown round, or none in this folder (Michael, 8 Dec 2026: the storyboard folders
@@ -584,7 +588,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const passes = useCallback((item: ReviewItem, filter: FeedbackFilter) => {
     const archived = isArchived(item.assetId);
     if (filter === "archived") return archived;
-    if (archived && !keptInPlace.has(item.assetId)) return false;
+    if (archived) return false;
     if (filter === "all") return true;
     const mark = marks.get(item.assetId);
     if (!mark) return false;
@@ -599,7 +603,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       return (fb.theirs.get(item.assetId)?.length ?? 0) > 0 || Boolean(comment && !comment.lastByOwner);
     }
     return mark.fresh;
-  }, [marks, fb, isArchived, keptInPlace]);
+  }, [marks, fb, isArchived]);
 
   const filterCounts = useMemo(() => {
     const counts = Object.fromEntries(FILTER_KEYS.map((key) => [key, 0])) as Record<FeedbackFilter, number>;
@@ -643,7 +647,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       if (loose) out.push({ key: "none", title: "No style", items: loose });
       return out;
     }
-    if (listView) {
+    if (listView || projectWide) {
       return index.folders
         .map((row) => ({ key: row.id as string, title: row.name, kicker: SECTION_SINGULAR[row.section], items: visible.filter((item) => item.folderId === row.id) }))
         .filter((group) => group.items.length > 0);
@@ -699,12 +703,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         .filter((group) => group.items.length > 0);
     }
     return [{ key: "frames", items: visible }];
-  }, [byStyleView, listView, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle, mainCast, characters.roster, navAreas]);
+  }, [byStyleView, listView, projectWide, folder, activeFantasyWorld, fantasyWorlds, style, visible, page.styles, index, view.section, isOwner, stylesOn, recipeByStyle, mainCast, characters.roster, navAreas]);
 
   // One block of frames per section: the References / Stylistic split went
   // with its headings (Michael, 16 Dec 2026).
   const groups = baseGroups;
-  const castLayout = !listView && !showArchive && (mainCast || (folder && characters.hasRoster && characters.cast.has(folder.id)))
+  const castLayout = !projectWide && !listView && !showArchive && (mainCast || (folder && characters.hasRoster && characters.cast.has(folder.id)))
     ? visible.length === 1 ? "single" : mainCast ? "overview" : "compare"
     : undefined;
 
@@ -792,56 +796,60 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       );
   }, [canVote, mineOf, flash, setVerdictMutation, slug, toast]);
 
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const targetRef = useRef<string | null>(null);
   const setArchivedMutation = useMutation(api.review.setArchived);
   const applyArchive = useCallback((ids: string[]) => {
-    if (!isOwner || ids.length === 0) return;
+    if (!draftId || ids.length === 0) return;
+    if (ids.some((id) => index.byAsset.get(id)?.galleryArchived)) {
+      toast("Restore Gallery archives in the Gallery first.");
+      return;
+    }
     const archived = !ids.every((id) => isArchived(id));
     setArchivedOverride((current) => {
       const map = new Map(current);
       for (const id of ids) map.set(id, archived);
       return map;
     });
-    if (archived) setKeptInPlace((current) => new Set([...current, ...ids]));
+    setSelected(new Set());
+    targetRef.current = null;
     const count = ids.length > 1 ? ` ${ids.length}` : "";
-    flash(ids, archived ? `Discarded${count}` : `Restored${count}`, archived ? "dislike" : "plain");
+    flash(ids, archived ? `Dropped${count}` : `Restored${count}`, archived ? "dislike" : "plain");
     const settle = () =>
       setArchivedOverride((current) => {
         const map = new Map(current);
         for (const id of ids) if (map.get(id) === archived) map.delete(id);
         return map;
       });
-    setArchivedMutation({ slug, assetIds: ids as Id<"assets">[], archived })
-      .then(() => { if (archived) toast("Discarded · producers never see it · 2 brings it back"); })
+    setArchivedMutation({ slug, draftId, assetIds: ids as Id<"assets">[], archived })
+      .then(() => toast(archived ? "Moved to project archive" : "Restored as private"))
       .catch((error) => toast(errorText(error), true))
       .finally(settle);
-  }, [isOwner, isArchived, flash, setArchivedMutation, slug, toast]);
+  }, [draftId, index, isArchived, flash, setArchivedMutation, slug, toast]);
 
   // Approve frames into the round being prepared, or take them back to waiting.
   const setApprovedMutation = useMutation(api.review.setApproved);
   const applyApprove = useCallback((ids: string[]) => {
     if (!isOwner || ids.length === 0) return;
-    if (!approving) {
+    if (!draftId) {
       const draft = page.versions.find((row) => row.isDraft);
-      toast(draft ? `This round is sent. Approve frames in the next round, ${draft.label}.` : "This round is sent. Frames are approved in the next round.");
+      toast(draft ? `This round is sent. Promote frames in the next round, ${draft.label}.` : "This round is sent. Choose frames in the next round.");
+      return;
+    }
+    if (ids.some(isArchived)) {
+      toast("Restore archived frames before promoting them.");
       return;
     }
     const approved = !ids.every((id) => isApproved(id));
+    if (view.filter === "approved" || view.filter === "waiting") setSelected(new Set());
     setApprovedOverride((current) => {
       const map = new Map(current);
       for (const id of ids) map.set(id, approved);
       return map;
     });
-    // Approving a discarded frame brings it back.
-    if (approved && ids.some((id) => isArchived(id))) {
-      setArchivedOverride((current) => {
-        const map = new Map(current);
-        for (const id of ids) if (isArchived(id)) map.set(id, false);
-        return map;
-      });
-    }
     const count = ids.length > 1 ? ` ${ids.length}` : "";
-    flash(ids, approved ? `Approved${count}` : `Not approved${count}`, approved ? "like" : "plain");
-    setApprovedMutation({ slug, assetIds: ids as Id<"assets">[], approved })
+    flash(ids, approved ? `Promoted${count}` : `Private${count}`, approved ? "like" : "plain");
+    setApprovedMutation({ slug, draftId, assetIds: ids as Id<"assets">[], approved })
       .catch((error) => toast(errorText(error), true))
       .finally(() => {
         // The live round has the answer now; drop the guesses.
@@ -850,13 +858,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           for (const id of ids) if (map.get(id) === approved) map.delete(id);
           return map;
         });
-        setArchivedOverride((current) => {
-          const map = new Map(current);
-          for (const id of ids) if (map.get(id) === false) map.delete(id);
-          return map;
-        });
       });
-  }, [isOwner, approving, page.versions, isApproved, isArchived, flash, setApprovedMutation, slug, toast]);
+  }, [isOwner, draftId, view.filter, page.versions, isApproved, isArchived, flash, setApprovedMutation, slug, toast]);
 
   // Like or dislike a whole style; the same choice again clears it.
   const applyStyleVerdict = useCallback((styleId: string, verdict: Verdict) => {
@@ -901,7 +904,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [slug]);
 
   // ---------------------------------------------------------- selection
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
   const flatRef = useRef(flatIds);
   const bookScopeRef = useRef(bookScope);
@@ -909,7 +911,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     flatRef.current = flatIds;
     bookScopeRef.current = bookScope;
   }, [flatIds, bookScope]);
-  const targetRef = useRef<string | null>(null);
 
   const clearSelection = useCallback(() => {
     setSelected((current) => (current.size ? new Set() : current));
@@ -946,7 +947,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const [navOpen, setNavOpen] = useState(false);
   const [removingStyle, setRemovingStyle] = useState<StyleChip | null>(null);
   const changeView = useCallback((patch: Partial<ViewState>, opts: { clear?: boolean } = {}) => {
-    setView((current) => ({ ...current, ...patch }));
+    setView((current) => ({
+      ...current,
+      ...(current.projectWide && (patch.folder !== undefined || patch.section || patch.round !== undefined || patch.filter)
+        ? { projectWide: false, filter: "all" as const, style: "" } : {}),
+      ...patch,
+    }));
     if (opts.clear) clearSelection();
   }, [clearSelection]);
 
@@ -999,9 +1005,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     window.scrollTo({ top: 0 });
   }, [changeView]);
   const onFilter = useCallback((filter: FeedbackFilter) => {
-    const switchArchive = view.section === "characters" && (filter === "archived") !== showArchive;
-    changeView(switchArchive ? { filter, style: "" } : { filter }, { clear: switchArchive });
-  }, [changeView, showArchive, view.section]);
+    const switchArchive = (filter === "archived") !== showArchive;
+    changeView(switchArchive ? { filter, style: "" } : { filter }, { clear: true });
+  }, [changeView, showArchive]);
   const onSize = useCallback((size: GridSize) => changeView({ size }), [changeView]);
 
   // ---------------------------------------------------------- tour (first visit)
@@ -1078,24 +1084,22 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
   // ---------------------------------------------------------- send options (owner)
   const sendInfo = useMemo(() => {
-    if (!isOwner) return { hiddenStyles: { all: [], approved: [] }, recipients: [] as string[] };
+    if (!isOwner) return { hiddenStyles: [] as string[], recipients: [] as string[] };
     const hidden = new Map(page.styles.filter((row) => row.hidden).map((row) => [row.id as string, row.name || row.label]));
-    const all = new Set<string>();
     const approved = new Set<string>();
     for (const item of page.items) {
       if (!item.styleId || !hidden.has(item.styleId) || item.archived) continue;
-      all.add(item.styleId);
-      if (!item.held) approved.add(item.styleId);
+      if (item.held === false) approved.add(item.styleId);
     }
     const label = (id: string) => hidden.get(id)!;
     const recipients = feedback.reviewers
       .map((row) => firstName(row.name || row.email.split("@")[0]!));
-    return { hiddenStyles: { all: [...all].map(label), approved: [...approved].map(label) }, recipients };
+    return { hiddenStyles: [...approved].map(label), recipients };
   }, [isOwner, page.styles, page.items, feedback.reviewers]);
   const onViewList = useCallback((key: ListKey | null) => {
     setViewingList(key);
     // A list is shown in the folder view.
-    if (key) setView((current) => ({ ...current, mode: "folders", filter: "all", style: "" }));
+    if (key) setView((current) => ({ ...current, mode: "folders", projectWide: false, filter: "all", style: "" }));
     clearSelection();
     window.scrollTo({ top: 0 });
   }, [clearSelection]);
@@ -1109,7 +1113,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     const ownerDraftDefault = isOwner && page.versions.some((row) => row.isDraft);
     const isDefault = !version || (version.isCurrent && !version.isDraft && !ownerDraftDefault);
     setArgs((current) => (isDefault ? { asDirector: current.asDirector } : { versionId: version!.id, asDirector: current.asDirector }));
-    changeView({ round: isDefault ? "" : version!.label, open: "" }, { clear: true });
+    changeView({ round: isDefault ? "" : version!.label, open: "", filter: "all" }, { clear: true });
     // The next round explains itself in the owner strip; published rounds get their note here.
     if (version && !version.isDraft && (version.title || version.note)) {
       const title = `${version.label}${version.title ? ` · ${version.title}` : ""}`;
@@ -1392,7 +1396,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         const ids = state.targets();
         if (ids.length === 1) state.openMidjourney(ids[0]!);
       } else if (state.isOwner && (key === "d" || key === "2")) {
-        // The art director discards (the gallery's archive); dislike is the director's.
+        // The art director drops draft frames.
         const ids = state.targets();
         if (ids.length) state.applyArchive(ids);
       } else if (state.isOwner && key === "1") {
@@ -1648,7 +1652,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   const inFantasies = view.section === "fantasies";
   const looks = groups.filter((group) => group.styleId).length;
   const looksLabel = `${looks} ${looks === 1 ? "look" : "looks"}`;
-  const headKick = listView
+  const headKick = projectWide ? "Whole project" : listView
     ? "Your list"
     : inFantasies && activeFantasyWorld
       ? folder
@@ -1665,7 +1669,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         : folder
           ? `${folder.area ? `${folder.area} · ` : ""}${SECTION_SINGULAR[view.section]}`
           : sectionLabel;
-  const headTitle = listView
+  const headTitle = projectWide ? view.filter === "approved" ? "Promoted for producers" : showArchive ? "Project archive" : "Private frames" : listView
     ? lists.names[listView]
     : inFantasies && activeFantasyWorld
       ? style && byStyleView
@@ -1713,8 +1717,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         mainCast={mainCast}
         showArchive={showArchive}
         areas={navAreas}
-        folder={listView ? null : folder}
-        folderCounts={inCharacters ? (showArchive ? characters.discarded : characters.counts) : index.folderCounts}
+        folder={listView || projectWide ? null : folder}
+        folderCounts={inCharacters ? (showArchive ? characters.discarded : characters.counts) : folderCounts}
         freshFolders={freshFolders}
         fantasyWorlds={fantasyWorlds}
         activeFantasyWorld={activeFantasyWorld?.slug ?? ""}
@@ -1761,6 +1765,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           {isOwner && shownVersion ? (
             <Suspense fallback={null}>
               <OwnerStrip
+                key={shownVersion.id}
+                activeFilter={projectWide ? view.filter : undefined}
+                onFilter={(filter) => {
+                  setViewingList(null);
+                  const show = !(projectWide && view.filter === filter);
+                  changeView({ projectWide: show, filter: show ? filter : "all", style: "" }, { clear: true });
+                }}
+                saving={Boolean(approvedOverride.size || archivedOverride.size || loadingRound)}
                 slug={slug}
                 shown={shownVersion}
                 current={currentVersion}
@@ -1776,7 +1788,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
           <div key={page.versionId ?? "none"} className="rv-fadein">
             <div className="rv-head">
               <div>
-                <div className="kick">{showArchive && inCharacters ? "Discarded · " : ""}{headKick}</div>
+                <div className="kick">{showArchive && !projectWide ? "Archive · " : ""}{headKick}</div>
                 <h2>{headTitle}</h2>
               </div>
               <Milestones
@@ -1800,14 +1812,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                   />
                 </div>
               ) : null}
-              {isOwner && !listView ? (
+              {isOwner && !projectWide && !listView ? (
                 <button type="button" className="rv-btn rv-head-add" onClick={() => setArtDialog({ kind: "add" })} title="Add pictures from your computer or the gallery">
                   <Plus size={12} />
                   Add frames
                 </button>
               ) : null}
-              {listView ? (
-                <button type="button" className="x" onClick={() => onViewList(null)}>Back to folders</button>
+              {listView || projectWide ? (
+                <button type="button" className="x" onClick={() => projectWide ? onFilter("all") : onViewList(null)}>Back to folders</button>
               ) : null}
             </div>
             {isOwner && style && recipeByStyle.get(style.id) ? (
@@ -1865,13 +1877,14 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
       {selected.size > 0 ? (
         <BulkBar
+          isOwner={isOwner}
           count={selected.size}
           canVote={canVote}
           onLike={() => applyVerdict(selectedIds, "like")}
           onDislike={() => applyVerdict(selectedIds, "dislike")}
-          onApprove={approving ? () => applyApprove(selectedIds) : undefined}
+          onApprove={approving && !showArchive ? () => applyApprove(selectedIds) : undefined}
           allApproved={approving && selectedIds.every((id) => isApproved(id))}
-          onArchive={isOwner ? () => applyArchive(selectedIds) : undefined}
+          onArchive={approving && !selectedIds.some((id) => index.byAsset.get(id)?.galleryArchived) ? () => applyArchive(selectedIds) : undefined}
           allArchived={isOwner && selectedIds.every((id) => isArchived(id))}
           onComment={commentAll}
           onDownload={() => downloadFrames(reviewBase(), selectedIds)}
@@ -1952,9 +1965,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
             focusComment={lightbox.focus}
             onVerdict={(verdict) => applyVerdict([openItem.assetId], verdict)}
             archived={isOwner ? isArchived(openItem.assetId) : undefined}
-            onArchive={isOwner ? () => applyArchive([openItem.assetId]) : undefined}
+            onArchive={approving && !openItem.galleryArchived ? () => { applyArchive([openItem.assetId]); closeFrame(); } : undefined}
             approved={approving ? isApproved(openItem.assetId) : undefined}
-            onApprove={isOwner ? () => applyApprove([openItem.assetId]) : undefined}
+            onApprove={approving && !isArchived(openItem.assetId) ? () => applyApprove([openItem.assetId]) : undefined}
             onNav={navFrame}
             onClose={closeFrame}
             onDownload={() => downloadFrames(reviewBase(), [openItem.assetId])}

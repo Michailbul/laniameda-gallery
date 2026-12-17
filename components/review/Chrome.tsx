@@ -286,9 +286,9 @@ export const FILTER_SHORT: Record<FeedbackFilter, string> = {
   todo: "To review",
   new: "New",
   feedback: "His feedback",
-  archived: "Discarded",
-  approved: "Approved",
-  waiting: "Waiting",
+  archived: "Archive",
+  approved: "Promoted",
+  waiting: "Private",
 };
 
 const filterOptions = (isOwner: boolean, director: string, draft: boolean): Array<[FeedbackFilter, string]> =>
@@ -296,14 +296,14 @@ const filterOptions = (isOwner: boolean, director: string, draft: boolean): Arra
     ? [
         ["all", "All frames"],
         // The owner's own decisions, in the round he is preparing.
-        ...(draft ? ([["waiting", "Waiting for you"], ["approved", "Approved"]] as Array<[FeedbackFilter, string]>) : []),
+        ...(draft ? ([["waiting", "Private"], ["approved", "Promoted"]] as Array<[FeedbackFilter, string]>) : []),
         ["feedback", `Only ${director}'s feedback`],
         ["new", "New feedback"],
         ["liked", `Liked by ${director}`],
         ["disliked", `Disliked by ${director}`],
         ["commented", "With comments"],
         ["todo", "Nobody has looked yet"],
-        ["archived", "Discarded (2)"],
+        ["archived", "Archive"],
       ]
     : [
         ["all", "All frames"],
@@ -465,8 +465,12 @@ export const TopBar = memo(function TopBar(props: TopBarProps) {
               ) : null}
               <div className="rv-pop-h" style={{ padding: "4px 0 12px" }}>Keys on the frame under the pointer</div>
               <dl>
-                <dt><kbd>1</kbd></dt><dd>Like</dd>
-                {isOwner ? (<><dt><kbd>D</kbd><kbd>2</kbd></dt><dd>Archive (again brings it back)</dd></>) : (<><dt><kbd>2</kbd></dt><dd>Dislike</dd></>)}
+                {isOwner ? draftShown ? (
+                  <><dt><kbd>1</kbd></dt><dd>Promote or keep private</dd>
+                  <dt><kbd>D</kbd><kbd>2</kbd></dt><dd>Drop or restore from Archive</dd></>
+                ) : null : (
+                  <><dt><kbd>1</kbd></dt><dd>Like</dd><dt><kbd>2</kbd></dt><dd>Dislike</dd></>
+                )}
                 <dt><kbd>C</kbd></dt><dd>Comment</dd>
                 <dt><kbd>O</kbd><kbd>↵</kbd></dt><dd>Open large</dd>
                 <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Next and previous frame</dd>
