@@ -1139,8 +1139,6 @@
     const area = findTextarea();
     if (!area) return { ok: false, error: "No Imagine bar on this page. Open Create." };
     const { command } = compose().composeMjCommand(item);
-    // The moodboard dock must not add its remembered -p flag to this command.
-    globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
     writeTextareaValue(area, command);
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
@@ -1167,7 +1165,6 @@
     const out = addPartToBar(area.value, part, compose().composeMjCommand);
     if (!out.what) return { ok: false, error: "Nothing to add." };
     if (out.changed) {
-      globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
       writeTextareaValue(area, out.command);
     }
     area.focus();

@@ -60,6 +60,20 @@
   const INSTANCE_ID = `stg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   document.documentElement.dataset.stgActiveInstance = INSTANCE_ID;
 
+  // The Midjourney moodboard dock was removed in 0.54.4; retire any copy left
+  // running on already-open tabs after an extension update.
+  if (location.hostname.includes("midjourney.com")) {
+    try {
+      document.documentElement.dataset.stgMbInstance = "removed";
+      document.dispatchEvent(new Event("stg-mb-dock:retire"));
+      document
+        .querySelectorAll(".stg-mb-dock, .stg-mb-snap, .stg-mb-wmenu, .stg-pp-bar, #stg-mb-retire")
+        .forEach((node) => node.remove());
+    } catch {
+      // ignore
+    }
+  }
+
   let instanceRetired = false;
   // The "saving is paused" pill on Midjourney (syncMidjourneyPausedPill).
   let midjourneyPausedPill = null;

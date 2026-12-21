@@ -431,7 +431,6 @@
     const area = findTextarea();
     if (!area) return { ok: false, error: "No Imagine bar on this page. Open Create." };
     const previous = area.value;
-    globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
     if (setter) setter.call(area, text); else area.value = text;
     const tracker = area._valueTracker;
@@ -442,9 +441,9 @@
     area.setSelectionRange(text.length, text.length);
     return { ok: true };
   }
-  // The Imagine bar's own box (the textarea and the buttons around it) and the
-  // dock: a click there keeps the card open (Michael, 17 Nov 2026).
-  const KEEP_OPEN = ".stg-mb-dock, .stg-mb-snap, .stg-pp-bar, .stg-mjq-pill, #stg-quick-edit";
+  // The Imagine bar's own box (the textarea and the buttons around it) and
+  // extension controls: a click there keeps the card open (Michael, 17 Nov 2026).
+  const KEEP_OPEN = ".stg-mjq-pill, #stg-quick-edit";
   function keepsCardOpen(event) {
     const path = event.composedPath();
     if (path.some((node) => node instanceof Element && node.matches?.(KEEP_OPEN))) return true;

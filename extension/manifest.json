@@ -3,7 +3,7 @@
   "minimum_chrome_version": "114",
   "name": "Save to Gallery",
   "description": "Save web captures, X posts, or local files and folders into your laniameda collections",
-  "version": "0.54.3",
+  "version": "0.54.4",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -32,9 +32,7 @@
         "image-qualification.js",
         "midjourney-adapter.js",
         "midjourney-copy-list.js",
-        "mj-hotkeys.js",
         "mj-randomize.js",
-        "moodboard-dock.js",
         "mj-queue-compose.js",
         "mj-queue.js",
         "mj-rerun.js",
@@ -46,8 +44,6 @@
         "mj-expand.js",
         "image-edit-consent.js",
         "mj-fast-helper.js",
-        "prompt-packs-data.js",
-        "prompt-packs.js",
         "krea-adapter.js",
         "higgsfield-adapter.js",
         "pinterest-adapter.js",
@@ -56,8 +52,7 @@
         "content.js"
       ],
       "css": [
-        "styles.css",
-        "prompt-packs.css"
+        "styles.css"
       ],
       "run_at": "document_idle"
     },

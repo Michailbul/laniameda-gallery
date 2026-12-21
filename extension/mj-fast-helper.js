@@ -389,7 +389,6 @@
     const area = findBar();
     if (!area) return { ok: false, error: "No Imagine bar on this page. Open Create." };
     const previous = area.value;
-    globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
     if (setter) setter.call(area, text); else area.value = text;
     const tracker = area._valueTracker;

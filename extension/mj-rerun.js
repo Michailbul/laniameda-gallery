@@ -532,8 +532,6 @@
         });
         if (onlyParams && out.command === command) return say("This job has no numeric style settings to vary.", true);
         if (!out.mix.codes.length && !onlyParams) return say("No compatible profiles or moodboards available.", true);
-        // The moodboard dock must not add its remembered -p flag to this command.
-        globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
         writeBar(area, out.command);
         area.focus();
         area.setSelectionRange(area.value.length, area.value.length);
