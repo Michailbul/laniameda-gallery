@@ -38,6 +38,7 @@ import {
   ingestSourceValidator,
   lineageRoleValidator,
   modelProviderValidator,
+  shotCardValidator,
   optionalPillarValidator,
   promptProfileValidator,
   promptSectionsValidator,
@@ -1169,6 +1170,9 @@ export default defineSchema({
     // Owner's personal "like"/favorite flag. Single-user vault, so a boolean on
     // the asset is sufficient (no per-user likes join table needed).
     isLiked: v.optional(v.boolean()),
+    // Timestamped like (set when liked, cleared on unlike). Lets agents and UI
+    // pull recently liked older frames newest-liked-first without scanning the vault.
+    likedAt: v.optional(v.number()),
     // Owner's STAR: this one is a standout. Travels with the asset, so it reads
     // the same in a collection, a world, a project section or plain browse —
     // starred pieces lead every grid they appear in and render highlighted.
@@ -1218,6 +1222,10 @@ export default defineSchema({
     agentDescription: v.optional(v.string()),
     agentDescriptionSource: v.optional(agentDescriptionSourceValidator),
     agentDescribedAt: v.optional(v.number()),
+    // Dedicated style-agnostic Building Block / Shot Card (scene, location,
+    // character, object). Kept separate from `description` so promoting a
+    // generated frame into CINEMATIC SHOTS never clobbers captions or leaks style words.
+    shotCard: v.optional(shotCardValidator),
     createdAt: v.number(),
   })
     .index("by_ingestKey", ["ingestKey"])
@@ -1239,6 +1247,7 @@ export default defineSchema({
     // mj-<job>-<index>.png and other saved file names (worldStyles.findAssets).
     .index("by_owner_fileName", ["ownerUserId", "fileName"])
     .index("by_owner_isLiked_createdAt", ["ownerUserId", "isLiked", "createdAt"])
+    .index("by_owner_likedAt", ["ownerUserId", "likedAt"])
     // The ready images: a small set read on its own (superLikedAt > 0).
     .index("by_owner_superLikedAt", ["ownerUserId", "superLikedAt"])
     // Backs the starred-first prepend: a small set read on its own so a starred
@@ -1516,6 +1525,9 @@ export default defineSchema({
     ),
     userNote: v.optional(v.string()),
     isLiked: v.optional(v.boolean()),
+    // Timestamped like (set when liked, cleared on unlike). Lets agents and UI
+    // pull recently liked older frames newest-liked-first without scanning the vault.
+    likedAt: v.optional(v.number()),
     // Lowercased title, channel, style and notes; what `search` matches.
     searchText: v.string(),
     createdAt: v.number(),

@@ -26,6 +26,7 @@ import type * as assetPackHelpers from "../assetPackHelpers.js";
 import type * as assetPacks from "../assetPacks.js";
 import type * as assetReview from "../assetReview.js";
 import type * as assetShelves from "../assetShelves.js";
+import type * as assetVisibility from "../assetVisibility.js";
 import type * as assets from "../assets.js";
 import type * as authz from "../authz.js";
 import type * as bookmarkHelpers from "../bookmarkHelpers.js";
@@ -178,6 +179,7 @@ declare const fullApi: ApiFromModules<{
   assetPacks: typeof assetPacks;
   assetReview: typeof assetReview;
   assetShelves: typeof assetShelves;
+  assetVisibility: typeof assetVisibility;
   assets: typeof assets;
   authz: typeof authz;
   bookmarkHelpers: typeof bookmarkHelpers;

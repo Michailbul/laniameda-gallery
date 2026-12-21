@@ -12,7 +12,7 @@ const ids = (max: number, what: string) => z.array(z.string().trim().min(1)).max
 const lines = z.array(z.string().trim().min(1).max(STYLE_LIMITS.listItem)).max(STYLE_LIMITS.listItems);
 
 export const styleListSchema = z.object({
-  world,
+  world: world.optional().describe("World key, name or root collection ID. Omit (or pass \"all\") to list every style across all worlds."),
   universe: z.boolean().optional().describe("Default true: every world of the universe (DEAR ANNETE with its 3D, Art Deco and Iron Stage worlds). false: this world only."),
   includeArchived: z.boolean().optional().describe("Also list archived and merged styles."),
   covers: z.number().int().min(0).max(6).optional().describe("Cover frames per style (default 2 for agents; 0 for names only)."),
@@ -21,7 +21,16 @@ export const styleListSchema = z.object({
 export const styleGetSchema = z.object({
   style,
   world: world.optional(),
-  frames: z.number().int().min(0).max(60).optional().describe("Also return the newest N frames with their prompt excerpts (default 0)."),
+  frames: z.number().int().min(0).max(60).optional().describe("Also return the newest N frames with their prompt excerpts, like/super-like flags, and MJ version (default 0)."),
+  likeFilter: z.enum(["all", "liked", "super"]).optional().describe("Filter returned frames to all (default), liked, or super-liked."),
+});
+
+export const stylePromoteSchema = z.object({
+  assetId: z.string().trim().min(1).describe("asset:<id> or bare asset id to promote additively into CINEMATIC SHOTS (Building Blocks)."),
+  blockKind: z.enum(["scene", "location", "character", "object"]).optional().describe("Building block type."),
+  title: z.string().trim().min(1).max(80).optional().describe("Short style-neutral title for the shot card."),
+  shotName: z.string().trim().max(120).optional().describe("Camera framing / lens label."),
+  basePrompt: z.string().trim().min(12).max(900).optional().describe("Scrubbed style-neutral base prompt (zero style/cast/world words). Saved non-destructively in asset.shotCard."),
 });
 
 export const styleRecipeSchema = z.object({

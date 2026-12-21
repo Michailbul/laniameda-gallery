@@ -5,9 +5,9 @@
 
 import { MJ_VERSION, enforceMjVersion, mjVersionWarning } from "./mj-version";
 
-// Never used in any queued command (Michael, 11 Nov 2026: AndromedaCartoon).
-export const MJ_BANNED_PROFILE_CODES = ["n9iqix8"] as const;
-const BANNED_TOKEN = /(^|\s)n9iqix8(?=\s|$)/gi;
+// Never used in any queued command (Michael, 11 Nov 2026: AndromedaCartoon; CINEMATIC nhwnqau).
+export const MJ_BANNED_PROFILE_CODES = ["n9iqix8", "nhwnqau"] as const;
+const BANNED_TOKEN = /(^|\s)(n9iqix8|nhwnqau)(?=\s|$)/gi;
 const BARE_PROFILE_FLAG = /(^|\s)(?:--profile|--p|-p)(?=\s+--|\s*$)/gi;
 // "--niji", "--niji 6", "—niji 7": older Niji is not used; those jobs go out as V8.2.
 // Niji 8 and later stay as written (Michael, 25 Nov 2026: "make sure it allows niji8 as well").
@@ -16,6 +16,7 @@ const NIJI_FLAG = /(^|\s)(?:--|[–—])niji(?:\s+(\d+(?:\.\d+)?))?(?=\s|$)/gi;
 const HAS_VERSION = /(^|\s)--(?:v|version)\s+\d/i;
 const ANY_VERSION = /(^|\s)(?:--|[–—])(?:v|version)(?:\s+|(?=\d))\d+(?:\.\d+)?(?=\s|$)/gi;
 export const MJ_BANNED_PROFILE_WARNING = "AndromedaCartoon profile left out: it is never used.";
+export const MJ_BANNED_CINEMATIC_WARNING = "CINEMATIC profile (nhwnqau) left out: it is never used.";
 // Michael, 25 Nov 2026, after "Personalization 2k7kjkp isn't compatible with --niji 8": trained
 // personal profiles run on V8 only, so a Niji job keeps its moodboard codes and drops them.
 export const nijiProfileWarning = (codes: string[]) =>
@@ -34,10 +35,17 @@ export function withoutCodes(text: string, codes: readonly string[]) {
   return { text: space(out), removed };
 }
 
-/** Text without the banned profile code (and a profile flag it leaves empty). */
+/** Text without any banned profile code (and a profile flag it leaves empty). */
 export function withoutBannedCodes(text: string) {
-  const out = text.replace(BANNED_TOKEN, "$1").replace(BARE_PROFILE_FLAG, "$1");
-  return { text: space(out), removed: space(out) !== space(text) };
+  const removedCodes: string[] = [];
+  const out = text
+    .replace(BANNED_TOKEN, (_whole: string, lead: string, token: string) => {
+      const lower = token.toLowerCase();
+      if (!removedCodes.includes(lower)) removedCodes.push(lower);
+      return lead;
+    })
+    .replace(BARE_PROFILE_FLAG, "$1");
+  return { text: space(out), removed: space(out) !== space(text), removedCodes };
 }
 
 /**
@@ -192,7 +200,15 @@ export function composeMjCommand(item: MjQueueComposable) {
   if (space(item.characterRef?.url)) warnings.push("Character reference left out: V8.2 has none. Attach the picture for the Edit model instead.");
 
   const allCodes = [...new Set((item.profileCodes ?? []).map(space).filter(Boolean))];
-  const unbanned = allCodes.filter((code) => !(MJ_BANNED_PROFILE_CODES as readonly string[]).includes(code.toLowerCase()));
+  const removedBanned = new Set<string>([...cleanParams.removedCodes, ...cleanProse.removedCodes]);
+  const unbanned = allCodes.filter((code) => {
+    const lower = code.toLowerCase();
+    if ((MJ_BANNED_PROFILE_CODES as readonly string[]).includes(lower)) {
+      removedBanned.add(lower);
+      return false;
+    }
+    return true;
+  });
   const v8OnlySet = new Set(v8Only.map((code) => code.toLowerCase()));
   const codes = unbanned.filter((code) => {
     if (!v8OnlySet.has(code.toLowerCase())) return true;
@@ -200,13 +216,15 @@ export function composeMjCommand(item: MjQueueComposable) {
     return false;
   });
   if (codes.length) parts.push(`--profile ${codes.join(" ")}`);
-  if (unbanned.length < allCodes.length || cleanParams.removed || cleanProse.removed) warnings.push(MJ_BANNED_PROFILE_WARNING);
+  if (removedBanned.has("n9iqix8")) warnings.push(MJ_BANNED_PROFILE_WARNING);
+  if (removedBanned.has("nhwnqau")) warnings.push(MJ_BANNED_CINEMATIC_WARNING);
   if (droppedForNiji.length) warnings.push(nijiProfileWarning(droppedForNiji));
   if (params) parts.push(params);
 
   const edits = (item.editRefs ?? []).map((ref) => space(ref.url)).filter(Boolean).slice(0, 4);
   if (edits.length) {
-    if (!version || major(version) >= 8) parts.push(`--edit ${edits.join(" ")}`);
+    if (!version || major(version) === 8) parts.push(`--edit ${edits.join(" ")}`);
+    else if (major(version) >= 9) warnings.push("Attached frame left out: V9 does not use --edit. Use words or an image prompt instead.");
     else warnings.push("Attached frame left out: the Edit model is V8.2. Drop --niji to keep the layout.");
   }
 

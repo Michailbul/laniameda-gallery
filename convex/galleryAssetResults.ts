@@ -12,6 +12,7 @@ import {
   generationTypeValidator,
   ingestSourceValidator,
   optionalPillarValidator,
+  shotCardValidator,
 } from "./validators";
 
 export const galleryAssetResultValidator = v.object({
@@ -33,6 +34,7 @@ export const galleryAssetResultValidator = v.object({
   description: v.optional(v.string()),
   agentDescription: v.optional(v.string()),
   agentDescriptionSource: v.optional(agentDescriptionSourceValidator),
+  shotCard: v.optional(shotCardValidator),
   contentType: v.optional(v.string()),
   size: v.optional(v.number()),
   width: v.optional(v.number()),
@@ -54,6 +56,7 @@ export const galleryAssetResultValidator = v.object({
   isPublic: v.optional(v.boolean()),
   isFeatured: v.optional(v.boolean()),
   isLiked: v.optional(v.boolean()),
+  likedAt: v.optional(v.number()),
   // The owner's super like ("ready to use"). Owner reads only: public
   // results never carry it.
   superLikedAt: v.optional(v.number()),
@@ -260,6 +263,7 @@ export const hydrateGalleryAssetResults = async (
         description: asset.description,
         agentDescription: asset.agentDescription,
         agentDescriptionSource: asset.agentDescriptionSource,
+        ...(asset.shotCard ? { shotCard: asset.shotCard } : {}),
         contentType: asset.contentType,
         size: asset.size,
         width: asset.width,
@@ -280,6 +284,7 @@ export const hydrateGalleryAssetResults = async (
         isPublic: asset.isPublic,
         isFeatured: asset.isFeatured,
         isLiked: asset.isLiked,
+        ...(options.ownerMarks && asset.likedAt ? { likedAt: asset.likedAt } : {}),
         ...(options.ownerMarks && asset.superLikedAt ? { superLikedAt: asset.superLikedAt } : {}),
         starredAt: asset.starredAt,
         starNote: asset.starNote,

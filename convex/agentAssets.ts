@@ -5,12 +5,15 @@ import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { assetRoleValidator } from "./validators";
 import { galleryAssetResultValidator, hydrateGalleryAssetResults } from "./galleryAssetResults";
 import { buildMenuFilterPredicate, isHiddenSkillExample, isSkillExampleRole, matchesAssetRole, matchesMenuFilters, resolveNamedTagFilters } from "./assets";
+import { archivedAssetLookup } from "./assetVisibility";
 import { dedupeIds } from "./helpers";
 import { galleryAssetSearchText } from "../lib/gallery-search";
 
 const ORDER = "owner-candidate-createdAt-desc" as const;
 // onlySuperLiked reads the ready images through their own index.
 const SUPER_ORDER = "owner-candidate-superLikedAt-desc" as const;
+// sortBy: "likedAt" reads recently liked images newest-liked-first.
+const LIKED_ORDER = "owner-candidate-likedAt-desc" as const;
 type OwnerCursor = { v: 1; key: string; owner: number; cursor: string | null };
 type FolderCursor = { v: 2; key: string; folder: number; phase: "links" | "primary"; cursor: string | null };
 
@@ -28,8 +31,12 @@ export const listAssetsPage = signedOwnerQuery({
     onlyLiked: v.optional(v.boolean()), onlyStarred: v.optional(v.boolean()), search: v.optional(v.string()),
     // The frames Michael super liked: ready to use. Newest super like first.
     onlySuperLiked: v.optional(v.boolean()),
+    // Default false: soft-archived assets (D) stay out of agent listings.
+    includeArchived: v.optional(v.boolean()),
+    // "likedAt": reads timestamped likes newest-liked-first via by_owner_likedAt.
+    sortBy: v.optional(v.union(v.literal("createdAt"), v.literal("likedAt"))),
   },
-  returns: v.object({ assets: v.array(galleryAssetResultValidator), cursor: v.union(v.string(), v.null()), isDone: v.boolean(), scannedCount: v.number(), order: v.union(v.literal(ORDER), v.literal(SUPER_ORDER)), includesSkillExamples: v.boolean(), includesWorkflowAssets: v.boolean() }),
+  returns: v.object({ assets: v.array(galleryAssetResultValidator), cursor: v.union(v.string(), v.null()), isDone: v.boolean(), scannedCount: v.number(), order: v.union(v.literal(ORDER), v.literal(SUPER_ORDER), v.literal(LIKED_ORDER)), includesSkillExamples: v.boolean(), includesWorkflowAssets: v.boolean() }),
   handler: async (ctx, input) => {
     const { cursor: rawCursor, pageSize: rawSize, ...filters } = input;
     const pageSize = rawSize ?? 100;
@@ -40,8 +47,12 @@ export const listAssetsPage = signedOwnerQuery({
     // Skill examples belong to their Skill; list them only on request.
     const includesWorkflowAssets = (input.includeSkillExamples ?? input.includeWorkflowAssets) === true;
     const args = await resolveNamedTagFilters(ctx, input);
-    const order = input.onlySuperLiked ? SUPER_ORDER : ORDER;
+    const byLikedAt = input.sortBy === "likedAt" && !input.onlySuperLiked;
+    const order = input.onlySuperLiked ? SUPER_ORDER : byLikedAt ? LIKED_ORDER : ORDER;
     if (!args) return { assets: [], cursor: null, isDone: true, scannedCount: 0, order, includesSkillExamples: includesWorkflowAssets, includesWorkflowAssets };
+    const isArchived = input.includeArchived === true
+      ? async (_id: Id<"assets">) => false
+      : await archivedAssetLookup(ctx, input.ownerUserId);
     let folders: Set<Id<"folders">> | undefined;
     let folderList: Id<"folders">[] | undefined;
     if (args.folderId) {
@@ -85,7 +96,7 @@ export const listAssetsPage = signedOwnerQuery({
 
     // Fast path: folder-scoped listings paginate the target folder(s)' own
     // membership index instead of scanning the entire vault of assets.
-    if (folderList && !args.onlySuperLiked) {
+    if (folderList && !args.onlySuperLiked && !byLikedAt) {
       let fState: FolderCursor = { v: 2, key, folder: 0, phase: "links", cursor: null };
       if (rawCursor) {
         try {
@@ -147,6 +158,7 @@ export const listAssetsPage = signedOwnerQuery({
       const { folderIdsByAssetId, linkedFolderIdsByAssetId } = await loadFolderIds(candidates);
       const kept: Doc<"assets">[] = [];
       for (const asset of candidates) {
+        if (await isArchived(asset._id)) continue;
         const memberFolders = folderIdsByAssetId.get(asset._id) ?? [];
         if (memberFolders.some((id) => excludedFolders.has(id))) continue;
         if (memberFolders.some((id) => earlierFolders.has(id))) continue;
@@ -190,8 +202,10 @@ export const listAssetsPage = signedOwnerQuery({
     const assetRole = args.assetRole === "workflow_asset" ? "skill_example" : args.assetRole;
     const query = args.onlySuperLiked
       ? ctx.db.query("assets").withIndex("by_owner_superLikedAt", q => q.eq("ownerUserId", owner).gt("superLikedAt", 0))
-      : args.onlyLiked
-      ? ctx.db.query("assets").withIndex("by_owner_isLiked_createdAt", q => q.eq("ownerUserId", owner).eq("isLiked", true))
+      : byLikedAt
+        ? ctx.db.query("assets").withIndex("by_owner_likedAt", q => q.eq("ownerUserId", owner).gt("likedAt", 0))
+        : args.onlyLiked
+          ? ctx.db.query("assets").withIndex("by_owner_isLiked_createdAt", q => q.eq("ownerUserId", owner).eq("isLiked", true))
       : args.modelName
         ? ctx.db.query("assets").withIndex("by_owner_modelName_createdAt", q => q.eq("ownerUserId", owner).eq("modelName", args.modelName!))
         : assetRole && !isSkillExampleRole(assetRole)
@@ -202,7 +216,12 @@ export const listAssetsPage = signedOwnerQuery({
     // Native Convex cursors include tie-breakers; no timestamp offsets or capped
     // scans. Empty filtered pages still carry a continuation cursor.
     const batch = await query.order("desc").paginate({ cursor: state.cursor, numItems: pageSize });
-    const matched = batch.page.filter(matchesAsset);
+    const matched: Doc<"assets">[] = [];
+    for (const asset of batch.page) {
+      if (!matchesAsset(asset)) continue;
+      if (await isArchived(asset._id)) continue;
+      matched.push(asset);
+    }
     let rows = matched;
     let folderIdsByAssetId: Map<Id<"assets">, Id<"folders">[]> | undefined;
     if (folders || excludedFolders.size > 0) {

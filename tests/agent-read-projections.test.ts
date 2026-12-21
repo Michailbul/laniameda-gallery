@@ -46,6 +46,16 @@ describe("agent read projections", () => {
     }
     expect((row.promptText as string).length).toBeLessThanOrEqual(301);
     expect(projectAgentAsset({ _id: "a2", promptText: "short" })).toEqual({ _id: "a2", promptText: "short" });
+
+    const longMj = `${"Painted gouache frame of a quiet alley. ".repeat(12)}--sref 2071090430 --profile 2vuz9bf h2eu2z6 --stylize 600 --v 9`;
+    const projectedMj = projectAgentAsset({ _id: "a3", promptText: longMj });
+    expect(projectedMj).toMatchObject({
+      _id: "a3",
+      promptTruncated: true,
+      mjVersion: "9",
+      mjProfileCodes: ["2vuz9bf", "h2eu2z6"],
+      mjSrefs: ["2071090430"],
+    });
   });
 
   test("story rows lose searchText and owner, carry an excerpt unless includeBody, and the page says how to continue", () => {

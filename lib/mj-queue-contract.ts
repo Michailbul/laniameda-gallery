@@ -31,6 +31,8 @@ export const mjQueueItemInputSchema = z.object({
     .describe("Every other flag as typed, e.g. --ar 3:1 --draft --relax --stylize 250 --v 9. V8.2, V9 (--v 9) and --niji 8+ are supported; --v 8.1, --v 7 and older (and --niji 6/7) are rewritten to --v 8.2 and the item warns."),
   note: z.string().max(MJ_QUEUE_LIMITS.note).optional().describe("Plain words for Michael: what to look for in this one."),
   order: z.number().optional().describe("Place in the batch; default after the last item."),
+  sourceShotAssetId: z.string().trim().min(1).optional().describe("asset:<id> of the Building Block / CINEMATIC SHOTS frame this prompt adapts (tracks reuse & dedupe)."),
+  packSlot: z.enum(["character", "object", "location", "scene"]).optional().describe("World+Style pack slot this prompt fills."),
   describe: z.object({
     sourceUrl: z.string().max(MJ_QUEUE_LIMITS.url).optional(),
     pageUrl: z.string().max(MJ_QUEUE_LIMITS.url).optional(),
@@ -42,6 +44,8 @@ export const mjQueueItemInputSchema = z.object({
 export const mjQueueAddSchema = z.object({
   batch: z.string().trim().min(1).max(MJ_QUEUE_LIMITS.batch).describe("The thread (batch) label Michael sees, e.g. Dear Annete · name lettering studies, or a thread id thr-xxxxxxxx he copied from the Queue panel. Items join an existing thread with the same label or id. One thread per line of work (a direction, a round)."),
   world: z.string().trim().min(1).optional().describe("World key (dear-annete), name or root id."),
+  styleId: z.string().trim().min(1).optional().describe("style:<id> or bare worldStyles id locking this batch to one Gallery style."),
+  strictStyle: z.boolean().optional().describe("true: enforce that every queued prompt in this call uses the exact same normalized --profile codes, --sref tokens, and model version."),
   items: z.array(mjQueueItemInputSchema).min(1).max(MJ_QUEUE_LIMITS.itemsPerCall),
 });
 

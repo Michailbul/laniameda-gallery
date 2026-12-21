@@ -13,8 +13,8 @@ export const CINEMATIC_SHOTS_SHELF = "CINEMATIC SHOTS";
 export const CINEMATIC_SHOTS_PARENT = "CINEMATIC";
 
 export const CINEMATIC_SHOT_LIMITS = {
-  /** Cards scanned on the shelf. */
-  scan: 300,
+  /** Cards scanned on the shelf (paginated past the old 300 ceiling). */
+  scan: 2000,
   /** Cards given whole to the writer (a 10-prompt Grow gets one each). */
   picked: 10,
   /** Characters of one base prompt. */
@@ -40,10 +40,13 @@ export const shotModeOf = (value: unknown): ShotMode => (SHOT_MODES as readonly 
 /** What the extension sends: the mode and the collection the shots come from (empty = the CINEMATIC SHOTS shelf). */
 export type ShotSettings = { mode?: string; from?: string };
 
+export type ShotBlockKind = "scene" | "location" | "character" | "object";
+
 export type ShotCard = {
   id: string;
   title: string;
   shotName: string;
+  blockKind?: ShotBlockKind;
   basePrompt: string;
   tags: string[];
 };
@@ -64,13 +67,24 @@ export function parseShotCard(id: string, description: string | undefined, tags:
   return { id, title: head[1]!.trim(), shotName: /^size & lens:/i.test(shotName) ? "" : shotName, basePrompt, tags };
 }
 
+/** Strip trailing Midjourney parameters and image URLs so a fallback card never leaks recipe flags. */
+export function scrubShotProse(raw: string): string {
+  return raw
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/(?:^|\s)(?:--|[–—])(?:v|version|niji|profile|p|sref|stylize|s|ar|chaos|c|weird|w|iw|sw|ow|cw|seed|raw|hd|draft|relax|fast|turbo|tile|repeat|r|sv|oref|cref|edit|no)\b(?:\s+(?!--|[–—])\S+)*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * A frame without a shot card (any other cinematic collection): its own
  * words stand in for the base prompt, so a collection works before its cards
  * are written. Null when the frame has no words at all.
  */
 export function looseShotCard(id: string, words: { title?: string; agentDescription?: string; description?: string; prompt?: string }, tags: string[] = []): ShotCard | null {
-  const text = [words.agentDescription, words.prompt, words.description].map((entry) => (entry ?? "").replace(/\s+/g, " ").trim()).find((entry) => entry.length >= 24);
+  const text = [words.agentDescription, words.prompt, words.description]
+    .map((entry) => scrubShotProse(entry ?? ""))
+    .find((entry) => entry.length >= 24);
   if (!text) return null;
   const title = (words.title ?? "").replace(/\.(png|jpe?g|webp|gif|mp4|mov)$/i, "").replace(/[-_]+/g, " ").trim()
     || text.split(/[.;:]/)[0]!.split(" ").slice(0, 8).join(" ");
@@ -95,24 +109,38 @@ export function shuffleShots<T>(items: T[], seed: number) {
   return out;
 }
 
-// Tags that only say where a frame came from; they never decide a match.
-const SOURCE_TAGS = new Set(["inspiration", "cinematography", "film-still", "live-action", "cinematic-shot", "better-call-saul"]);
+// Tags that only say where a frame came from or its broad bucket; they never decide a shot-type match.
+const SOURCE_TAGS = new Set([
+  "inspiration", "cinematography", "film-still", "live-action", "cinematic-shot", "better-call-saul",
+  "scene", "animation", "generated", "midjourney", "pinterest", "character", "location", "object",
+]);
+
+// Explicit framing/shot-type vocabulary used first when bucketing for diversity.
+export const SHOT_TYPE_TAGS = new Set([
+  "extreme-wide", "wide", "medium-wide", "medium", "medium-close-up", "close-up", "extreme-close-up",
+  "over-the-shoulder", "two-shot", "top-down", "overhead", "bird-eye", "low-angle", "high-angle",
+  "planimetric", "symmetrical", "silhouette", "profile", "establishing", "tracking", "dutch", "insert", "pov",
+]);
+
+const shotBucketOf = (card: ShotCard) =>
+  card.tags.find((tag) => SHOT_TYPE_TAGS.has(tag))
+  ?? card.tags.find((tag) => !SOURCE_TAGS.has(tag))
+  ?? (card.blockKind || card.shotName.toLowerCase() || card.id);
 
 /**
  * Random layouts: `count` different shots drawn from the collection, as a
  * varied set (23 Nov 2026): one of each shot type first (wide, close-up,
- * over-the-shoulder …, by the card's first shot tag), in random order, then
- * more at random once every type is in.
+ * over-the-shoulder …, by the card's shot-type tag or blockKind), in random
+ * order, then more at random once every type is in.
  */
 export function randomShots(cards: ShotCard[], count: number, seed: number) {
   const want = Math.max(1, Math.min(CINEMATIC_SHOT_LIMITS.picked, Math.round(count)));
   const shuffled = shuffleShots(cards, seed);
-  const kindOf = (card: ShotCard) => card.tags.find((tag) => !SOURCE_TAGS.has(tag)) ?? (card.shotName.toLowerCase() || card.id);
   const seen = new Set<string>();
   const first: ShotCard[] = [];
   const rest: ShotCard[] = [];
   for (const card of shuffled) {
-    const kind = kindOf(card);
+    const kind = shotBucketOf(card);
     if (seen.has(kind)) rest.push(card);
     else {
       seen.add(kind);
@@ -151,7 +179,7 @@ export function pickShots(cards: ShotCard[], request: string, limit: number = CI
   const seen = new Set<string>();
   const spread: ShotCard[] = [];
   for (const { card } of ranked) {
-    const kind = card.tags.find((tag) => !SOURCE_TAGS.has(tag)) ?? card.shotName;
+    const kind = shotBucketOf(card);
     if (seen.has(kind)) continue;
     seen.add(kind);
     spread.push(card);

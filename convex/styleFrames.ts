@@ -4,8 +4,12 @@ import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { collectAssetsForFolder } from "./assets";
+import { shotRoots } from "./cinematicShots";
+import { recountFolderMembers } from "./folderHelpers";
 import { buildR2PublicUrl, resolveAssetThumbUrl } from "./r2_url";
+import { shotBlockKindValidator } from "./validators";
 import { assetFolderIds, childrenOf, listWorldRoots, worldRootOfFolder, worldsOfAsset, type WorldMemo } from "./worldCore";
+import { parseShotCard } from "../lib/cinematic-shots";
 import { fileAssetsInWorld } from "./worlds";
 import { MERGED_SHELF_GROUP, STYLE_SHELF_GROUP, profileCodesIn, worldShortName } from "../lib/world-styles";
 import { addAssetToBeat, parseStorybookRecord, placeFrames } from "../lib/storybook-reader";
@@ -322,7 +326,8 @@ const recordWithBeat = async (ctx: MutationCtx, owner: string, book: Folder, ass
 /**
  * Puts a frame into a collection or storybook (and a beat of it). A target in
  * another world moves the frame there; within its world the frame keeps its
- * style and its other collections.
+ * style and its other collections. A non-world shared shelf (such as CINEMATIC
+ * SHOTS) cross-files additively while preserving the frame's home world.
  */
 export const placeFrame = ownerMutation({
   args: { ownerUserId: v.string(), assetId: v.id("assets"), folderId: v.id("folders"), beat: v.optional(v.number()), session: v.optional(v.string()) },
@@ -336,10 +341,27 @@ export const placeFrame = ownerMutation({
     const folder = await ctx.db.get(args.folderId);
     if (!owned(owner, folder)) throw new ConvexError("Collection not found.");
     if (isStyleShelf(folder)) throw new ConvexError("That is a style's shelf: change the style with S.");
-    const world = await worldOf(ctx, folder._id);
+    const world = await worldRootOfFolder(ctx, folder._id);
+    if (!world?.worldKey) {
+      // Shared non-world shelf (e.g. CINEMATIC / CINEMATIC SHOTS): cross-file additively.
+      const existing = await ctx.db
+        .query("assetFolders")
+        .withIndex("by_asset_folder", (q) => q.eq("assetId", asset._id).eq("folderId", folder._id))
+        .first();
+      if (!existing) {
+        await ctx.db.insert("assetFolders", {
+          ownerUserId: asset.ownerUserId ?? owner,
+          assetId: asset._id,
+          folderId: folder._id,
+          createdAt: Date.now(),
+        });
+        await recountFolderMembers(ctx, [folder._id]);
+      }
+      return { name: folder.name, world: folder.name, moved: false, changed: !existing, beat: undefined, beatTied: false };
+    }
     const moved = await livesElsewhere(ctx, asset, world._id);
     const filed = await fileAssetsInWorld(ctx, {
-      ownerUserId: owner, world: world.worldKey!, assetIds: [asset._id],
+      ownerUserId: owner, world: world.worldKey, assetIds: [asset._id],
       addTo: [folder._id === world._id ? "root" : folder._id], move: moved,
       note: `Into ${folder.name} from the styles page`, actor: ACTOR, session: args.session,
     });
@@ -353,6 +375,73 @@ export const placeFrame = ownerMutation({
       beatTied = record !== null;
     }
     return { name: folder.name, world: world.name, moved, changed: filed.changed > 0, beat: args.beat, beatTied };
+  },
+});
+
+/**
+ * Promote any frame into CINEMATIC SHOTS (Building Blocks) additively.
+ * Preserves the frame's home world, style shelf, and assetRole. Optionally saves
+ * a scrubbed style-agnostic `shotCard` without overwriting `description`.
+ */
+export const promoteToBuildingBlocks = ownerMutation({
+  args: {
+    ownerUserId: v.string(),
+    assetId: v.id("assets"),
+    blockKind: v.optional(shotBlockKindValidator),
+    title: v.optional(v.string()),
+    shotName: v.optional(v.string()),
+    basePrompt: v.optional(v.string()),
+  },
+  returns: v.object({
+    folderId: v.id("folders"),
+    folderName: v.string(),
+    alreadyInShelf: v.boolean(),
+    hasCard: v.boolean(),
+    needsCard: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const owner = args.ownerUserId;
+    const asset = await readFrame(ctx, owner, args.assetId);
+    const { shelf } = await shotRoots(ctx, owner);
+    if (!shelf) throw new ConvexError("CINEMATIC SHOTS collection not found.");
+    const existing = await ctx.db
+      .query("assetFolders")
+      .withIndex("by_asset_folder", (q) => q.eq("assetId", asset._id).eq("folderId", shelf._id))
+      .first();
+    if (!existing) {
+      await ctx.db.insert("assetFolders", {
+        ownerUserId: asset.ownerUserId ?? owner,
+        assetId: asset._id,
+        folderId: shelf._id,
+        createdAt: Date.now(),
+      });
+      await recountFolderMembers(ctx, [shelf._id]);
+    }
+    let hasCard = Boolean(asset.shotCard?.basePrompt.trim() || parseShotCard(asset._id, asset.description));
+    if (args.basePrompt?.trim()) {
+      const title = (args.title?.trim() || asset.name?.trim() || asset.fileName?.replace(/\.[a-z0-9]+$/i, "") || "Untitled shot").slice(0, 80);
+      await ctx.db.patch(asset._id, {
+        shotCard: {
+          title,
+          ...(args.shotName?.trim() ? { shotName: args.shotName.trim().slice(0, 120) } : {}),
+          ...(args.blockKind ? { blockKind: args.blockKind } : {}),
+          basePrompt: args.basePrompt.replace(/\s+/g, " ").trim().slice(0, 900),
+          updatedAt: Date.now(),
+        },
+      });
+      hasCard = true;
+    } else if (args.blockKind && asset.shotCard) {
+      await ctx.db.patch(asset._id, {
+        shotCard: { ...asset.shotCard, blockKind: args.blockKind, updatedAt: Date.now() },
+      });
+    }
+    return {
+      folderId: shelf._id,
+      folderName: shelf.name,
+      alreadyInShelf: Boolean(existing),
+      hasCard,
+      needsCard: !hasCard,
+    };
   },
 });
 

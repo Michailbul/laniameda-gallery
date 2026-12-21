@@ -4,6 +4,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
+import { archivedAssetLookup } from "./assetVisibility";
+import { shotRoots } from "./cinematicShots";
 import { normalizeFolderName } from "./folderHelpers";
 import { buildR2PublicUrl, resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
 import {
@@ -12,6 +14,7 @@ import {
 } from "./worldCore";
 import { worldStyleRecipeValidator, worldStyleStatusValidator } from "./worldStyleValidators";
 import { profileFlagForCode, profileFlagForMoodboardId } from "../lib/moodboards";
+import { pinnedVersion } from "../lib/mj-queue";
 import { enforceMjVersion } from "../lib/mj-version";
 import {
   MERGED_SHELF_GROUP, STYLE_LIMITS, STYLE_SHELF_GROUP, mjFilePrefix, mjIdentityOf, mjMatches, mjSourcePrefixes,
@@ -59,11 +62,15 @@ const frameValidator = v.object({
   thumbWidth: v.optional(v.number()),
   width: v.optional(v.number()),
   height: v.optional(v.number()),
-  // Agents only (withPrompts): the first 300 characters of its prompt.
+  // Agents only (withPrompts): the first 300 characters of its prompt, plus its parsed MJ version.
   prompt: v.optional(v.string()),
-  // Set only when true: the page's LIKED / SUPER chips.
+  mjVersion: v.optional(v.string()),
+  // Set only when true: the page's LIKED / SUPER / IN SCENES chips.
   liked: v.optional(v.boolean()),
   superLiked: v.optional(v.boolean()),
+  likedAt: v.optional(v.number()),
+  superLikedAt: v.optional(v.number()),
+  inCinematicShots: v.optional(v.boolean()),
 });
 type Frame = Infer<typeof frameValidator>;
 
@@ -80,6 +87,8 @@ const frameOf = async (ctx: Ctx, asset: Doc<"assets">): Promise<Frame> => {
     thumbWidth: asset.thumbWidth, width: asset.width, height: asset.height,
     ...(asset.isLiked ? { liked: true } : {}),
     ...(asset.superLikedAt ? { superLiked: true } : {}),
+    ...(asset.likedAt ? { likedAt: asset.likedAt } : {}),
+    ...(asset.superLikedAt ? { superLikedAt: asset.superLikedAt } : {}),
   };
 };
 
@@ -100,12 +109,20 @@ const stylesOfWorld = async (ctx: Ctx, owner: string, worldId: Id<"folders">) =>
   return rows.sort((a, b) => (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name));
 };
 
-/** Its cover frames, then the shelf's newest frames, up to `limit`. */
-const coversOf = async (ctx: Ctx, owner: string, style: Style, limit: number) => {
+/** Its cover frames, then the shelf's newest frames, up to `limit` (archived frames left out). */
+const coversOf = async (
+  ctx: Ctx,
+  owner: string,
+  style: Style,
+  limit: number,
+  isArchived?: (id: Id<"assets">) => Promise<boolean>,
+) => {
+  const archivedCheck = isArchived ?? await archivedAssetLookup(ctx, owner);
   const frames: Frame[] = [];
   const seen = new Set<Id<"assets">>();
   for (const assetId of style.coverAssetIds) {
     if (frames.length >= limit) break;
+    if (await archivedCheck(assetId)) continue;
     const asset = await ctx.db.get(assetId);
     if (!owned(owner, asset) || seen.has(asset._id)) continue;
     seen.add(asset._id);
@@ -113,10 +130,10 @@ const coversOf = async (ctx: Ctx, owner: string, style: Style, limit: number) =>
   }
   if (frames.length < limit && style.shelfFolderId) {
     const links = await ctx.db.query("assetFolders").withIndex("by_folder_createdAt", (q) => q.eq("folderId", style.shelfFolderId!))
-      .order("desc").take(limit * 2);
+      .order("desc").take(limit * 3);
     for (const link of links) {
       if (frames.length >= limit) break;
-      if (seen.has(link.assetId)) continue;
+      if (seen.has(link.assetId) || await archivedCheck(link.assetId)) continue;
       const asset = await ctx.db.get(link.assetId);
       if (!owned(owner, asset)) continue;
       seen.add(asset._id);
@@ -126,12 +143,20 @@ const coversOf = async (ctx: Ctx, owner: string, style: Style, limit: number) =>
   return frames;
 };
 
+const isSrefCodeToken = (code: string) =>
+  /^(?:--sref\s+|sref:)?(?:\d{5,14}(?:::\d+(?:\.\d+)?)?|https?:\/\/\S+)$/i.test(code);
+
 /** Recipe names in stack order, from the linked boards and profiles. */
 const recipeNames = async (ctx: Ctx, recipe: Recipe) => {
   const names: string[] = [];
   for (const id of recipe.moodboardIds) names.push((await ctx.db.get(id))?.name ?? "missing moodboard");
   for (const id of recipe.profileIds) names.push((await ctx.db.get(id))?.name ?? "missing profile");
-  for (const _code of recipe.unknownCodes ?? []) names.push("unnamed profile");
+  for (const code of recipe.unknownCodes ?? []) {
+    const clean = code.trim();
+    if (!clean) continue;
+    if (isSrefCodeToken(clean)) names.push(`sref ${clean.replace(/^(?:--sref\s+|sref:)/i, "")}`);
+    else names.push(`profile ${clean}`);
+  }
   return names;
 };
 
@@ -168,6 +193,7 @@ export const listStyles = ownerQuery({
     const { universe, worlds: all } = await universeOf(ctx, owner, root);
     const worlds = args.universe === false ? [root] : all;
     const coverLimit = Math.min(Math.max(args.coverLimit ?? 4, 0), 6);
+    const isArchived = await archivedAssetLookup(ctx, owner);
     const styles = [];
     const worldRows = [];
     const unrecordedShelves = [];
@@ -190,7 +216,7 @@ export const listStyles = ownerQuery({
           world: { id: world._id, key: world.worldKey!, name: world.name, short },
           shelfId: style.shelfFolderId,
           frameCount: style.shelfFolderId ? shelfCount.get(style.shelfFolderId) ?? 0 : style.coverAssetIds.length,
-          covers: coverLimit ? await coversOf(ctx, owner, style, coverLimit) : [],
+          covers: coverLimit ? await coversOf(ctx, owner, style, coverLimit, isArchived) : [],
           recipe: first ? recipeLabel(await recipeNames(ctx, first)) || undefined : undefined,
           recipeCount: style.recipes.length, hasLock: Boolean(style.lockStoryId),
           mergedIntoStyleId: style.mergedIntoStyleId,
@@ -204,6 +230,74 @@ export const listStyles = ownerQuery({
       world: { id: root._id, key: root.worldKey!, name: root.name },
       worlds: worldRows, styles, unrecordedShelves,
     };
+  },
+});
+
+/** Cross-world style directory (/styles and world-agnostic list_styles). */
+export const listAllStyles = ownerQuery({
+  args: {
+    ownerUserId: v.string(),
+    includeArchived: v.optional(v.boolean()),
+    coverLimit: v.optional(v.number()),
+  },
+  returns: v.object({
+    worlds: v.array(v.object({
+      id: v.id("folders"), key: v.string(), name: v.string(), short: v.string(), styleCount: v.number(),
+    })),
+    styles: v.array(styleCardValidator),
+    totalFrames: v.number(),
+    readyCount: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const owner = args.ownerUserId;
+    const coverLimit = Math.min(Math.max(args.coverLimit ?? 4, 0), 4);
+    const roots = (await listWorldRoots(ctx, owner)).filter((root) => Boolean(root.worldKey));
+    const isArchived = await archivedAssetLookup(ctx, owner);
+    const worlds = [];
+    const styles = [];
+    let totalFrames = 0;
+    let readyCount = 0;
+    for (const world of roots) {
+      const every = await stylesOfWorld(ctx, owner, world._id);
+      const rows = every.filter((style) => args.includeArchived || (style.status !== "archived" && style.status !== "merged"));
+      if (rows.length === 0) continue;
+      const children = (await childrenOf(ctx, world._id)).filter((child) => owned(owner, child));
+      const shelfCount = new Map(children.map((child) => [child._id, child.memberCount ?? 0]));
+      const short = world.name;
+      const styleCards = await Promise.all(rows.map(async (style) => {
+        const first = style.recipes[0];
+        const frameCount = style.shelfFolderId ? shelfCount.get(style.shelfFolderId) ?? 0 : style.coverAssetIds.length;
+        const [covers, recipeParts] = await Promise.all([
+          coverLimit ? coversOf(ctx, owner, style, coverLimit, isArchived) : Promise.resolve([]),
+          first ? recipeNames(ctx, first) : Promise.resolve([]),
+        ]);
+        return {
+          id: style._id, name: style.name, slug: style.slug, line: style.line,
+          family: style.family ?? short, status: style.status,
+          world: { id: world._id, key: world.worldKey!, name: world.name, short },
+          shelfId: style.shelfFolderId,
+          frameCount,
+          covers,
+          recipe: first ? recipeLabel(recipeParts) || undefined : undefined,
+          recipeCount: style.recipes.length, hasLock: Boolean(style.lockStoryId),
+          mergedIntoStyleId: style.mergedIntoStyleId,
+          sortOrder: style.sortOrder, revision: style.revision, updatedAt: style.updatedAt,
+        };
+      }));
+      for (const card of styleCards) {
+        totalFrames += card.frameCount;
+        if (card.status === "ready") readyCount += 1;
+        styles.push(card);
+      }
+      worlds.push({ id: world._id, key: world.worldKey!, name: world.name, short, styleCount: rows.length });
+    }
+    worlds.sort((a, b) => b.styleCount - a.styleCount || a.name.localeCompare(b.name));
+    styles.sort((a, b) =>
+      Number(b.status === "ready") - Number(a.status === "ready")
+      || b.frameCount - a.frameCount
+      || a.name.localeCompare(b.name),
+    );
+    return { worlds, styles, totalFrames, readyCount };
   },
 });
 
@@ -333,31 +427,68 @@ export const getStyle = ownerQuery({
 });
 
 // The frames of a style, newest filing first: its shelf's members, paged over
-// the membership index. A style with no shelf shows its covers.
+// the membership index (archived frames excluded). A style with no shelf shows its covers.
 export const listStyleFramesPage = ownerQuery({
-  args: { ownerUserId: v.string(), styleId: v.id("worldStyles"), paginationOpts: paginationOptsValidator, withPrompts: v.optional(v.boolean()) },
+  args: {
+    ownerUserId: v.string(),
+    styleId: v.id("worldStyles"),
+    paginationOpts: paginationOptsValidator,
+    withPrompts: v.optional(v.boolean()),
+    likeFilter: v.optional(v.union(v.literal("all"), v.literal("liked"), v.literal("super"))),
+  },
   returns: v.object({ page: v.array(frameValidator), isDone: v.boolean(), continueCursor: v.string() }),
   handler: async (ctx, args) => {
     const owner = args.ownerUserId;
     const style = await ctx.db.get(args.styleId);
     if (!owned(owner, style)) throw new ConvexError("Style not found.");
+    const isArchived = await archivedAssetLookup(ctx, owner);
+    const { shelf: cinematicShelf } = await shotRoots(ctx, owner);
+    const likeFilter = args.likeFilter ?? "all";
+    const matchesLike = (asset: Doc<"assets">) =>
+      likeFilter === "super" ? Boolean(asset.superLikedAt)
+        : likeFilter === "liked" ? asset.isLiked === true
+          : true;
+    const decorate = async (asset: Doc<"assets">): Promise<Frame> => {
+      const frame = await frameOf(ctx, asset);
+      if (cinematicShelf) {
+        const inScenes = await ctx.db
+          .query("assetFolders")
+          .withIndex("by_asset_folder", (q) => q.eq("assetId", asset._id).eq("folderId", cinematicShelf._id))
+          .first();
+        if (inScenes) frame.inCinematicShots = true;
+      }
+      if (args.withPrompts && asset.promptId) {
+        const prompt = (await ctx.db.get(asset.promptId))?.text;
+        if (prompt) {
+          frame.prompt = prompt.slice(0, 300);
+          const version = pinnedVersion(prompt);
+          if (version) frame.mjVersion = version;
+        }
+      }
+      return frame;
+    };
     if (!style.shelfFolderId) {
-      return { page: await coversOf(ctx, owner, style, STYLE_LIMITS.covers), isDone: true, continueCursor: "" };
+      const covers = await coversOf(ctx, owner, style, STYLE_LIMITS.covers, isArchived);
+      const filtered = covers.filter((frame) =>
+        likeFilter === "super" ? Boolean(frame.superLiked)
+          : likeFilter === "liked" ? Boolean(frame.liked)
+            : true,
+      );
+      return { page: filtered, isDone: true, continueCursor: "" };
     }
+    const readSize = likeFilter === "all"
+      ? Math.min(Math.max(1, args.paginationOpts.numItems), 100)
+      : Math.min(Math.max(args.paginationOpts.numItems * 3, 60), 100);
     const result = await ctx.db.query("assetFolders")
       .withIndex("by_folder_createdAt", (q) => q.eq("folderId", style.shelfFolderId!))
       .order("desc")
-      .paginate({ numItems: Math.min(Math.max(1, args.paginationOpts.numItems), 100), cursor: args.paginationOpts.cursor });
+      .paginate({ numItems: readSize, cursor: args.paginationOpts.cursor });
     const page: Frame[] = [];
     for (const link of result.page) {
+      if (await isArchived(link.assetId)) continue;
       const asset = await ctx.db.get(link.assetId);
-      if (!owned(owner, asset)) continue;
-      const frame = await frameOf(ctx, asset);
-      if (args.withPrompts && asset.promptId) {
-        const prompt = (await ctx.db.get(asset.promptId))?.text;
-        if (prompt) frame.prompt = prompt.slice(0, 300);
-      }
-      page.push(frame);
+      if (!owned(owner, asset) || !matchesLike(asset)) continue;
+      page.push(await decorate(asset));
     }
     return { page, isDone: result.isDone, continueCursor: result.continueCursor };
   },
@@ -517,7 +648,30 @@ const resolveRecipes = async (ctx: MutationCtx, owner: string, input: Infer<type
       if (!owned(owner, profile)) throw new ConvexError(`${label}: profile ${ref} not found. mj_profiles {op: "list"} gives the ids.`);
       profileIds.push(profile._id);
     }
-    const unknownCodes = (recipe.unknownCodes ?? []).map((code) => code.trim()).filter(Boolean);
+    // Auto-resolve any code in unknownCodes that actually belongs to a registered moodboard or profile.
+    const unknownCodes: string[] = [];
+    const owners = resolveUserIdCandidates(owner);
+    for (const raw of (recipe.unknownCodes ?? []).map((code) => code.trim()).filter(Boolean)) {
+      let resolvedBoard: Doc<"moodboards"> | null = null;
+      let resolvedProfile: Doc<"mjProfiles"> | null = null;
+      if (!isSrefCodeToken(raw)) {
+        for (const candidate of owners) {
+          resolvedBoard ??= await ctx.db.query("moodboards")
+            .withIndex("by_owner_mjCode", (q) => q.eq("ownerUserId", candidate).eq("mjCode", raw)).first();
+          if (!resolvedBoard) {
+            resolvedProfile ??= await ctx.db.query("mjProfiles")
+              .withIndex("by_owner_code", (q) => q.eq("ownerUserId", candidate).eq("code", raw)).first();
+          }
+        }
+      }
+      if (owned(owner, resolvedBoard)) {
+        if (!moodboardIds.includes(resolvedBoard._id)) moodboardIds.push(resolvedBoard._id);
+      } else if (owned(owner, resolvedProfile)) {
+        if (!profileIds.includes(resolvedProfile._id)) profileIds.push(resolvedProfile._id);
+      } else if (!unknownCodes.includes(raw)) {
+        unknownCodes.push(raw);
+      }
+    }
     if (moodboardIds.length + profileIds.length + unknownCodes.length > STYLE_LIMITS.codes) throw new ConvexError(`${label}: at most ${STYLE_LIMITS.codes} codes.`);
     if (recipe.frames !== undefined && (!Number.isInteger(recipe.frames) || recipe.frames < 0)) throw new ConvexError(`${label}: frames is a whole number.`);
     out.push({

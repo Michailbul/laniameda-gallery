@@ -104,9 +104,19 @@ describe("the writer's cinematic shot library", () => {
     expect(text).not.toContain("Also on the shelf");
   });
 
-  test("a frame with no shot card stands in with its own words", () => {
-    const loose = looseShotCard("a9", { title: "rooftop-plate_02.png", agentDescription: "A singer stands alone on a wet rooftop at night, city lights soft behind her." }, ["night"]);
+  test("a frame with no shot card stands in with its own words and strips Midjourney flags", () => {
+    const loose = looseShotCard("a9", { title: "rooftop-plate_02.png", agentDescription: "A singer stands alone on a wet rooftop at night, city lights soft behind her. --profile abc123 --sref 2071090430 --v 9 --ar 16:9" }, ["night"]);
     expect(loose).toEqual({ id: "a9", title: "rooftop plate 02", shotName: "", basePrompt: "A singer stands alone on a wet rooftop at night, city lights soft behind her.", tags: ["night"] });
     expect(looseShotCard("a10", { title: "x.png", description: "short" })).toBeNull();
+  });
+
+  test("broad tags like scene and animation do not collapse shot-type diversity", () => {
+    const cards = [
+      card("1", "A", "Wide", ["scene", "animation", "wide"]),
+      card("2", "B", "Close-up", ["scene", "animation", "close-up"]),
+      card("3", "C", "Top-down", ["scene", "animation", "top-down"]),
+    ];
+    expect(randomShots(cards, 3, 7).map((entry) => entry.id).sort()).toEqual(["1", "2", "3"]);
+    expect(pickShots(cards, "some cinematic prompts").map((entry) => entry.id)).toEqual(["1", "2", "3"]);
   });
 });

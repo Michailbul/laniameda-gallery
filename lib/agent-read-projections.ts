@@ -109,6 +109,20 @@ const ASSET_PLUMBING = new Set([
   "tagIds", "ingestSource", "packSlotIndex", "curatedByUserId", "designInspirationId", "_creationTime", "thumbVariants",
 ]);
 
+import { pinnedVersion } from "./mj-queue";
+import { profileCodesIn } from "./world-styles";
+
+const srefTokensIn = (prompt: string): string[] => {
+  const tokens: string[] = [];
+  for (const match of prompt.matchAll(/(?:^|\s)--sref\s+((?:(?!--)\S+\s*)+)/gi)) {
+    for (const raw of match[1]!.trim().split(/\s+/)) {
+      const token = raw.replace(/[,;.]+$/, "");
+      if (token && !tokens.includes(token)) tokens.push(token);
+    }
+  }
+  return tokens;
+};
+
 /** One asset row as search_gallery, find_similar, list_assets and preview_assets return it. */
 export const projectAgentAsset = <T extends Record<string, unknown>>(asset: T): Record<string, unknown> => {
   const row: Record<string, unknown> = {};
@@ -117,10 +131,18 @@ export const projectAgentAsset = <T extends Record<string, unknown>>(asset: T): 
     row[key] = value;
   }
   const promptText = asset.promptText;
-  if (typeof promptText === "string" && promptText.length > PROMPT_EXCERPT_CHARS) {
-    row.promptText = excerpt(promptText, PROMPT_EXCERPT_CHARS);
-    row.promptTruncated = true;
-    row.promptChars = promptText.length;
+  if (typeof promptText === "string") {
+    const mjVersion = pinnedVersion(promptText);
+    const mjProfileCodes = profileCodesIn(promptText);
+    const mjSrefs = srefTokensIn(promptText);
+    if (mjVersion) row.mjVersion = mjVersion;
+    if (mjProfileCodes.length) row.mjProfileCodes = mjProfileCodes;
+    if (mjSrefs.length) row.mjSrefs = mjSrefs;
+    if (promptText.length > PROMPT_EXCERPT_CHARS) {
+      row.promptText = excerpt(promptText, PROMPT_EXCERPT_CHARS);
+      row.promptTruncated = true;
+      row.promptChars = promptText.length;
+    }
   }
   return row;
 };

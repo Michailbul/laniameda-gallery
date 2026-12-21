@@ -135,3 +135,12 @@ shelf.
 - The film's look is the moodboard's job (`--profile m<id>` once it is in
   Midjourney); the layout is the shot card's job. Keep them apart: a shot can
   be used without the film's look and the look without any one shot.
+
+## Promoting generated frames as style-agnostic Building Blocks
+
+Liked generations from any world or style can also feed **CINEMATIC › CINEMATIC SHOTS** without losing their home world:
+
+- Use `promote_to_building_blocks` (or press **P** on `/w/<world>/styles`). It cross-files the frame additively into `CINEMATIC SHOTS` while keeping its home world, style shelf, and `assetRole: generated_output` intact.
+- Write the scrubbed style-neutral card into `asset.shotCard` (`title`, `shotName`, `blockKind: "scene" | "location" | "character" | "object"`, `basePrompt`) via `promote_to_building_blocks`. Keeping it in `shotCard` preserves the frame's own `description` caption.
+- Scrub all source style, medium, cast, and world words from `basePrompt`. Generated frames without a `shotCard` or explicit `CINEMATIC SHOT` card never fall back to `agentDescription` in the writer, preventing style bleed.
+- Reuse promoted generated frames **prose-first** (omit `imagePrompts` unless exact pixel layout transfer is explicitly asked). Pass `sourceShotAssetId` and `packSlot` (`character` | `object` | `location` | `scene`) on `queue_mj_prompts` to track reuse across styles.

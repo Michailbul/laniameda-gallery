@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.5 (21 Dec 2026)
+
+- MJ Queue composer: block `nhwnqau` (`CINEMATIC`) alongside `n9iqix8` (`AndromedaCartoon`) and omit `--edit` attachments on `--v 9` with a clear warning.
+
 ## 0.54.4 (21 Dec 2026)
 
 - Removed the Midjourney moodboard/profiles dock panel under the Imagine prompt bar (and its Dock keys editor in MJ settings). Open Midjourney tabs retire any previously injected dock automatically on update.

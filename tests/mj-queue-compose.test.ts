@@ -89,13 +89,21 @@ describe("composeMjCommand", () => {
     expect(composeMjCommand(fixtures.v82Profiles)).toEqual({ command: "a beach town --profile e6pj8eo 2k7kjkp --v 8.2 --ar 16:9", warnings: [] });
   });
 
-  test("the AndromedaCartoon profile never reaches a command", () => {
-    const codes = composeMjCommand({ prompt: "a fox", profileCodes: ["n9iqix8", "vtrctg9"], params: "--ar 1:1" });
+  test("AndromedaCartoon (n9iqix8) and CINEMATIC (nhwnqau) profiles never reach a command", () => {
+    const codes = composeMjCommand({ prompt: "a fox", profileCodes: ["n9iqix8", "nhwnqau", "vtrctg9"], params: "--ar 1:1" });
     expect(codes.command).toBe("a fox --profile vtrctg9 --ar 1:1");
-    expect(codes.warnings).toEqual(["AndromedaCartoon profile left out: it is never used."]);
+    expect(codes.warnings).toEqual([
+      "AndromedaCartoon profile left out: it is never used.",
+      "CINEMATIC profile (nhwnqau) left out: it is never used.",
+    ]);
+    expect(twin().composeMjCommand({ prompt: "a fox", profileCodes: ["n9iqix8", "nhwnqau", "vtrctg9"], params: "--ar 1:1" })).toEqual(codes);
     const inParams = composeMjCommand({ prompt: "a fox", params: "--p n9iqix8 --ar 1:1" });
     expect(inParams.command).toBe("a fox --ar 1:1");
     expect(inParams.warnings.length).toBe(1);
+    const cinInParams = composeMjCommand({ prompt: "a fox", params: "--profile nhwnqau --ar 1:1 --v 9" });
+    expect(cinInParams.command).toBe("a fox --ar 1:1 --v 9");
+    expect(cinInParams.warnings).toEqual(["CINEMATIC profile (nhwnqau) left out: it is never used."]);
+    expect(twin().composeMjCommand({ prompt: "a fox", params: "--profile nhwnqau --ar 1:1 --v 9" })).toEqual(cinInParams);
     expect(composeMjCommand({ prompt: "a fox --profile n9iqix8 abc123" }).command).toBe("a fox --profile abc123");
   });
 
@@ -139,5 +147,10 @@ describe("edit attachments", () => {
     const niji = composeMjCommand({ prompt: "a patio", params: "--niji 7", editRefs: [{ url: `${R2}/frame.jpg` }] });
     expect(niji.command).toBe(`a patio --v 8.2 --edit ${R2}/frame.jpg`);
     expect(niji.warnings).toEqual(["niji 7 is not used: switched to v8.2"]);
+    // V9 omits --edit with a warning.
+    const v9 = composeMjCommand({ prompt: "a patio", params: "--v 9", editRefs: [{ url: `${R2}/frame.jpg` }] });
+    expect(v9.command).toBe("a patio --v 9");
+    expect(v9.warnings).toEqual(["Attached frame left out: V9 does not use --edit. Use words or an image prompt instead."]);
+    expect(twin().composeMjCommand({ prompt: "a patio", params: "--v 9", editRefs: [{ url: `${R2}/frame.jpg` }] })).toEqual(v9);
   });
 });

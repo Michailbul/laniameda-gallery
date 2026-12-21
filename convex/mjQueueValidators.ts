@@ -54,6 +54,10 @@ export const mjQueueItemFields = {
   styleId: v.optional(v.id("worldStyles")),
   styleLabel: v.optional(v.string()),
   restyleMode: v.optional(v.union(v.literal("seed"), v.literal("frame"))),
+  // Scene-Factory lineage: which Building Block / CINEMATIC SHOTS asset this
+  // prompt was adapted from, and which World+Style pack slot it fills.
+  sourceShotAssetId: v.optional(v.id("assets")),
+  packSlot: v.optional(v.union(v.literal("character"), v.literal("object"), v.literal("location"), v.literal("scene"))),
   // Made by the extension's describer (lib/mj-describe.ts): the picture it
   // came from, Midjourney's Describe lines when caught, and the style mode.
   describe: v.optional(mjQueueDescribeValidator),
