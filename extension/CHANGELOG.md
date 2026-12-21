@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.2 (21 Dec 2026)
+
+- MJ Queue: added a prominent "Hide done · N" toggle in the Threads header (and a compact "N done threads hidden · Show" bar at the bottom of the list when active) so finished threads can be hidden out of the way and brought back in one click.
+
 ## 0.54.1 (16 Dec 2026)
 
 - The dock passes the selected world to Quick Edit. Grow and Describe read local notes by the exact world key. Film notes stay out of 3D and Art Deco.

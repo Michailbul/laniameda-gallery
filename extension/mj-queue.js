@@ -160,6 +160,16 @@
     return threadGroups(batches, scope).flatMap((group) => group.threads.map((thread) => thread.batchKey));
   }
 
+  function threadCounts(batches) {
+    let open = 0;
+    let done = 0;
+    for (const batch of batches || []) {
+      if (left(batch) > 0) open += 1;
+      else done += 1;
+    }
+    return { open, done, all: open + done };
+  }
+
   const FILTERS = {
     open: isOpen,
     sent: (item) => item.status === "sent",
@@ -904,7 +914,7 @@
     PACING, pacing, rateFromHistory,
     recount,
     nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines, adoptScore,
-    threadName, threadGroups, threadOrder, projectOf, filterItems, filterCounts, requeueTargets, threadPromptTargets, worldLabel,
+    threadName, threadGroups, threadOrder, threadCounts, projectOf, filterItems, filterCounts, requeueTargets, threadPromptTargets, worldLabel,
     stylizeOf, withStylize, threadStylize,
     paramOf, withParam, isRaw, withRaw, isHd, withHd, cleanParamValue, threadParams, applyThreadParams,
     parseParamFlags, withoutParamFlag, withoutParamFlags, threadParamFlags, dropThreadParam,

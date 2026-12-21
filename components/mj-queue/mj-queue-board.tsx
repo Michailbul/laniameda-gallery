@@ -31,6 +31,33 @@ type Thread = Batch & { threadId: string; left: number };
 const RAIL_ONLY = "\u0001";
 const THREAD_PARAM = "thread";
 const NO_WORLD = "_none";
+const SCOPE_KEY = "lm-mjq-scope";
+const scopeListeners = new Set<() => void>();
+const readStoredScope = (): "open" | "all" => {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "open";
+  } catch {
+    return "open";
+  }
+};
+const writeStoredScope = (next: "open" | "all") => {
+  try { localStorage.setItem(SCOPE_KEY, next); } catch { /* private window */ }
+  for (const notify of scopeListeners) notify();
+};
+function useQueueScope(): "open" | "all" {
+  return useSyncExternalStore(
+    (notify) => {
+      scopeListeners.add(notify);
+      window.addEventListener("storage", notify);
+      return () => {
+        scopeListeners.delete(notify);
+        window.removeEventListener("storage", notify);
+      };
+    },
+    readStoredScope,
+    () => "open",
+  );
+}
 
 const STATUS_LABEL: Record<Item["status"], string> = {
   queued: "To send",
@@ -125,7 +152,7 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
   const rail = useQuery(api.mjQueue.listQueue, isAuthenticated ? { ownerUserId, batch: RAIL_ONLY, ...(worldKey ? { world: worldKey } : {}) } : "skip");
   const worlds = useQuery(api.worlds.listWorlds, isAuthenticated && !worldKey ? { ownerUserId } : "skip");
   const [selected, setSelected] = useState<string | null>(readThreadParam);
-  const [scope, setScope] = useState<"open" | "all">("open");
+  const scope = useQueueScope();
   const [worldFilter, setWorldFilter] = useState<string | null>(null);
   // The page's sticky bar changes height (world chips, wrapping counts): the
   // rail and the thread header stick under its measured height.
@@ -151,14 +178,21 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
   const threads = useMemo<Thread[]>(() => (rail?.batches ?? []).map((batch) => ({
     ...batch, threadId: threadIdOf(batch.batchKey), left: batch.queued + batch.injected,
   })), [rail]);
-  const openCount = threads.filter((thread) => thread.left > 0).length;
-  const effectiveScope = scope === "open" && openCount === 0 ? "all" : scope;
-  const shown = threads.filter((thread) =>
-    (effectiveScope === "all" || thread.left > 0) &&
-    (!worldFilter || (thread.worldKey ?? NO_WORLD) === worldFilter));
+  const worldThreads = worldFilter ? threads.filter((thread) => (thread.worldKey ?? NO_WORLD) === worldFilter) : threads;
+  const openCount = worldThreads.filter((thread) => thread.left > 0).length;
+  const doneCount = worldThreads.length - openCount;
+  const shown = worldThreads.filter((thread) => scope === "all" || thread.left > 0);
 
   const picked = selected ? threads.find((thread) => thread.threadId === selected) : undefined;
   const active = picked ?? (wide ? shown[0] : undefined);
+
+  const setScope = (next: "open" | "all") => {
+    writeStoredScope(next);
+    if (next === "open" && picked && picked.left === 0) {
+      setSelected(null);
+      writeThreadParam(null);
+    }
+  };
 
   // The open thread rides in the address (?thread=thr-…) so an agent can link it.
   useEffect(() => {
@@ -175,7 +209,10 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
   };
 
   const totals = threads.reduce((sum, thread) => sum + thread.left, 0);
-  const chipWorlds = [...new Set(threads.map((thread) => thread.worldKey ?? NO_WORLD))];
+  const chipSource = scope === "open"
+    ? threads.filter((thread) => thread.left > 0 || (worldFilter !== null && (thread.worldKey ?? NO_WORLD) === worldFilter))
+    : threads;
+  const chipWorlds = [...new Set(chipSource.map((thread) => thread.worldKey ?? NO_WORLD))];
 
   // Rail groups: by world on the all-worlds page, one flat list in a world, and inside a world by project
   // (the first part of the label, "HEEL · the kitchen", shared by two or more threads of that world).
@@ -245,8 +282,8 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
         <div className={`mjq-body${showThread && !wide ? " is-thread" : ""}`}>
           {showRail && <nav className="mjq-rail" aria-label="Threads">
             <div className="mjq-seg" role="tablist" aria-label="Which threads">
-              <button type="button" role="tab" aria-selected={effectiveScope === "open"} disabled={openCount === 0} onClick={() => setScope("open")}>To send {openCount}</button>
-              <button type="button" role="tab" aria-selected={effectiveScope === "all"} onClick={() => setScope("all")}>All {threads.length}</button>
+              <button type="button" role="tab" aria-selected={scope === "open"} onClick={() => setScope("open")}>To send {openCount}</button>
+              <button type="button" role="tab" aria-selected={scope === "all"} onClick={() => setScope("all")}>All {worldThreads.length}</button>
             </div>
             {groups.map((group) => <div key={group.key} className="mjq-group">
               {group.name && <div className="mjq-group-name">{group.name}</div>}
@@ -264,7 +301,18 @@ export function MjQueueBoard({ ownerUserId, worldKey, worldName, standalone = fa
                 </button>;
               })}
             </div>)}
-            {shown.length === 0 && <p className="mjq-empty">No thread here yet.</p>}
+            {shown.length === 0 ? (
+              scope === "open" && doneCount > 0 ? (
+                <div className="mjq-empty">
+                  All {doneCount} thread{doneCount === 1 ? "" : "s"} already run.{" "}
+                  <button type="button" className="mjq-done-link" onClick={() => setScope("all")}>Show done</button>
+                </div>
+              ) : <p className="mjq-empty">No thread here yet.</p>
+            ) : scope === "open" && doneCount > 0 ? (
+              <button type="button" className="mjq-done-foot" onClick={() => setScope("all")}>
+                {doneCount} done thread{doneCount === 1 ? "" : "s"} hidden · Show
+              </button>
+            ) : null}
           </nav>}
           {showThread && active && <ThreadView key={active.batchKey} ownerUserId={ownerUserId} thread={active}
             worldName={nameOf(active.worldKey)} showWorld={!worldKey} onBack={wide ? undefined : () => open(null)}
@@ -548,6 +596,10 @@ const CSS = `
 .mjq-state{display:grid;place-items:center;gap:6px;padding:72px 16px;text-align:center;font:600 10px/1.8 var(--lm-font);letter-spacing:.14em;text-transform:uppercase;color:var(--lm-text-ghost)}
 .mjq-state b{display:block;font:800 22px/1.1 var(--lm-font-display);letter-spacing:-.01em;color:var(--lm-text-secondary)}
 .mjq-empty{padding:28px 4px;font:600 10px/1.6 var(--lm-font);letter-spacing:.14em;text-transform:uppercase;color:var(--lm-text-ghost)}
+.mjq-done-link{padding:0;border:0;background:none;color:var(--lm-text-primary);font:700 10px/1.6 var(--lm-font);letter-spacing:.14em;text-transform:uppercase;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.mjq-done-foot{margin-top:8px;padding:9px 10px;width:100%;border:1px dashed var(--lm-border-strong);border-radius:var(--lm-radius);background:none;cursor:pointer;
+  font:600 9.5px/1.2 var(--lm-font);letter-spacing:.12em;text-transform:uppercase;color:var(--lm-text-ghost);text-align:center}
+.mjq-done-foot:hover{color:var(--lm-text-primary);border-color:var(--lm-text-tertiary)}
 
 .mjq-body{display:block;padding:8px 12px 0}
 @media (min-width:820px){.mjq-body{display:grid;grid-template-columns:var(--mjq-rail) minmax(0,1fr);gap:24px;padding:12px 24px 0;align-items:start}}

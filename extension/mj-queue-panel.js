@@ -1293,25 +1293,61 @@
     return { head, collapsed };
   }
 
+  function setScope(next) {
+    state.scope = next === "open" ? "open" : "all";
+    remember({ [KEYS.scope]: state.scope });
+    if (state.scope === "open" && state.wide) {
+      const visible = railOrder();
+      if (visible.length && !visible.includes(state.batchKey)) {
+        state.batchKey = visible[0];
+        remember({ [KEYS.batch]: state.batchKey });
+        void refresh({ quiet: true });
+      }
+    }
+    render();
+  }
+
   function renderRail(box) {
     if (state.archive.open) {
       renderArchive(box);
       return;
     }
+    const counts = H().threadCounts(state.batches);
+    const hidingDone = state.scope === "open";
     const head = el("div", "mjq-row mjq-head");
-    head.append(
-      el("span", "mjq-label", "Threads"),
-      button(state.scope === "open" ? "Open only" : "All threads", "mjq-btn--ghost", () => {
-        state.scope = state.scope === "open" ? "all" : "open";
-        remember({ [KEYS.scope]: state.scope });
-        render();
-      }, state.scope === "open" ? "Showing only threads with prompts to send; finished ones are hidden. Click to show every thread." : "Showing every thread, finished ones below. Click to hide finished ones."),
-      button("Archive", "mjq-btn--ghost", toggleArchive, "Deleted threads, kept with their history. Restore one from there."),
-    );
+    head.appendChild(el("span", "mjq-label mjq-grow", "Threads"));
+    if (counts.done > 0 || hidingDone) {
+      const label = hidingDone
+        ? (counts.done ? `Done hidden · ${counts.done}` : "Hide done")
+        : `Hide done · ${counts.done}`;
+      const toggle = button(
+        label,
+        `mjq-btn--small mjq-scope${hidingDone ? " mjq-scope--on" : ""}`,
+        () => setScope(hidingDone ? "all" : "open"),
+        hidingDone
+          ? `${counts.done} finished thread${counts.done === 1 ? "" : "s"} hidden. Click to show them again.`
+          : `Hide ${counts.done} thread${counts.done === 1 ? "" : "s"} where every prompt is already run.`,
+      );
+      toggle.setAttribute("aria-pressed", String(hidingDone));
+      head.appendChild(toggle);
+    }
+    head.appendChild(button("Archive", "mjq-btn--ghost mjq-btn--small", toggleArchive, "Deleted threads, kept with their history. Restore one from there."));
     box.appendChild(head);
     const { pinned, worlds } = railGroups();
-    if (state.loading) box.appendChild(el("p", "mjq-empty", "Loading the queue…"));
-    else if (!pinned.length && !worlds.length) box.appendChild(el("p", "mjq-empty", state.batches.length ? "Every thread is sent." : "No threads yet. Agents add them in the gallery."));
+    if (state.loading) {
+      box.appendChild(el("p", "mjq-empty", "Loading the queue…"));
+    } else if (!pinned.length && !worlds.length) {
+      if (hidingDone && counts.done > 0) {
+        const empty = el("div", "mjq-empty-box");
+        empty.append(
+          el("p", "mjq-empty", `All ${counts.done} thread${counts.done === 1 ? "" : "s"} already run.`),
+          button(`Show done (${counts.done})`, "mjq-btn--small", () => setScope("all"), "Show finished threads again"),
+        );
+        box.appendChild(empty);
+      } else {
+        box.appendChild(el("p", "mjq-empty", "No threads yet. Agents add them in the gallery."));
+      }
+    }
     if (pinned.length) {
       const left = pinned.reduce((sum, thread) => sum + thread.left, 0);
       const { head: ph, collapsed } = groupHead("__pinned", "Pinned", `${pinned.length} · ${left} to send`);
@@ -1325,6 +1361,14 @@
       if (isPinnedWorld(group.key || group.worldKey)) gh.classList.add("mjq-ghead--pinned");
       box.appendChild(gh);
       if (!collapsed) for (const thread of group.threads) box.appendChild(threadRow(thread));
+    }
+    if (hidingDone && counts.done > 0 && (pinned.length || worlds.length)) {
+      box.appendChild(button(
+        `${counts.done} done thread${counts.done === 1 ? "" : "s"} hidden · Show`,
+        "mjq-btn--ghost mjq-hidden-done",
+        () => setScope("all"),
+        "Show finished threads in the list again",
+      ));
     }
   }
 

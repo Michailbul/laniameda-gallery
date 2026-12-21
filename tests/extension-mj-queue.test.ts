@@ -10,6 +10,7 @@ type QueueApi = {
   threadName: (batch: Batch) => string;
   threadGroups: (batches: Batch[], scope?: string) => { label: string; left: number; threads: (Batch & { name: string; left: number; done: boolean })[] }[];
   threadOrder: (batches: Batch[], scope?: string) => string[];
+  threadCounts: (batches: Batch[]) => { open: number; done: number; all: number };
   filterItems: (items: { id: string; status: string }[], filter: string, activeId?: string | null) => { id: string }[];
   filterCounts: (items: { id: string; status: string }[]) => Record<string, number>;
   requeueTargets: (items: { id: string; status: string; requeuedFrom?: string }[]) => { id: string }[];
@@ -101,6 +102,8 @@ describe("extension Midjourney queue helpers", () => {
     expect(groups[0].left).toBe(14);
     expect(api().threadGroups(batches, "open")[0].threads.map((thread) => thread.name)).toEqual(["hand", "airship"]);
     expect(api().threadOrder(batches, "open")).toEqual(["dear annete · hand", "dear annete · airship", "andromeda · kitchen"]);
+    expect(api().threadCounts(batches)).toEqual({ open: 3, done: 1, all: 4 });
+    expect(api().threadCounts([batch("Only skipped", "dear-annete", { total: 2, skipped: 2 }, 1), batch("In bar", "dear-annete", { total: 1, injected: 1 }, 2)])).toEqual({ open: 1, done: 1, all: 2 });
   });
 
   test("a shared label prefix becomes a project group inside its world", () => {
