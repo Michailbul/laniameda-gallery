@@ -102,7 +102,49 @@
     return lines >= min ? lines : 0;
   }
 
-  globalScope.SaveToGalleryMjRerun = { isChipText, besideJob, isJobPicture, onCurrentVersion, rerunCommand, linesThatFit };
+  // Reconstructs a usable command from a job row's visible text and chips when
+  // /api/job-status and the React fiber read both come back empty.
+  function chipToFlag(text) {
+    const value = space(text);
+    if (!value) return "";
+    if (/^(raw|hd|tile|draft|relax|fast|turbo)$/i.test(value)) return `--${value.toLowerCase()}`;
+    const vf = CHIP_VALUE_FIRST.exec(value);
+    if (vf) {
+      const amount = vf[1].replace(/\s+/g, "");
+      const rawKey = vf[2].toLowerCase();
+      const map = { aspect: "ar", strength: "stylize", weirdness: "weird", variety: "chaos", quality: "q", version: "v", style: "sref", styles: "sref" };
+      const key = map[rawKey] || rawKey;
+      if (key === "sref") return "";
+      return `--${key} ${amount}`;
+    }
+    const kf = /^(ar|aspect|chaos|stylize|weird|raw|hd|sw|sv|seed|v|version|niji|draft|exp|tile|quality|iw|relax|fast|turbo)(?:\s+(.+))?$/i.exec(value);
+    if (!kf) return "";
+    const key = kf[1].toLowerCase();
+    const arg = space(kf[2] || "");
+    if (!arg) return /^(raw|hd|tile|draft|relax|fast|turbo)$/i.test(key) ? `--${key}` : "";
+    return `--${key === "aspect" ? "ar" : key === "version" ? "v" : key} ${arg}`;
+  }
+
+  function commandFromTextAndChips(promptText, chipTexts = []) {
+    const words = space(promptText);
+    if (!words) return "";
+    const flags = [];
+    const seen = new Set();
+    for (const chip of chipTexts || []) {
+      const flag = chipToFlag(chip);
+      if (!flag) continue;
+      const key = flag.split(/\s+/)[0].toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      flags.push(flag);
+    }
+    return flags.length ? `${words} ${flags.join(" ")}` : words;
+  }
+
+  globalScope.SaveToGalleryMjRerun = {
+    isChipText, besideJob, isJobPicture, onCurrentVersion, rerunCommand, linesThatFit,
+    chipToFlag, commandFromTextAndChips,
+  };
 
   // ── The page ──
 
@@ -121,12 +163,13 @@
 
   const STORE = { moodboard: "stgRerunMoodboard", sref: "stgRerunSref", random: "stgRandom" };
   const WORLD_KEY = "stgMoodboardWorld";
+  const QUEUE_WORLD_KEY = "stgMjqWorld";
   const HOST_ATTR = "data-stg-rerun";
   const cleanups = [];
-  // random: the shared level and locks (mj-randomize.js), the same as the dock's ⌥R.
-  const settings = { moodboard: true, sref: "keep", world: "", random: { level: "mix", locks: {} } };
+  // random: the shared level and locks (mj-randomize.js).
+  const settings = { moodboard: true, sref: "keep", world: "", queueWorld: "", random: { level: "mix", locks: {} } };
   const Rz = () => globalScope.SaveToGalleryRandomize;
-  const cache = { pool: new Map(), srefs: new Map() };
+  const cache = { pool: new Map(), srefs: new Map(), worlds: null };
   // One request per world at a time, however many bars ask.
   const inflight = new Map();
   const once = (key, run) => {
@@ -159,7 +202,7 @@
   function readStore() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get([STORE.moodboard, STORE.sref, STORE.random, WORLD_KEY], (stored) => resolve(stored || {}));
+        chrome.storage.local.get([STORE.moodboard, STORE.sref, STORE.random, WORLD_KEY, QUEUE_WORLD_KEY], (stored) => resolve(stored || {}));
       } catch {
         resolve({});
       }
@@ -174,13 +217,35 @@
     }
   }
 
-  // The world's profiles and moodboards (the dock's list), kept 5 minutes.
+  function activeWorld() {
+    return settings.world || settings.queueWorld || "";
+  }
+
+  // Gallery worlds for the inline world picker, kept 5 minutes.
+  async function worldsOf() {
+    if (cache.worlds && Date.now() - cache.worlds.at < 300000) return cache.worlds.value;
+    const res = await once("worlds", () => send({ action: "listMoodboards" }));
+    if (!res || res.ok === false || !Array.isArray(res.worlds)) return cache.worlds?.value || [];
+    const value = res.worlds
+      .filter((entry) => entry && entry.key)
+      .map((entry) => ({ key: String(entry.key), name: space(entry.name || entry.key) }));
+    cache.worlds = { at: Date.now(), value };
+    return value;
+  }
+
+  // The world's profiles and moodboards, kept 5 minutes.
   async function poolOf(world) {
     if (!world) return null;
     const hit = cache.pool.get(world);
     if (hit && Date.now() - hit.at < 300000) return hit.value;
     const res = await once(`pool:${world}`, () => send({ action: "listMoodboards", world }));
-    if (!res || res.ok === false) return null;
+    if (!res || res.ok === false) return { error: String(res?.error || "Could not load the world's profiles and moodboards.") };
+    if (Array.isArray(res.worlds) && res.worlds.length) {
+      cache.worlds = {
+        at: Date.now(),
+        value: res.worlds.filter((entry) => entry && entry.key).map((entry) => ({ key: String(entry.key), name: space(entry.name || entry.key) })),
+      };
+    }
     const value = globalScope.SaveToGalleryMjQueue?.poolFromMoodboards?.(res) || { profiles: [], boards: [], names: {} };
     cache.pool.set(world, { at: Date.now(), value });
     return value;
@@ -221,21 +286,28 @@
     area.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  // The job's full command, as the save widget reads it (job status, then the page).
+  // The job's full command, as the save widget reads it (job status, then the
+  // page world, then the visible prompt and chips in the row as a fallback).
   async function commandOf(row) {
     const mj = globalScope.SaveToGalleryMidjourney;
-    if (!mj?.collectSaveMetadata || !row.imageUrl) return "";
-    try {
-      const collected = await mj.collectSaveMetadata({
-        imageUrl: row.imageUrl,
-        pageUrl: location.href,
-        lightboxRoot: null,
-        readPageJob: (jobId) => send({ action: "readMidjourneyPageJob", jobId }),
-      });
-      return space(collected?.promptText || "");
-    } catch {
-      return "";
+    if (mj?.collectSaveMetadata && row.imageUrl) {
+      try {
+        const collected = await mj.collectSaveMetadata({
+          imageUrl: row.imageUrl,
+          pageUrl: location.href,
+          lightboxRoot: null,
+          readPageJob: (jobId) => send({ action: "readMidjourneyPageJob", jobId }),
+        });
+        const full = space(collected?.promptText || "");
+        if (full) return full;
+      } catch {
+        // fall through to DOM fallback
+      }
     }
+    const text = space(row.text?.textContent || "");
+    if (!text) return "";
+    const chipNodes = row.root ? chipsIn(row.root) : [];
+    return commandFromTextAndChips(text, chipNodes.map((node) => node.textContent || ""));
   }
 
   // ── Finding the job rows ──
@@ -363,7 +435,9 @@
     select.pill{flex:0 1 auto;min-width:96px;appearance:none;-webkit-appearance:none;padding:0 22px 0 10px;max-width:220px;text-overflow:ellipsis;overflow:hidden;background-image:linear-gradient(45deg,transparent 50%,rgba(255,244,234,.55) 50%),linear-gradient(135deg,rgba(255,244,234,.55) 50%,transparent 50%);background-position:calc(100% - 12px) 12px,calc(100% - 8px) 12px;background-size:4px 4px;background-repeat:no-repeat}
     select.pill option{background:#191919;color:#FFF4EA;text-transform:none}
     select.pill.on{border-color:rgba(232,168,56,.55);color:#FFF4EA}
-    .world{flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font:700 9.5px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,244,234,.38);padding:0 4px;white-space:nowrap}
+    select.world{min-width:88px;max-width:160px}
+    select.world.on{border-color:rgba(121,183,145,.55);color:#FFF4EA}
+    select.world.need{border-color:#F26157;color:#FFF4EA}
     .note{position:absolute;left:0;bottom:calc(100% + 6px);z-index:2;width:max-content;max-width:min(360px,80vw);box-sizing:border-box;padding:7px 10px;border:1px solid rgba(255,244,234,.12);border-radius:10px;background:#191919;box-shadow:0 8px 22px rgba(10,8,5,.7);font:600 11px/1.35 Inter,sans-serif;color:rgba(255,244,234,.72);overflow-wrap:anywhere}
     .note b{color:#FFF4EA;font-weight:700}
     .note.warn{color:#E8A838}
@@ -412,6 +486,31 @@
     select.title = "Style reference for the rerun: the job's own, none, a random one of the world's styles, or one named sref from the world's styles and presets.";
   }
 
+  function worldOptions(select, worlds) {
+    const current = activeWorld();
+    const list = Array.isArray(worlds) ? worlds : [];
+    const options = [["", current ? "World…" : "Pick world…"]];
+    const seen = new Set();
+    for (const entry of list) {
+      if (!entry || !entry.key || seen.has(entry.key)) continue;
+      seen.add(entry.key);
+      options.push([entry.key, entry.name || worldName(entry.key)]);
+    }
+    if (current && !seen.has(current)) options.push([current, worldName(current)]);
+    select.replaceChildren(...options.map(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+    select.value = current || "";
+    select.classList.toggle("on", Boolean(current));
+    select.classList.toggle("need", !current);
+    select.title = current
+      ? `World: ${worldName(current)}. Switch worlds to mix in another world's moodboards, profiles and srefs.`
+      : "Pick a world whose moodboards, profiles and srefs are mixed in.";
+  }
+
   function paintAll() {
     for (const host of hosts) host.__paint?.();
   }
@@ -428,7 +527,7 @@
         <button class="pill params" type="button"></button>
         <button class="pill lock" type="button"><span class="t"></span></button>
         <select class="pill sref" aria-label="Style reference"></select>
-        <span class="world"></span>
+        <select class="pill world" aria-label="World"></select>
         <div class="note" aria-live="polite"></div>
       </div>`;
     const go = shadow.querySelector(".go");
@@ -452,6 +551,7 @@
     }
     host.__paint = () => {
       const R = Rz();
+      const world = activeWorld();
       const level = R ? R.levelOf(settings.random.level) : "mix";
       const info = R ? R.LEVELS.find((entry) => entry.key === level) : null;
       params.textContent = R?.paramLabel(settings.random.params);
@@ -459,18 +559,23 @@
       params.classList.toggle("on", Boolean(settings.random.params));
       lvl.dataset.level = level;
       lvl.querySelector("b").textContent = info ? info.label : "MB+P";
-      lvl.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: MB → P → MB+P → WILD. The same level drives the dock's ⌥R.`;
-      const locked = R ? R.locksOf(settings.random, settings.world) : [];
+      lvl.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: MB → P → MB+P → WILD.`;
+      const locked = R ? R.locksOf(settings.random, world) : [];
       lock.classList.toggle("on", locked.length > 0);
       lock.querySelector(".t").textContent = locked.length ? `Locked ${locked.length}` : "Lock";
-      const names = cache.pool.get(settings.world)?.value?.names || {};
+      const names = cache.pool.get(world)?.value?.names || {};
       lock.title = locked.length
         ? `Always in the mix: ${locked.map((code) => names[code] || code).join(" + ")}. Click to unlock.`
         : "Lock this job's profiles and moodboards: they stay in every rerun, and the level randomizes around them. Click again to unlock.";
-      worldEl.textContent = settings.world ? worldName(settings.world) : "Pick a world in the dock";
-      worldEl.title = "The world whose profiles, moodboards and srefs are mixed in: the moodboard dock's world.";
-      void srefsOf(settings.world).then((srefs) => srefOptions(select, srefs));
+      worldOptions(worldEl, cache.worlds?.value || []);
+      void worldsOf().then((worlds) => worldOptions(worldEl, worlds));
+      void srefsOf(world).then((srefs) => srefOptions(select, srefs));
     };
+    worldEl.addEventListener("change", () => {
+      settings.world = worldEl.value;
+      writeStore({ [WORLD_KEY]: settings.world });
+      paintAll();
+    });
     params.addEventListener("click", () => {
       settings.random = { ...settings.random, params: Rz().nextParams(settings.random.params) };
       writeStore({ [STORE.random]: settings.random });
@@ -486,9 +591,13 @@
     lock.addEventListener("click", async () => {
       const R = Rz();
       if (!R) return;
-      if (!settings.world) return say("Pick a world in the moodboard dock first: locks are kept per world.", true);
-      if (R.locksOf(settings.random, settings.world).length) {
-        settings.random = R.withLocks(settings.random, settings.world, []);
+      const world = activeWorld();
+      if (!world) {
+        worldEl.focus();
+        return say("Pick a world in the bar first: locks are kept per world.", true);
+      }
+      if (R.locksOf(settings.random, world).length) {
+        settings.random = R.withLocks(settings.random, world, []);
         writeStore({ [STORE.random]: settings.random });
         paintAll();
         return say("Unlocked: the level randomizes everything again.");
@@ -496,10 +605,11 @@
       const command = await commandOf(row);
       const codes = R.codesIn(command);
       if (!codes.length) return say("This job has no profile or moodboard to lock.", true);
-      settings.random = R.withLocks(settings.random, settings.world, codes);
+      settings.random = R.withLocks(settings.random, world, codes);
       writeStore({ [STORE.random]: settings.random });
       paintAll();
-      const names = (await poolOf(settings.world))?.names || {};
+      const pool = await poolOf(world);
+      const names = pool?.names || {};
       say(`Locked: ${codes.map((code) => `<b>${escapeHtml(names[code] || code)}</b>`).join(" + ")}. Every rerun keeps them.`);
     });
     select.addEventListener("change", () => {
@@ -514,24 +624,40 @@
     });
     host.__run = async () => {
       if (go.disabled) return;
+      const R = Rz();
+      if (!R) return say("Randomizer not loaded. Reload the page.", true);
       const random = settings.random;
       const onlyParams = random.params === "only";
-      if (!onlyParams && !settings.world) return say("Pick a world in the moodboard dock first.", true);
+      let world = activeWorld();
+      if (!onlyParams && !world) {
+        const stored = await readStore();
+        settings.world = String(stored[WORLD_KEY] || "");
+        settings.queueWorld = String(stored[QUEUE_WORLD_KEY] || "");
+        world = activeWorld();
+      }
+      if (!onlyParams && !world) {
+        void worldsOf().then((worlds) => worldOptions(worldEl, worlds));
+        say("Pick a world in the bar first.", true);
+        setTimeout(() => worldEl.focus(), 0);
+        return;
+      }
       const area = findTextarea();
       if (!area) return say("No Imagine bar on this page. Open Create.", true);
+      const triggerBtn = host.__trigger?.shadowRoot?.querySelector("button");
       go.disabled = true;
+      if (triggerBtn) triggerBtn.disabled = true;
       go.querySelector("span").textContent = "Reading…";
       try {
-        const [command, pool, srefs] = await Promise.all([commandOf(row), onlyParams ? null : poolOf(settings.world), onlyParams ? [] : srefsOf(settings.world)]);
+        const [command, pool, srefs] = await Promise.all([commandOf(row), onlyParams ? null : poolOf(world), onlyParams ? [] : srefsOf(world)]);
         if (!command) return say("Could not read this job's prompt. Open the job once, then try again.", true);
-        if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) return say(`No profiles or moodboards in ${worldName(settings.world)} yet.`, true);
-        const R = globalScope.SaveToGalleryRandomize;
+        if (!onlyParams && pool?.error) return say(escapeHtml(pool.error), true);
+        if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) return say(`No profiles or moodboards in ${worldName(world)} yet. Pick another world.`, true);
         const out = rerunCommand({
           command, pool, srefs, sref: settings.sref, R, paramMode: random.params,
-          level: R.levelOf(random.level), locks: R.locksOf(random, settings.world),
+          level: R.levelOf(random.level), locks: R.locksOf(random, world),
         });
         if (onlyParams && out.command === command) return say("This job has no numeric style settings to vary.", true);
-        if (!out.mix.codes.length && !onlyParams) return say("No compatible profiles or moodboards available.", true);
+        if (!out.mix.codes.length && !onlyParams) return say("No compatible profiles or moodboards available. Check the level or world.", true);
         writeBar(area, out.command);
         area.focus();
         area.setSelectionRange(area.value.length, area.value.length);
@@ -544,8 +670,11 @@
         const srefLine = out.sref ? ` · sref <b>${escapeHtml(out.sref.label || out.sref.code)}</b>` : settings.sref === "none" ? " · no sref" : "";
         const levelName = R.LEVELS.find((entry) => entry.key === R.levelOf(settings.random.level))?.label || "";
         say(`${levelName} · in the bar: ${parts.join(" + ") || "no profile"}${srefLine}. Press Enter to run it.`);
+      } catch (err) {
+        say(escapeHtml(err?.message || "Could not rerun this job."), true);
       } finally {
         go.disabled = false;
+        if (triggerBtn) triggerBtn.disabled = false;
         go.querySelector("span").textContent = "Rerun random";
       }
     };
@@ -727,10 +856,12 @@
 
   function showPanel(host) {
     const trigger = host.__trigger;
-    if (!trigger || !trigger.isConnected) return;
+    let at = trigger && trigger.isConnected ? trigger.getBoundingClientRect() : null;
+    if (at && (at.width > 0 || at.height > 0)) host.__lastRect = at;
+    else at = host.__lastRect || null;
+    if (!at) return;
     host.__floating = true;
-    const at = trigger.getBoundingClientRect();
-    const width = Math.min(560, globalScope.innerWidth - 16);
+    const width = Math.min(640, globalScope.innerWidth - 16);
     host.style.cssText = `position:fixed;z-index:2147483000;max-width:${width}px;visibility:hidden`;
     const box = host.getBoundingClientRect();
     const left = Math.max(8, Math.min(at.left, globalScope.innerWidth - box.width - 8));
@@ -747,24 +878,26 @@
     const shadow = wrap.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${TRIGGER_CSS}</style><button type="button" aria-label="Rerun with a random profile">${DICE}<span>Random</span></button>`;
     const button = shadow.querySelector("button");
-    button.title = "Rerun random: this job's prompt in the Imagine bar with a random mix of the world's profiles and moodboards. Nothing is sent: press Enter. Hover for the level, lock and sref.";
+    button.title = "Rerun random: this job's prompt in the Imagine bar with a random mix of the world's profiles and moodboards. Nothing is sent: press Enter. Hover for the world, level, lock and sref.";
     let hideTimer = null;
     let pinnedUntil = 0;
-    const open = () => { clearTimeout(hideTimer); showPanel(host); };
+    const clearHide = () => clearTimeout(hideTimer);
+    const open = () => { clearHide(); showPanel(host); };
     const closeSoon = (ms = 260) => {
-      clearTimeout(hideTimer);
+      clearHide();
       hideTimer = setTimeout(() => {
         if (host.matches(":hover") || host.matches(":focus-within") || Date.now() < pinnedUntil) return closeSoon(400);
         hidePanel(host);
       }, ms);
     };
     host.__onSay = (ms) => { pinnedUntil = Date.now() + ms; open(); closeSoon(ms + 50); };
+    host.__clearHide = clearHide;
+    host.__closeSoon = closeSoon;
     if (!host.__floatBound) {
       host.__floatBound = true;
-      host.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+      host.addEventListener("mouseenter", () => host.__clearHide?.());
       host.addEventListener("mouseleave", () => host.__closeSoon?.());
     }
-    host.__closeSoon = closeSoon;
     wrap.addEventListener("mouseenter", open);
     wrap.addEventListener("mouseleave", () => closeSoon());
     button.addEventListener("focus", open);
@@ -890,6 +1023,7 @@
     if (area !== "local") return;
     let changed = false;
     if (changes[WORLD_KEY]) { settings.world = String(changes[WORLD_KEY].newValue || ""); changed = true; }
+    if (changes[QUEUE_WORLD_KEY]) { settings.queueWorld = String(changes[QUEUE_WORLD_KEY].newValue || ""); changed = true; }
     if (changes[STORE.moodboard]) { settings.moodboard = changes[STORE.moodboard].newValue !== false; changed = true; }
     if (changes[STORE.sref]) { settings.sref = String(changes[STORE.sref].newValue || "keep"); changed = true; }
     if (changes[STORE.random]) { settings.random = Rz()?.randomSettings(changes[STORE.random].newValue) || settings.random; changed = true; }
@@ -921,6 +1055,7 @@
 
   void readStore().then((stored) => {
     settings.world = String(stored[WORLD_KEY] || "");
+    settings.queueWorld = String(stored[QUEUE_WORLD_KEY] || "");
     settings.moodboard = stored[STORE.moodboard] !== false;
     settings.sref = String(stored[STORE.sref] || "keep");
     // No level saved yet: the old Moodboard switch decides (off = profiles only).
