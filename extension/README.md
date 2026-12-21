@@ -1,8 +1,8 @@
 # Save to Gallery (Chrome extension)
 
 Saves web captures, X posts, Midjourney frames and local files into the
-laniameda gallery, and works inside Midjourney: the moodboard dock, prompt
-packs and the prompt queue. Manifest V3, loaded unpacked.
+laniameda gallery, and works inside Midjourney: the prompt queue, quick edit,
+Grow, Describe, Rerun and Image agent. Manifest V3, loaded unpacked.
 
 ## Install
 
@@ -224,8 +224,7 @@ browser runs on, instead of a paid provider.
 ## Files
 
 `background.js` service worker (gallery calls), `content.js` save UI,
-`midjourney-adapter.js` Midjourney metadata, `moodboard-dock.js` the dock,
-`prompt-packs*.js` phrase packs, `mj-queue-compose.js` + `mj-queue.js` +
+`midjourney-adapter.js` Midjourney metadata, `mj-queue-compose.js` + `mj-queue.js` +
 `mj-queue.css` the queue, `mj-describe-hook.js` (page world: reads
 Midjourney's Describe answers) + `mj-describe.js` (keeps them) +
 `mj-describe-core.js` + `describe-panel.js` the describer, `mj-expand.js` Grow, `mj-randomize.js` profile mixes, `mj-fast-helper.js` fast edit. History: CHANGELOG.md.

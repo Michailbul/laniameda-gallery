@@ -8,7 +8,7 @@ import { join } from "node:path";
 // imagine?" in a box beside it. Every script that writes or reads the bar
 // must still find it, and must still find the older one.
 
-const FILES = ["mj-describe", "mj-expand", "mj-fast-helper", "mj-queue", "mj-rerun", "mj-quick-edit", "moodboard-dock"];
+const FILES = ["mj-describe", "mj-expand", "mj-fast-helper", "mj-queue", "mj-rerun", "mj-quick-edit"];
 
 type Area = { id: string; getAttribute: (name: string) => string | null };
 const area = (id: string, attrs: Record<string, string> = {}): Area => ({ id, getAttribute: (name) => attrs[name] ?? null });

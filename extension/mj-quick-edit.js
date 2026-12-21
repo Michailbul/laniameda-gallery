@@ -378,7 +378,6 @@
     }
     const before = { value: prompt, start: target.start, end: target.end };
     const next = selection ? prompt.slice(0, target.start) + text + prompt.slice(target.end) : text;
-    globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
     writeTextareaValue(area, next);
     const start = selection ? target.start : 0;
     const end = selection ? target.start + text.length : 0;
@@ -393,7 +392,6 @@
   function doUndo() {
     const area = findTextarea();
     if (!area || !undo) return;
-    globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
     writeTextareaValue(area, undo.value);
     area.setSelectionRange(undo.start, undo.end || undo.value.length);
     target = { kind: "bar", start: undo.start, end: undo.end, value: undo.value };
@@ -465,7 +463,6 @@
       const area = findTextarea();
       if (!area) return;
       undo = { value: area.value, start: 0, end: 0 };
-      globalScope.SaveToGalleryMoodboardDock?.holdSticky?.();
       writeTextareaValue(area, target.text);
       target = { kind: "bar", start: 0, end: 0, value: target.text };
       setLine(`<span>In the bar.</span><span class="sp"></span><button data-act="undo" type="button">Undo</button>`);

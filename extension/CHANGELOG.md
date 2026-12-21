@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.4 (21 Dec 2026)
+
+- Removed the Midjourney moodboard/profiles dock panel under the Imagine prompt bar (and its Dock keys editor in MJ settings). Open Midjourney tabs retire any previously injected dock automatically on update.
+
 ## 0.54.3 (21 Dec 2026)
 
 - Grow (`Story` move and system prompt): writes separate, unconnected standalone story scenes instead of trying to stretch one continuous multi-shot story across prompts (Midjourney drifts characters and locations across jobs).
