@@ -1,7 +1,7 @@
 // Grow. Point at any generated image on midjourney.com and press ⌥X: a card
 // opens beside that picture (never on it when there is room) and the picture
 // gets a coral ring, so it is clear which frame the writer sees. Pick a move
-// (1–9, 0, S, L: new angles, close-ups, wides, cast, props, a story in six beats,
+// (1–9, 0, S, L: new angles, close-ups, wides, cast, props, unconnected story scenes,
 // a world kit, cinematic scenes, cinematic locations, replay of the last
 // prompts, character sheets in the locked format, a location set) or type an idea and press Enter. The writer looks
 // at the picture and the prompt that made it and writes new prompts in the
@@ -36,7 +36,7 @@
     { key: "wide", label: "Wides", count: 6, hot: "3", hint: "The place: establishing wide, from the far end, full room or street, high, low, from afar." },
     { key: "cast", label: "Cast", count: 6, hot: "4", hint: "Six real-looking people who live in this world." },
     { key: "details", label: "Props", count: 6, hot: "5", hint: "Six objects of this world, each alone in the frame." },
-    { key: "story", label: "Story", count: 7, hot: "6", hint: "A short story from this frame: seven shots, ready as a thread." },
+    { key: "story", label: "Story", count: 7, hot: "6", hint: "Seven unconnected story scenes in this frame's look, each standing alone." },
     { key: "world", label: "World kit", count: 8, hot: "7", hint: "Eight frames that turn this picture into a world." },
     { key: "scene", label: "Cinematic scene", count: 7, hot: "8", hint: "Seven moments from a real film set in this world." },
     { key: "place", label: "Cinematic location", count: 7, hot: "9", hint: "Seven other places of this world, each an establishing wide." },

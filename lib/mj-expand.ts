@@ -2,7 +2,7 @@
 // midjourney.com, ⌥X, pick a move or say an idea). The writer sees the picture
 // and its prompt, keeps the look that is working (style words, codes and
 // params) and writes new shots: other angles, close-ups, wides, cast, props,
-// a story in six beats, a world kit. Client-safe helpers shared by the Convex
+// unconnected story scenes, a world kit. Client-safe helpers shared by the Convex
 // runner (convex/promptEditRunner.ts expand) and the extension route.
 //
 // The model writes words only. Codes and params are never its job: they are
@@ -68,8 +68,8 @@ export const EXPAND_PRESETS: ExpandPreset[] = [
   },
   {
     key: "story", label: "Story", count: 7,
-    hint: "A short story from this frame, seven shots, ready as a thread.",
-    brief: `Invent a short story this frame could be the first or the middle beat of. Give its one-sentence LOGLINE, then seven beats as seven shots with real shot variety: an establishing wide, a medium shot with action, a close-up, an insert, a reaction, the turning point, the closing image. The same people in every beat: repeat their wardrobe and hair words verbatim. One place family, one light logic (the hour may move on). Each TITLE is the beat in plain words.`,
+    hint: "Seven unconnected story scenes in this frame's look, each standing alone.",
+    brief: `Come up with a set of separate, unconnected stories—standalone scenes that belong to this frame's look and world. Do not write multiple prompts for one continuous story or force one cast or location across the set: Midjourney drifts characters and places across jobs, so every prompt must work on its own. Write seven distinct standalone scenes (different people, places and moments are welcome; they do not need to connect). Each scene holds a clear narrative moment, tension or turning point in a single frame. Vary shot sizes and camera distances across the set (wides, full shots, mediums, close-ups, inserts). Give a one-sentence LOGLINE naming the shared mood or world across the set. Each TITLE names that standalone scene in plain words.`,
   },
   {
     key: "world", label: "World kit", count: 8,
@@ -127,7 +127,8 @@ How the look is kept:
 - A look fades when its world and style words rotate. Repeat them; vary only the subject.
 - If the source prompt is short and plain, the codes carry the look: keep your prompts short and plain too, in the same voice and about the same length. Do not add style adjectives it did not have.
 - If there is no source prompt, open every prompt with one identical sentence that names the medium and rendering you see (film stock or render, paint, line, grain, palette), then the content.
-- Reuse the source prompt's own nouns for people, wardrobe, materials and place. A character keeps the exact same describing words in every prompt.
+- Reuse the source prompt's own nouns for materials, architecture and world details. Keep identical describing words for a person or place only when the move asks for multiple views of that exact subject or place (Angles, Close-ups, Sheet, Location); for stories and standalone scenes, do not force recurring characters or locations across prompts.
+- Standalone scenes, never one multi-prompt story: Midjourney starts every prompt from scratch and drifts characters, faces, clothes and locations across jobs. Do not write multiple prompts trying to tell one continuous story; invent separate, unconnected standalone scenes that share only this look and world.
 
 How Midjourney V8.2 reads:
 - It reads literally and weights the first words most. The grammatical subject of the first content sentence becomes the centre of the picture: lead with the person for a portrait, with the place for a wide.
@@ -164,6 +165,7 @@ export const GROW_LOCK = `GROW RULES THAT ALWAYS HOLD (they outrank anything abo
   Close-up and extreme close-up: the character or object fills the frame. Describe its surface in detail: skin and its lines, hair, the weave and folds of the fabric, embroidery and stitching, metal wear, ornament, how the light falls across it. Behind it, only soft shapes.
   Medium and full shots: the figure from the waist or the knees, or head to toe; the pose, the hands, what is within reach, the near background.
   Wide and establishing shots: the place leads. Describe the background, the architecture, the land and sky, the objects around, where the figures stand and how small they are. No fine texture on anything small in the frame.
+- Standalone scenes, never one multi-prompt story: Midjourney cannot hold character or location continuity across prompts—it drifts faces, outfits and places. For stories, never stretch one plot across multiple prompts. Invent separate, unconnected standalone scenes that share only this look and world; each prompt is one complete scene on its own.
 ${STANDALONE_VIEW_RULE}`;
 
 /** Grow's own system prompt, before the world's files and notes: what the extension shows and may replace. */
@@ -174,7 +176,7 @@ const ANSWER_FORM = (count: number, withLogline: boolean, withPlace = false) => 
   "SET: two to five plain words naming this set",
   "STYLE: the source prompt's style words, copied exactly, names included (no source prompt: the one style sentence you use for this set; a source with no style words: none)",
   "STYLE CHANGED: no (yes only when the art director asked for another style)",
-  withLogline ? "LOGLINE: the story in one sentence" : "",
+  withLogline ? "LOGLINE: one sentence naming the shared mood or world of these unconnected scenes" : "",
   withPlace ? "PLACE LINE: the fixed place sentence\nLIGHT LINE: the fixed light sentence" : "",
   `Then ${count} ${count === 1 ? "entry" : "entries"}, each as:`,
   "TITLE: three to six plain words naming the frame",

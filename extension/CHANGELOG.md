@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.3 (21 Dec 2026)
+
+- Grow (`Story` move and system prompt): writes separate, unconnected standalone story scenes instead of trying to stretch one continuous multi-shot story across prompts (Midjourney drifts characters and locations across jobs).
+
 ## 0.54.2 (21 Dec 2026)
 
 - MJ Queue: added a prominent "Hide done · N" toggle in the Threads header (and a compact "N done threads hidden · Show" bar at the bottom of the list when active) so finished threads can be hidden out of the way and brought back in one click.
