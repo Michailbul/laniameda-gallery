@@ -38,8 +38,9 @@
   // The account's pace is read at most this often (gentle reading).
   const RATE_MS = 30000;
   const WIDE_PX = 680;
-  // The dock's world (moodboard-dock.js), for Test on a prompt with no world.
+  // Shared world key with Midjourney's Rerun random bar, plus the active MJ Queue world.
   const DOCK_WORLD_KEY = "stgMoodboardWorld";
+  const QUEUE_WORLD_KEY = "stgMjqWorld";
   // "Sending…" never sticks: a page that reloads mid-send never answers.
   const SENDING_STALE_MS = 10000;
   const CREATE_URL = "https://www.midjourney.com/imagine";
@@ -268,6 +269,7 @@
       state.batchKey = railOrder()[0] || H().threadOrder(state.batches, "all")[0] || "";
       if (state.view === "thread" && !state.batchKey) state.view = "threads";
     }
+    syncQueueWorld(state.batches.find((batch) => batch.batchKey === state.batchKey)?.worldKey);
     if ((state.editingId || state.sliding || state.stylizing || state.applyingParams || state.rerun) && quiet) return;
     render();
   }
@@ -348,6 +350,15 @@
     });
   }
 
+  function syncQueueWorld(worldKey) {
+    const clean = space(worldKey);
+    if (!clean) return;
+    remember({ [QUEUE_WORLD_KEY]: clean });
+    void readLocal([DOCK_WORLD_KEY]).then((stored) => {
+      if (!space(stored[DOCK_WORLD_KEY])) remember({ [DOCK_WORLD_KEY]: clean });
+    });
+  }
+
   function listMoodboards(world) {
     return new Promise((resolve) => {
       try {
@@ -381,7 +392,8 @@
       bar = state.readback;
     }
     const batch = state.batches.find((entry) => entry.batchKey === state.batchKey);
-    const dock = String((await readLocal([DOCK_WORLD_KEY]))[DOCK_WORLD_KEY] || "");
+    const storedWorlds = await readLocal([DOCK_WORLD_KEY, QUEUE_WORLD_KEY]);
+    const dock = String(storedWorlds[DOCK_WORLD_KEY] || storedWorlds[QUEUE_WORLD_KEY] || "");
     state.varying = kind;
     state.message = `Making the ${VARIANT_WORD[kind].toLowerCase()} thread…`;
     render();
@@ -1099,6 +1111,7 @@
     state.rerun = null;
     if (state.chat.errorFor !== batchKey) state.chat.error = "";
     remember({ [KEYS.view]: "thread", [KEYS.batch]: batchKey });
+    syncQueueWorld(state.batches.find((batch) => batch.batchKey === batchKey)?.worldKey);
     render();
     root.querySelector(".mjq-main")?.scrollTo(0, 0);
     if (!state.wide) globalScope.scrollTo(0, 0);
@@ -2595,6 +2608,35 @@
       render();
     });
     chips.appendChild(addSelect);
+    const R = globalScope.SaveToGalleryRandomize;
+    const poolLook = lookOf().filter((entry) => entry.kind === "moodboard" || entry.kind === "profile");
+    if (R && poolLook.length) {
+      const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", () => {
+        const pool = {
+          profiles: poolLook.filter((entry) => entry.kind === "profile").map((entry) => entry.code),
+          boards: poolLook.filter((entry) => entry.kind === "moodboard").map((entry) => entry.code),
+          names: Object.fromEntries(poolLook.map((entry) => [entry.code, entry.name])),
+        };
+        const world = state.batches.find((batch) => batch.batchKey === state.batchKey)?.worldKey || "";
+        const mix = R.mixAt(pool, {
+          level: R.levelOf(state.random.level),
+          locks: R.locksOf(state.random, world),
+          current: activeCodes,
+          avoid: R.signature(activeCodes),
+        });
+        if (!mix?.codes?.length) {
+          draft.error = "No different moodboard/profile mix available at this level.";
+          render();
+          return;
+        }
+        v.clearProfiles = true;
+        v.droppedCodes = new Set();
+        v.addedCodes = [...mix.codes];
+        draft.error = "";
+        render();
+      }, `Roll a random moodboard/profile mix from this world (${R.LEVELS.find((entry) => entry.key === R.levelOf(state.random.level))?.label || "MB+P"} level)`);
+      chips.appendChild(randBtn);
+    }
     look.appendChild(chips);
     box.appendChild(look);
 

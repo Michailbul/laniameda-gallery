@@ -815,7 +815,7 @@
     if (!R) return { ok: false, error: "The randomizer is not loaded. Reload the extension." };
     const settings = R.randomSettings(io.random);
     const onlyParams = kind !== "test" && settings.params === "only";
-    if (!world && !onlyParams) return { ok: false, error: "Pick a world in the dock first." };
+    if (!world && !onlyParams) return { ok: false, error: "Pick a world first (open a world thread or choose one on the Rerun bar)." };
     const listed = onlyParams ? {} : await io.listMoodboards(world);
     if (!listed || listed.ok === false) return { ok: false, error: `Could not read the world's profiles. ${String((listed && listed.error) || "").slice(0, 100)}` };
     const pool = poolFromMoodboards(listed);
@@ -958,6 +958,7 @@
   const TRANSIENT = /message port closed|receiving end does not exist/i;
   const PANEL_BATCH_KEY = "stgMjqBatch";
   const DOCK_WORLD_KEY = "stgMoodboardWorld";
+  const QUEUE_WORLD_KEY = "stgMjqWorld";
   const compose = () => globalScope.SaveToGalleryMjQueueCompose;
 
   // The prompt put in the bar from the queue, while it is there:
@@ -1699,7 +1700,8 @@
       return;
     }
     showToast("Making the test thread…");
-    const dock = String((await readLocal([DOCK_WORLD_KEY]))[DOCK_WORLD_KEY] || "");
+    const storedWorlds = await readLocal([DOCK_WORLD_KEY, QUEUE_WORLD_KEY]);
+    const dock = String(storedWorlds[DOCK_WORLD_KEY] || storedWorlds[QUEUE_WORLD_KEY] || "");
     const res = await makeVariantThread({
       kind: "test",
       item: active && belongsToItem(value, active.item) ? active.item : null,

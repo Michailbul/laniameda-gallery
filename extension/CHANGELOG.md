@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.54.6 (21 Dec 2026)
+
+- **Rerun random fixed after moodboard dock removal:** Added an inline World picker right inside the Midjourney Create Rerun random bar, synced with the active MJ Queue thread's world so Random works out of the box without the old dock.
+- **Rerun random reliability:** Added a DOM prompt+chips fallback when Midjourney job metadata is unavailable, kept floating status/error feedback visible even if the hover row closes mid-request, fixed stale hover-close timers, and surfaced runtime errors instead of failing silently.
+- **Requeue / Adjust:** Added a one-click **Random mix** button in the Profiles row to roll a fresh moodboard + profile combination from the world.
+
 ## 0.54.5 (21 Dec 2026)
 
 - MJ Queue composer: block `nhwnqau` (`CINEMATIC`) alongside `n9iqix8` (`AndromedaCartoon`) and omit `--edit` attachments on `--v 9` with a clear warning.

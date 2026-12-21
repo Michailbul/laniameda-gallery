@@ -165,3 +165,47 @@ describe("rerun stays off picture grids", () => {
     expect(source).toMatch(/if \(!row \|\| !row\.chips\) continue;/);
   });
 });
+
+// 21 Dec 2026: moodboard dock removed in 0.54.4 — Rerun random owns its own
+// world selector, falls back to the active MJ Queue world, and survives hover-row
+// redraws and missing job-status metadata.
+describe("rerun random works without the removed moodboard dock", () => {
+  const rerunSource = readFileSync(join(import.meta.dir, "..", "extension", "mj-rerun.js"), "utf8");
+  const queueSource = readFileSync(join(import.meta.dir, "..", "extension", "mj-queue.js"), "utf8");
+  const panelSource = readFileSync(join(import.meta.dir, "..", "extension", "mj-queue-panel.js"), "utf8");
+  const fallback = g.SaveToGalleryMjRerun as unknown as {
+    chipToFlag(text: string): string;
+    commandFromTextAndChips(promptText: string, chips?: string[]): string;
+  };
+
+  test("bar renders an interactive world select and never references the deleted dock", () => {
+    expect(rerunSource).toContain('<select class="pill world" aria-label="World"></select>');
+    expect(rerunSource).not.toMatch(/Pick a world in the (moodboard )?dock/i);
+    expect(queueSource).not.toMatch(/Pick a world in the dock/i);
+  });
+
+  test("DOM fallback reconstructs prompt and chips (both flag-first and value-first)", () => {
+    expect(fallback.chipToFlag("16:9 AR")).toBe("--ar 16:9");
+    expect(fallback.chipToFlag("25 chaos")).toBe("--chaos 25");
+    expect(fallback.chipToFlag("600 strength")).toBe("--stylize 600");
+    expect(fallback.chipToFlag("9 v")).toBe("--v 9");
+    expect(fallback.chipToFlag("raw")).toBe("--raw");
+    expect(fallback.chipToFlag("hd")).toBe("--hd");
+    expect(fallback.chipToFlag("ar 4:5")).toBe("--ar 4:5");
+    expect(fallback.commandFromTextAndChips("Gothic cathedral in rain", ["16:9 AR", "600 strength", "raw", "9 v"])).toBe(
+      "Gothic cathedral in rain --ar 16:9 --stylize 600 --raw --v 9",
+    );
+  });
+
+  test("floating feedback survives hover row teardown and runtime errors surface cleanly", () => {
+    expect(rerunSource).toContain("host.__lastRect");
+    expect(rerunSource).toContain("host.__clearHide");
+    expect(rerunSource).toMatch(/catch \(err\) \{\s*say\(/);
+  });
+
+  test("MJ Queue panel syncs active world and offers Random mix in Requeue / Adjust", () => {
+    expect(panelSource).toContain("syncQueueWorld");
+    expect(panelSource).toContain('"stgMjqWorld"');
+    expect(panelSource).toContain('"Random mix"');
+  });
+});
