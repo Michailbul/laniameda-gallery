@@ -6,7 +6,7 @@ import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
 import { resolveWorld } from "./worldCore";
 import { mjQueueDescribeValidator, mjQueueItemFields, mjQueueRefValidator, mjQueueStatusValidator } from "./mjQueueValidators";
-import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, composeMjCommand, threadIdOf } from "../lib/mj-queue";
+import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, composeMjCommand, pinnedVersion, threadIdOf } from "../lib/mj-queue";
 import { versionedParams } from "../lib/mj-version";
 
 // Midjourney prompt queue. Agents queue prompts with their references set;
@@ -38,6 +38,8 @@ const itemInput = v.object({
   params: v.optional(v.string()),
   note: v.optional(v.string()),
   order: v.optional(v.number()),
+  sourceShotAssetId: v.optional(v.string()),
+  packSlot: v.optional(v.union(v.literal("character"), v.literal("object"), v.literal("location"), v.literal("scene"))),
   describe: v.optional(mjQueueDescribeValidator),
 });
 
@@ -310,6 +312,8 @@ export const queueItems = ownerMutation({
     ownerUserId: v.string(),
     batch: v.string(),
     world: v.optional(v.string()),
+    styleId: v.optional(v.string()),
+    strictStyle: v.optional(v.boolean()),
     createdBy: v.optional(v.string()),
     // true: never join an existing thread; a taken label gets " · 2", " · 3" …
     fresh: v.optional(v.boolean()),
@@ -334,13 +338,53 @@ export const queueItems = ownerMutation({
     const batch = args.fresh ? await freshBatch(ctx, owner, label) : label;
     const batchKey = batchKeyOf(batch);
     const world = args.world?.trim() ? await resolveWorld(ctx, owner, args.world) : null;
+    let lockedStyle: Doc<"worldStyles"> | null = null;
+    if (args.styleId?.trim()) {
+      const bare = args.styleId.trim().replace(/^style:/, "");
+      const id = ctx.db.normalizeId("worldStyles", bare);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !canActorAccessOwnerUserId(owner, row.ownerUserId)) {
+        throw new ConvexError(`No style "${args.styleId}" found.`);
+      }
+      lockedStyle = row;
+    }
     const existing = await batchRows(ctx, owner, batchKey);
+    // Track Building Block / CINEMATIC SHOTS asset ids already queued in this batch or style.
+    const usedShots = new Set<string>(
+      existing.map((row) => row.sourceShotAssetId).filter((id): id is Id<"assets"> => Boolean(id)),
+    );
+    if (lockedStyle) {
+      for (const row of await ownedRows(ctx, owner)) {
+        if (row.styleId === lockedStyle._id && row.sourceShotAssetId && row.status !== "skipped") {
+          usedShots.add(row.sourceShotAssetId);
+        }
+      }
+    }
+    // Strict style validation: every prompt in this call shares one normalized recipe signature.
+    if (args.strictStyle) {
+      const sigOf = (item: Infer<typeof itemInput>) => {
+        const codes = cleanCodes(item.profileCodes).map((c) => c.toLowerCase()).sort().join(",");
+        const srefs = (item.styleRefs ?? []).map((r) => (r.code ?? r.url ?? r.assetId ?? "").trim().toLowerCase()).filter(Boolean).sort().join(",");
+        const version = pinnedVersion(versionedParams(item.params).params ?? "");
+        return `${version}|p:${codes}|s:${srefs}`;
+      };
+      const firstSig = sigOf(args.items[0]!);
+      for (const [idx, item] of args.items.entries()) {
+        const sig = sigOf(item);
+        if (sig !== firstSig) {
+          throw new ConvexError(
+            `strictStyle mismatch on Prompt ${idx + 1}: expected recipe signature (${firstSig}) but got (${sig}). Keep one locked style per thread.`,
+          );
+        }
+      }
+    }
     // New prompts in an archived thread bring the whole thread back.
     for (const row of existing) if (row.archivedAt !== undefined) await ctx.db.patch(row._id, { archivedAt: undefined });
     let maxOrder = existing.reduce((max, row) => Math.max(max, row.order), 0);
     let count = existing.length;
     const createdBy = text(args.createdBy, 80, "createdBy") ?? "agent";
     const now = Date.now();
+    const v8Only = await personalProfileCodes(ctx, owner);
     const out = [];
 
     for (const [index, input] of args.items.entries()) {
@@ -352,7 +396,7 @@ export const queueItems = ownerMutation({
             .withIndex("by_owner_ingestKey", (q) => q.eq("ownerUserId", candidate).eq("ingestKey", ingestKey)).first();
         }
         if (found) {
-          out.push({ id: found._id, ingestKey, created: false, order: found.order, ...composeOwned(found, await personalProfileCodes(ctx, owner)) });
+          out.push({ id: found._id, ingestKey, created: false, order: found.order, ...composeOwned(found, v8Only) });
           continue;
         }
       }
@@ -361,6 +405,16 @@ export const queueItems = ownerMutation({
       const prompt = text(input.prompt, MJ_QUEUE_LIMITS.prompt, `${label} text`) ?? "";
       const imagePrompts = await resolveRefs(ctx, owner, input.imagePrompts, MJ_QUEUE_LIMITS.imagePrompts, "Image prompt");
       if (!prompt && imagePrompts.length === 0) throw new ConvexError(`${label} needs words or an image prompt.`);
+      let sourceShotAssetId: Id<"assets"> | undefined;
+      if (input.sourceShotAssetId?.trim()) {
+        const bare = input.sourceShotAssetId.trim().replace(/^asset:/, "");
+        const assetId = ctx.db.normalizeId("assets", bare);
+        const shot = assetId ? await ctx.db.get(assetId) : null;
+        if (!shot || !canActorAccessOwnerUserId(owner, shot.ownerUserId)) {
+          throw new ConvexError(`${label}: no Building Block / shot asset ${input.sourceShotAssetId}.`);
+        }
+        sourceShotAssetId = shot._id;
+      }
       const order = typeof input.order === "number" && Number.isFinite(input.order) ? input.order : maxOrder + 1;
       maxOrder = Math.max(maxOrder, order);
       count += 1;
@@ -369,6 +423,9 @@ export const queueItems = ownerMutation({
         ownerUserId: owner,
         worldFolderId: world?._id,
         worldKey: world?.worldKey,
+        ...(lockedStyle ? { styleId: lockedStyle._id, styleLabel: lockedStyle.name } : {}),
+        ...(sourceShotAssetId ? { sourceShotAssetId } : {}),
+        ...(input.packSlot ? { packSlot: input.packSlot } : {}),
         batch, batchKey, order,
         title: text(input.title, MJ_QUEUE_LIMITS.title, `${label} title`),
         prompt,
@@ -393,7 +450,13 @@ export const queueItems = ownerMutation({
         updatedAt: now,
       };
       const id = await ctx.db.insert("mjQueueItems", doc);
-      out.push({ id, ingestKey, created: true, order, ...composeOwned(doc, await personalProfileCodes(ctx, owner)) });
+      const composed = composeOwned(doc, v8Only);
+      const warnings = [...composed.warnings];
+      if (sourceShotAssetId && usedShots.has(sourceShotAssetId)) {
+        warnings.push("Source shot was already queued for this style or thread.");
+      }
+      if (sourceShotAssetId) usedShots.add(sourceShotAssetId);
+      out.push({ id, ingestKey, created: true, order, command: composed.command, warnings });
     }
     return { batch, batchKey, worldKey: world?.worldKey, items: out };
   },

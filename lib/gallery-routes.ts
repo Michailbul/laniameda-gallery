@@ -140,6 +140,8 @@ export const galleryPageUrl = (route: GalleryRoute, asset?: string | null) =>
 export const worldStylesPath = (world: string, style?: string | null) =>
   `/w/${segment(world)}/styles${style ? `/${segment(style)}` : ""}`;
 export const worldStylesUrl = (world: string, style?: string | null) => `${GALLERY_ORIGIN}${worldStylesPath(world, style)}`;
+export const allStylesPath = () => "/styles";
+export const allStylesUrl = () => `${GALLERY_ORIGIN}/styles`;
 
 /**
  * The Midjourney queue on the website: one world's Queue tab

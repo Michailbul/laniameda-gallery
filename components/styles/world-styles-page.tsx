@@ -5,14 +5,15 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Loader2, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, Loader2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { CopyChip, InboxGate } from "@/components/inbox/inbox-ui";
 import type { EditCompare } from "@/components/gallery/before-after-wipe";
 import type { MadeWith } from "@/convex/styleFrames";
 import { buildGridImageAttrs } from "@/lib/grid-image";
-import { galleryRoutePath, worldStylesPath } from "@/lib/gallery-routes";
+import { allStylesPath, galleryRoutePath, worldStylesPath } from "@/lib/gallery-routes";
+import { createLikePresses, likeFlash } from "@/lib/like-presses";
 import { MOSAIC_COVERS, MOSAIC_CSS, StyleCaption, StyleMosaic, framesLabel, orderMedia } from "./style-mosaic";
 import { handleEditTakeKey } from "@/lib/edit-take-keys";
 import { useReviewPromote } from "@/components/review-promote/use-review-promote";
@@ -28,7 +29,7 @@ const RestyleDialog = dynamic(() => import("@/components/locked/restyle-dialog")
 // hovered frame or the open one (board-building-blocks key map): 1 like,
 // ⇧1 super like, 2 off this style, S style, M collection, B storybook,
 // E edit in place, C comment, O open, I copy id, R promote to the director
-// review (⇧R: to the last place used).
+// review (⇧R: to the last place used), P add to Scenes (CINEMATIC SHOTS).
 
 const EditInPlace = dynamic(() => import("@/components/gallery/edit-in-place").then((m) => m.EditInPlace), { ssr: false });
 const BeforeAfterWipe = dynamic(() => import("@/components/gallery/before-after-wipe").then((m) => m.BeforeAfterWipe), { ssr: false });
@@ -40,6 +41,11 @@ type Story = FunctionReturnType<typeof api.worldStyles.listStyleStories>[number]
 type Frame = Card["covers"][number];
 type Level = "none" | "like" | "super";
 type Gone = { frame: Frame; index: number; label: string; back?: boolean };
+// A frame whose like changed under a Liked / Super liked filter: it stays in
+// place (faded once it no longer matches) until the filter or style changes,
+// so a double press still finds it.
+type Kept = { frame: Frame; index: number };
+type LikeFilter = "all" | "liked" | "super";
 type Flash = { id: string; text: string; tone: Tone; at: number };
 type Tone = "coral" | "ember" | "teal" | "crimson" | "ink";
 type PaletteKind = "style" | "collection" | "storybook";
@@ -62,6 +68,8 @@ const SANS: CSSProperties = { fontFamily: "var(--font-geist-sans), system-ui, sa
 const aspectOf = (frame: Frame) => (frame.width && frame.height ? frame.width / frame.height : 4 / 5);
 const shortId = (id: string) => id.slice(-7);
 const levelOf = (frame: { liked?: boolean; superLiked?: boolean }): Level => (frame.superLiked ? "super" : frame.liked ? "like" : "none");
+const matchesLike = (level: Level, filter: LikeFilter) => filter === "all" || (filter === "super" ? level === "super" : level !== "none");
+const LIKE_FILTERS: { id: LikeFilter; label: string }[] = [{ id: "all", label: "All" }, { id: "liked", label: "Liked" }, { id: "super", label: "Super liked" }];
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 const errorLine = (error: unknown) =>
@@ -94,6 +102,10 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
   const [flash, setFlash] = useState<Flash | null>(null);
   const [levels, setLevels] = useState<Record<string, Level>>({});
   const [gone, setGone] = useState<Record<string, Gone>>({});
+  const [likeFilter, setLikeFilter] = useState<LikeFilter>("all");
+  const [kept, setKept] = useState<Record<string, Kept>>({});
+  // Frames sent to Scenes this visit, shown before the read catches up.
+  const [promoted, setPromoted] = useState<Record<string, true>>({});
   const hovered = useRef<string | null>(null);
   const {
     open: openPromote,
@@ -105,6 +117,7 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
   const setLevel = useMutation(api.assets.setAssetLikeLevel);
   const setFrameStyle = useMutation(api.styleFrames.setFrameStyle);
   const placeFrame = useMutation(api.styleFrames.placeFrame);
+  const promote = useMutation(api.styleFrames.promoteToBuildingBlocks);
 
   const families = useMemo(() => orderMedia([...new Set((listing?.styles ?? []).map((style) => style.family))]), [listing]);
   const shown = useMemo(() => {
@@ -134,7 +147,7 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
 
   const frames = usePaginatedQuery(
     api.worldStyles.listStyleFramesPage,
-    isAuthenticated && activeId ? { ownerUserId, styleId: activeId } : "skip",
+    isAuthenticated && activeId ? { ownerUserId, styleId: activeId, likeFilter } : "skip",
     { initialNumItems: PAGE },
   );
   // Support reads wait for the first page of frames (speed rule: the first
@@ -148,21 +161,29 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
   const [restyle, setRestyle] = useState<RestylePreset | null>(null);
   const story = storyId ? stories?.find((row) => row.id === storyId) ?? null : null;
 
-  // What the masonry shows: the style's frames (or one storybook's), with the
-  // frames moved off this style kept in place, grayed, until the style changes.
+  const levelFor = useCallback((frame: Frame) => levels[frame.assetId] ?? levelOf(frame), [levels]);
+  const inScenes = useCallback((frame: Frame) => Boolean(frame.inCinematicShots || promoted[frame.assetId]), [promoted]);
+
+  // What the masonry shows: the style's frames (or one storybook's), narrowed
+  // by the like filter (the server reads it; story frames and fresh local
+  // likes are narrowed here), with the frames moved off this style or
+  // re-liked under the filter kept in place until the style changes.
   const list = useMemo(() => {
     const base = story ? story.frames : frames.results;
-    const ids = new Set(base.map((frame) => frame.assetId));
-    const out = [...base];
-    for (const entry of Object.values(gone).sort((a, b) => a.index - b.index)) {
-      if (!ids.has(entry.frame.assetId)) out.splice(Math.min(entry.index, out.length), 0, entry.frame);
+    const shown = likeFilter === "all" ? base : base.filter((frame) => kept[frame.assetId] || matchesLike(levelFor(frame), likeFilter));
+    const ids = new Set(shown.map((frame) => frame.assetId));
+    const out = [...shown];
+    for (const entry of [...Object.values(gone), ...Object.values(kept)].sort((a, b) => a.index - b.index)) {
+      if (ids.has(entry.frame.assetId)) continue;
+      ids.add(entry.frame.assetId);
+      out.splice(Math.min(entry.index, out.length), 0, entry.frame);
     }
     return out;
-  }, [story, frames.results, gone]);
+  }, [story, frames.results, gone, kept, likeFilter, levelFor]);
   const byId = useMemo(() => new Map<string, Frame>(list.map((frame) => [frame.assetId, frame])), [list]);
 
   const choose = useCallback((id: Id<"worldStyles">) => {
-    setChosenId(id); setStoryId(null); setOpenId(null); setGone({});
+    setChosenId(id); setStoryId(null); setOpenId(null); setGone({}); setKept({}); setPromoted({});
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
   const step = useCallback((delta: number) => {
@@ -178,10 +199,36 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const levelFor = useCallback((frame: Frame) => levels[frame.assetId] ?? levelOf(frame), [levels]);
+  const keep = useCallback((frame: Frame) => {
+    if (likeFilter === "all") return;
+    const index = list.findIndex((row) => row.assetId === frame.assetId);
+    setKept((all) => (all[frame.assetId] ? all : { ...all, [frame.assetId]: { frame, index: Math.max(index, 0) } }));
+  }, [likeFilter, list]);
 
-  const lastOne = useRef<{ id: string; at: number } | null>(null);
+  // Key 1: the mark paints at once, the save waits out the double-press
+  // window, so 1 twice writes one super like (lib/like-presses.ts).
+  const presses = useMemo(() => createLikePresses({
+    doubleMs: LIKE_DOUBLE_MS,
+    save: (assetId, level) => setLevel({ ownerUserId, assetId: assetId as Id<"assets">, level }),
+    onError: (assetId, message) => {
+      setLevels((all) => { const next = { ...all }; delete next[assetId]; return next; });
+      say(assetId, errorLine(message), "crimson");
+    },
+  }), [ownerUserId, setLevel, say]);
+  useEffect(() => () => presses.flush(), [presses]);
+
+  const pressOne = useCallback((frame: Frame) => {
+    const next = presses.press(frame.assetId, levelFor(frame));
+    keep(frame);
+    setLevels((all) => ({ ...all, [frame.assetId]: next }));
+    const { label, tone } = likeFlash(next);
+    say(frame.assetId, label, tone);
+  }, [presses, levelFor, keep, say]);
+
+  // ⇧1 and the open view's buttons: saved at once, after any 1 still waiting.
   const like = useCallback(async (frame: Frame, superLike: boolean) => {
+    presses.flush();
+    keep(frame);
     const current = levelFor(frame);
     const next: Level = superLike ? (current === "super" ? "like" : "super") : current === "none" ? "like" : "none";
     setLevels((all) => ({ ...all, [frame.assetId]: next }));
@@ -191,7 +238,23 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
       setLevels((all) => ({ ...all, [frame.assetId]: current }));
       say(frame.assetId, errorLine(error), "crimson");
     }
-  }, [levelFor, ownerUserId, say, setLevel]);
+  }, [presses, keep, levelFor, ownerUserId, say, setLevel]);
+
+  // P: into CINEMATIC SHOTS, the Scenes shelf every style draws from.
+  const toScenes = useCallback(async (frame: Frame) => {
+    if (inScenes(frame)) { say(frame.assetId, "Already in Scenes", "teal"); return; }
+    setPromoted((all) => ({ ...all, [frame.assetId]: true }));
+    try {
+      const result = await promote({ ownerUserId, assetId: frame.assetId });
+      say(frame.assetId, result.alreadyInShelf ? "Already in Scenes" : "Added to Scenes", "teal");
+    } catch (error) {
+      setPromoted((all) => { const next = { ...all }; delete next[frame.assetId]; return next; });
+      say(frame.assetId, errorLine(error), "crimson");
+    }
+  }, [inScenes, ownerUserId, promote, say]);
+
+  const chooseLikeFilter = useCallback((next: LikeFilter) => { setLikeFilter(next); setKept({}); }, []);
+  const chooseStory = useCallback((id: string | null) => { setStoryId(id); setKept({}); }, []);
 
   const markGone = useCallback((frame: Frame, label: string) => {
     const index = list.findIndex((row) => row.assetId === frame.assetId);
@@ -279,13 +342,11 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
         else openPromote(target);
         return handled();
       }
+      if (key === "p") { if (!event.repeat) void toScenes(frame); return handled(); }
       if (event.code === "Digit1" && event.shiftKey) { void like(frame, true); return handled(); }
       if (key === "1") {
         // 1 twice quickly is a super like, as on every owner surface (lib/asset-hotkeys.ts).
-        const now = performance.now();
-        const double = lastOne.current?.id === frame.assetId && now - lastOne.current.at <= LIKE_DOUBLE_MS;
-        lastOne.current = double ? null : { id: frame.assetId, at: now };
-        void like(frame, double);
+        if (!event.repeat) pressOne(frame);
         return handled();
       }
       if (key === "2") { void drop(frame); return handled(); }
@@ -301,7 +362,7 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, promoteOpen, openPromote, promoteToLast, openId, byId, list, step, openFrame, like, drop, say]);
+  }, [palette, promoteOpen, openPromote, promoteToLast, openId, byId, list, step, openFrame, like, pressOne, toScenes, drop, say]);
 
   if (listing === undefined) {
     return <main className="grid min-h-dvh place-items-center" style={{ background: "var(--lm-paper)" }}>
@@ -331,10 +392,16 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
               Redo locked locations in {active.name} ▾
             </button>
           ) : null}
-          <StoryChips total={active.frameCount} stories={stories} storyId={storyId} onStory={setStoryId} />
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <LikeChips value={likeFilter} onChange={chooseLikeFilter} />
+            <StoryChips total={active.frameCount} stories={stories} storyId={storyId} onStory={chooseStory} />
+          </div>
           <Masonry frames={list} loading={!story && frames.status === "LoadingFirstPage"}
             canLoadMore={!story && frames.status === "CanLoadMore"} onLoadMore={() => frames.loadMore(PAGE)}
-            levelFor={levelFor} gone={gone} flash={flash} covers={active.covers}
+            levelFor={levelFor} likeFilter={likeFilter} inScenes={inScenes} gone={gone} flash={flash} covers={active.covers}
+            empty={likeFilter === "all" ? "No frames filed in this style yet"
+              : `No ${likeFilter === "super" ? "super-liked" : "liked"} frames in ${story ? "this story" : "this style"} yet`}
+            onShowAll={likeFilter === "all" ? undefined : () => chooseLikeFilter("all")}
             onOpen={(id) => openFrame(id)} onHover={(id) => { hovered.current = id; }} />
         </section>
       ) : null}
@@ -345,6 +412,7 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
           onStep={(delta) => { const next = list[openIndex + delta]; if (next) setOpenId(next.assetId); }}
           onClose={() => setOpenId(null)}
           onLike={(superLike) => void like(opened, superLike)} onDrop={() => void drop(opened)}
+          inScenes={inScenes(opened)} onScenes={() => void toScenes(opened)}
           onPalette={(kind) => setPalette({ kind, frame: opened })}
           onRestyle={(promptId) => setRestyle({ promptIds: [promptId] })} />
       ) : null}
@@ -368,9 +436,15 @@ function TopBar({ listing, world, families, family, onFamily }: {
   return (
     <header className="sticky top-0 z-30 flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2.5 md:px-6"
       style={{ background: "color-mix(in srgb, var(--lm-paper) 88%, transparent)", backdropFilter: "blur(14px)", borderBottom: "1px solid var(--lm-border-subtle)" }}>
-      <Link href={`/w/${encodeURIComponent(world)}`} className="lms-mono inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] hover:opacity-80" style={{ color: "var(--lm-text-secondary)" }}>
-        <ArrowLeft size={13} aria-hidden />{listing.universe.name}
-      </Link>
+      <nav aria-label="Back" className="lms-mono flex items-center gap-2.5 text-[10px] uppercase tracking-[0.14em]">
+        <Link href={`/w/${encodeURIComponent(world)}`} className="inline-flex items-center gap-2 hover:opacity-80" style={{ color: "var(--lm-text-secondary)" }}>
+          <ArrowLeft size={13} aria-hidden />{listing.universe.name}
+        </Link>
+        <span aria-hidden style={{ color: "var(--lm-text-ghost)" }}>/</span>
+        <Link href={allStylesPath()} className="inline-flex items-center gap-1.5 hover:opacity-80" style={{ color: "var(--lm-text-tertiary)" }}>
+          <LayoutGrid size={11} aria-hidden />All styles
+        </Link>
+      </nav>
       <h1 className="text-[20px] font-black uppercase leading-none tracking-tight" style={SANS}>Styles</h1>
       {families.length > 1 ? (
         <nav aria-label="Medium" className="flex flex-wrap items-center gap-1">
@@ -464,13 +538,28 @@ function MadeWithChips({ items, label }: { items: MadeWith[]; label?: string }) 
   );
 }
 
+// All, Liked or Super liked: always shown, whether or not the style has stories.
+function LikeChips({ value, onChange }: { value: LikeFilter; onChange: (next: LikeFilter) => void }) {
+  return (
+    <nav aria-label="Likes" className="lms-likes">
+      {LIKE_FILTERS.map((entry) => (
+        <button key={entry.id} type="button" data-tone={entry.id} data-on={value === entry.id || undefined} aria-pressed={value === entry.id}
+          onClick={() => onChange(entry.id)}>
+          {entry.id !== "all" ? <span className="lms-likes-dot" aria-hidden /> : null}{entry.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 // "All frames" or one storybook's frames: chips filter the masonry.
 function StoryChips({ total, stories, storyId, onStory }: {
   total: number; stories: Story[] | undefined; storyId: string | null; onStory: (id: string | null) => void;
 }) {
-  if (!stories?.length) return <div className="mb-3" />;
+  if (!stories?.length) return null;
   return (
-    <nav aria-label="Frames" className="mb-3 flex flex-wrap items-center gap-1">
+    <nav aria-label="Frames" className="flex flex-wrap items-center gap-1">
+      <span className="lms-vrule mr-2" aria-hidden />
       <button type="button" className="lms-pill" data-on={!storyId || undefined} onClick={() => onStory(null)}>All frames<span className="lms-pill-n">{total}</span></button>
       <span className="lms-kicker mx-1.5">In the stories</span>
       {stories.map((row) => (
@@ -486,9 +575,11 @@ function StoryChips({ total, stories, storyId, onStory }: {
 
 const columnsFor = (width: number) => (width < 640 ? 1 : width < 2000 ? 2 : 3);
 
-function Masonry({ frames, loading, canLoadMore, onLoadMore, levelFor, gone, flash, covers, onOpen, onHover }: {
+function Masonry({ frames, loading, canLoadMore, onLoadMore, levelFor, likeFilter, inScenes, gone, flash, covers, empty, onShowAll, onOpen, onHover }: {
   frames: Frame[]; loading: boolean; canLoadMore: boolean; onLoadMore: () => void;
-  levelFor: (frame: Frame) => Level; gone: Record<string, Gone>; flash: Flash | null; covers: Frame[];
+  levelFor: (frame: Frame) => Level; likeFilter: LikeFilter; inScenes: (frame: Frame) => boolean;
+  gone: Record<string, Gone>; flash: Flash | null; covers: Frame[];
+  empty: string; onShowAll?: () => void;
   onOpen: (id: string) => void; onHover: (id: string | null) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -533,7 +624,13 @@ function Masonry({ frames, loading, canLoadMore, onLoadMore, levelFor, gone, fla
       <div key={c} className="flex flex-1 flex-col" style={{ gap: GAP }}>{Array.from({ length: 3 }, (_, i) => <span key={i} className="lms-skel" style={{ height: 280 + ((i + c) * 97) % 220 }} />)}</div>
     ))}</div>;
   } else if (frames.length === 0) {
-    body = <p className="lms-kicker py-16 text-center">No frames filed in this style yet</p>;
+    // A filtered read can come back empty a page at a time: keep reading first.
+    body = canLoadMore ? null : (
+      <div className="flex flex-col items-center gap-4 py-16 text-center">
+        <p className="lms-kicker">{empty}</p>
+        {onShowAll ? <button type="button" className="lms-copy" onClick={onShowAll}>Show all frames</button> : null}
+      </div>
+    );
   } else {
     body = (
       <div className="lms-grid" style={{ gap: GAP }} onPointerLeave={() => onHover(null)}>
@@ -541,6 +638,7 @@ function Masonry({ frames, loading, canLoadMore, onLoadMore, levelFor, gone, fla
           <div key={c} className="flex min-w-0 flex-1 flex-col" style={{ gap: GAP }}>
             {column.map(({ frame, index }) => (
               <Tile key={frame.assetId} frame={frame} width={columnWidth} eager={index < 4} level={levelFor(frame)}
+                dim={!matchesLike(levelFor(frame), likeFilter)} scenes={inScenes(frame)}
                 gone={gone[frame.assetId]} cover={coverIds.has(frame.assetId)} flash={flash?.id === frame.assetId ? flash : null}
                 onOpen={onOpen} onHover={onHover} />
             ))}
@@ -557,12 +655,12 @@ function Masonry({ frames, loading, canLoadMore, onLoadMore, levelFor, gone, fla
   );
 }
 
-function Tile({ frame, width, eager, level, gone, cover, flash, onOpen, onHover }: {
-  frame: Frame; width: number; eager: boolean; level: Level; gone?: Gone; cover: boolean; flash: Flash | null;
+function Tile({ frame, width, eager, level, dim, scenes, gone, cover, flash, onOpen, onHover }: {
+  frame: Frame; width: number; eager: boolean; level: Level; dim: boolean; scenes: boolean; gone?: Gone; cover: boolean; flash: Flash | null;
   onOpen: (id: string) => void; onHover: (id: string | null) => void;
 }) {
   return (
-    <figure className="lms-tile group" data-gone={gone ? true : undefined} onPointerEnter={() => onHover(frame.assetId)}>
+    <figure className="lms-tile group" data-gone={gone ? true : undefined} data-dim={dim || undefined} onPointerEnter={() => onHover(frame.assetId)}>
       <button type="button" className="block w-full" onClick={() => onOpen(frame.assetId)} aria-label="Open frame">
         <FrameMedia frame={frame} width={width} eager={eager} />
       </button>
@@ -570,6 +668,7 @@ function Tile({ frame, width, eager, level, gone, cover, flash, onOpen, onHover 
       <span className="lms-chips">
         {level === "super" ? <span className="lms-chip" style={{ color: EMBER, borderColor: `color-mix(in srgb, ${EMBER} 60%, transparent)` }}>Super liked</span>
           : level === "like" ? <span className="lms-chip" style={{ color: "var(--lm-coral)", borderColor: "color-mix(in srgb, var(--lm-coral) 60%, transparent)" }}>Liked</span> : null}
+        {scenes ? <span className="lms-chip lms-chip-teal">In Scenes</span> : null}
         {cover ? <span className="lms-chip">Cover</span> : null}
         {gone ? <span className="lms-chip" style={{ color: CRIMSON, borderColor: `color-mix(in srgb, ${CRIMSON} 55%, transparent)` }}>{gone.label}</span> : null}
       </span>
@@ -598,10 +697,12 @@ function FrameMedia({ frame, width, eager }: { frame: Frame; width: number; eage
 
 /* ── Open view ────────────────────────────────────────────────────────────── */
 
-function OpenView({ ownerUserId, frame, index, count, style, story, level, gone, flash, focus, onStep, onClose, onLike, onDrop, onPalette, onRestyle }: {
+function OpenView({ ownerUserId, frame, index, count, style, story, level, gone, flash, focus, inScenes, onStep, onClose, onLike, onDrop, onScenes, onPalette, onRestyle }: {
   ownerUserId: string; frame: Frame; index: number; count: number; style: Card; story: Story | null;
   level: Level; gone?: Gone; flash: Flash | null; focus: { what: "edit" | "comment"; n: number } | null;
+  inScenes: boolean;
   onStep: (delta: number) => void; onClose: () => void; onLike: (superLike: boolean) => void; onDrop: () => void;
+  onScenes: () => void;
   onPalette: (kind: PaletteKind) => void;
   onRestyle: (promptId: string) => void;
 }) {
@@ -682,6 +783,7 @@ function OpenView({ ownerUserId, frame, index, count, style, story, level, gone,
           <ActionPill k="M" onClick={() => onPalette("collection")}>Collection</ActionPill>
           <ActionPill k="B" onClick={() => onPalette("storybook")}>Storybook</ActionPill>
           <ActionPill k="2" onClick={onDrop}>{gone && gone.back !== false ? "Back in style" : "Off this style"}</ActionPill>
+          <ActionPill k="P" onClick={onScenes} on={inScenes}>{inScenes ? "In Scenes" : "Scenes"}</ActionPill>
         </div>
 
         {lockedOf?.length ? (
@@ -760,8 +862,8 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-function ActionPill({ k, onClick, children }: { k: string; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="lms-act" onClick={onClick}><kbd>{k}</kbd>{children}</button>;
+function ActionPill({ k, onClick, on, children }: { k: string; onClick: () => void; on?: boolean; children: ReactNode }) {
+  return <button type="button" className="lms-act" data-on={on || undefined} aria-pressed={on} onClick={onClick}><kbd>{k}</kbd>{children}</button>;
 }
 
 // Text as Michael reads it: every Midjourney code shown as its moodboard or
@@ -869,7 +971,7 @@ function Palette({ ownerUserId, kind, listing, activeId, homeWorldId, onPick, on
 function KeyHint({ open }: { open: boolean }) {
   const keys: [string, string, Tone][] = [
     ["1", "Like", "coral"], ["⇧1", "Super like", "ember"], ["2", "Off style", "crimson"], ["S", "Style", "teal"],
-    ["M", "Collection", "teal"], ["B", "Storybook", "teal"], ["E", "Edit", "ink"], ["C", "Comment", "ink"], ["R", "Review", "coral"],
+    ["M", "Collection", "teal"], ["B", "Storybook", "teal"], ["E", "Edit", "ink"], ["C", "Comment", "ink"], ["R", "Review", "coral"], ["P", "Scenes", "teal"],
     ...(open ? [["← →", "Frame", "ink"], ["Esc", "Close", "ink"]] as [string, string, Tone][] : [["O", "Open", "ink"], ["← →", "Style", "ink"]] as [string, string, Tone][]),
   ];
   return (
@@ -948,7 +1050,20 @@ a.lms-mw:hover{border-color:${AMBER}}
 .lms-palette-input:focus{border-color:var(--lm-coral)}
 .lms-palette-list{max-height:min(52dvh,460px);overflow-y:auto;padding:0 6px 8px;margin:0;list-style:none}
 .lms-palette-row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:var(--lm-radius);font-size:13.5px;font-weight:700;text-align:left;color:var(--lm-text-primary)}
-.lms-palette-row[data-on]{background:color-mix(in srgb,var(--lm-coral) 16%,transparent);box-shadow:inset 2px 0 0 var(--lm-coral)}
+.lms-palette-row[data-on]{background:color-mix(in srgb,var(--lm-coral) 16%,transparent)}
+.lms-likes{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;border:1px solid var(--lm-border)}
+.lms-likes button{font-family:var(--font-geist-mono),ui-monospace,monospace;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 11px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--lm-text-secondary);transition:background-color .12s,color .12s,box-shadow .12s}
+.lms-likes button:hover{color:var(--lm-text-primary);background:var(--lm-surface-2)}
+.lms-likes-dot{width:6px;height:6px;border-radius:999px;flex-shrink:0;background:var(--lm-coral)}
+.lms-likes [data-tone=super] .lms-likes-dot{background:${EMBER}}
+.lms-likes button[data-on]{background:var(--lm-ink);color:var(--lm-paper)}
+.lms-likes button[data-tone=liked][data-on]{background:var(--lm-coral);color:#191919;box-shadow:0 0 16px -5px rgba(255,122,100,.7)}
+.lms-likes button[data-tone=super][data-on]{background:${EMBER};color:#191919;box-shadow:0 0 16px -5px rgba(255,140,66,.7)}
+.lms-likes button[data-on] .lms-likes-dot{background:#191919}
+.lms-vrule{display:inline-block;width:1px;height:20px;background:var(--lm-border)}
+.lms-tile[data-dim] img,.lms-tile[data-dim] video{opacity:.42}
+.lms-act[data-on]{color:${TEAL};border-color:color-mix(in srgb,${TEAL} 55%,transparent)}
+.lms-act[data-on] kbd{color:${TEAL}}
 .lms-keys{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:70;display:flex;gap:13px;padding:8px 13px;border-radius:999px;background:color-mix(in srgb,var(--lm-paper) 84%,transparent);border:1px solid var(--lm-border);backdrop-filter:blur(10px);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--lm-text-tertiary);white-space:nowrap}
 .lms-keys kbd{font-family:inherit;font-weight:800;margin-right:5px}
 .lms kbd .lms-shift{font-family:system-ui,-apple-system,sans-serif;font-weight:700;margin-right:1px}

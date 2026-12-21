@@ -6,7 +6,7 @@ import {
 } from "../../lib/style-package";
 import { createSkillInputSchema } from "../../lib/skill-contract";
 import {
-  assetLookupSchema, styleFileSchema, styleGetSchema, styleListSchema, styleMergeSchema, styleSaveSchema, styleUniverseSchema,
+  assetLookupSchema, styleFileSchema, styleGetSchema, styleListSchema, styleMergeSchema, stylePromoteSchema, styleSaveSchema, styleUniverseSchema,
 } from "../../lib/style-contract";
 import { galleryAssetPageInputSchema } from "../../lib/gallery-pagination";
 import {
@@ -617,15 +617,21 @@ export function registerGalleryTools(mcpServer: McpServer, options: GalleryToolO
   server.registerTool("list_styles", {
     title: "List Styles",
     annotations: readAnnotations,
-    description: "The named styles of a world's universe (DEAR ANNETE with its 3D, Art Deco and Iron Stage worlds): each style's name, one-line look, family, status, world, frame count, main recipe in names (moodboards + profiles), cover thumbnails and its page (url). unrecordedShelves lists shelves in the group Styles that have no style record yet. A style is how a frame is made (medium, rendering, light, palette), never a place or motif. Read references/styles.md.",
+    description: "The named styles of a world's universe, or every style across all worlds when world is omitted (or \"all\"): each style's name, one-line look, family, status, world, frame count, main recipe in names (moodboards + profiles), cover thumbnails and its page (url). unrecordedShelves lists shelves in the group Styles that have no style record yet. A style is how a frame is made (medium, rendering, light, palette), never a place or motif. Read references/styles.md.",
     inputSchema: styleListSchema.shape,
   }, styles("list"));
   server.registerTool("get_style", {
     title: "Get Style",
     annotations: readAnnotations,
-    description: "One style in full: its line, covers, shelf, every recipe (moodboards with code, sync status and the world they live in; profiles with code and role; unnamed codes; parameters; prompt template; frames made), raises, lowers, notes, lock metadata (read the text with get_story {id: lock.id} when active), merges and revision. frames: N adds the newest N frames with prompt excerpts. style:<id>, or the name with world.",
+    description: "One style in full: its line, covers, shelf, every recipe (moodboards with code, sync status and the world they live in; profiles with code and role; unnamed codes; parameters; prompt template; frames made), raises, lowers, notes, lock metadata (read the text with get_story {id: lock.id} when active), merges and revision. frames: N adds the newest N frames with prompt excerpts, mjVersion, liked/superLiked marks, and inCinematicShots flag (optional likeFilter: all|liked|super). style:<id>, or the name with world.",
     inputSchema: styleGetSchema.shape,
   }, styles("get"));
+  server.registerTool("promote_to_building_blocks", {
+    title: "Promote Frame to Building Blocks",
+    annotations: styleWrite,
+    description: "Additively cross-file any frame into CINEMATIC SHOTS (Building Blocks) while preserving its home world, style shelf, and assetRole. Optionally saves a scrubbed style-agnostic shotCard (title, shotName, blockKind: scene|location|character|object, basePrompt) without overwriting description.",
+    inputSchema: stylePromoteSchema.shape,
+  }, styles("promote"));
   server.registerTool("save_style", {
     title: "Save Style",
     annotations: styleWrite,

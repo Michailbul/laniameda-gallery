@@ -294,7 +294,8 @@ to him, and never creates or reorders them unless asked.
   when; `starNote` holds an optional note.
 - **`isPublic`** exposes a piece on public surfaces. Showcasing a collection
   publishes the set, never its private members.
-- **`isLiked`** is a separate private flag with its own mutation.
+- **`isLiked` + `likedAt`** are separate private flags/timestamps set by `setAssetLiked` and `setAssetLikeLevel` (index `by_owner_likedAt`). Unliking clears `isLiked`, `likedAt`, and `superLikedAt`. Read recently liked frames newest-liked-first with `list_assets_page { onlyLiked: true, sortBy: "likedAt" }` (or `list_assets_page { onlyLiked: true }` to include legacy pre-timestamp likes). Soft-archived (`assetArchive`) items are excluded from `list_assets_page` unless `includeArchived: true`.
+- **`shotCard`** (`{ title, shotName?, blockKind?: "scene" | "location" | "character" | "object", basePrompt, updatedAt }`) stores a dedicated style-agnostic Building Block card separately from `description` so promoting generated frames into `CINEMATIC SHOTS` via `promote_to_building_blocks` preserves captions, home world, and `assetRole` without leaking source style words.
 - **`superLikedAt`** is Michael's super like: **the image is ready to use**
   (his words, 11 Nov 2026: "super likes are already ready images to use").
   He sets it with key 1 pressed twice on a frame (vault, open view, world

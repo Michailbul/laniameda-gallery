@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type QueryCtx } from "./_generated/server";
 import { ownerQuery } from "./actor";
+import { archivedAssetLookup } from "./assetVisibility";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { canonicalFolderName } from "./folderHelpers";
 import {
@@ -22,7 +23,7 @@ async function folderByName(ctx: QueryCtx, actor: string, candidate: string, nor
 }
 
 /** CINEMATIC and its CINEMATIC SHOTS shelf, either missing. */
-async function shotRoots(ctx: QueryCtx, actor: string) {
+export async function shotRoots(ctx: QueryCtx, actor: string) {
   const shelfName = canonicalFolderName(CINEMATIC_SHOTS_SHELF);
   for (const candidate of resolveUserIdCandidates(actor)) {
     const parent = await folderByName(ctx, actor, candidate, canonicalFolderName(CINEMATIC_SHOTS_PARENT));
@@ -54,18 +55,21 @@ async function folderOf(ctx: QueryCtx, actor: string, from: string | undefined) 
   return folder && canActorAccessOwnerUserId(actor, folder.ownerUserId ?? "") ? folder : null;
 }
 
-/** The shot cards of a collection and the collections under it; frames without a card stand in with their own words. */
+/** The shot cards of a collection and the collections under it; archived assets stay out, and unscrubbed generated frames never leak style words. */
 async function cardsOf(ctx: QueryCtx, actor: string, root: Doc<"folders">) {
   const tagNames = new Map<Id<"tags">, string>();
   const seen = new Set<Id<"assets">>();
+  const isArchived = await archivedAssetLookup(ctx, actor);
   const cards: ShotCard[] = [];
   for (const { folder } of await withDescendants(ctx, actor, root)) {
     const links = await ctx.db.query("assetFolders")
       .withIndex("by_folder_createdAt", (q) => q.eq("folderId", folder._id))
+      .order("desc")
       .take(CINEMATIC_SHOT_LIMITS.scan);
     for (const link of links) {
       if (seen.has(link.assetId) || seen.size >= CINEMATIC_SHOT_LIMITS.scan * 2) continue;
       seen.add(link.assetId);
+      if (await isArchived(link.assetId)) continue;
       const asset = await ctx.db.get(link.assetId);
       if (!asset || !canActorAccessOwnerUserId(actor, asset.ownerUserId ?? "")) continue;
       const tags: string[] = [];
@@ -74,8 +78,25 @@ async function cardsOf(ctx: QueryCtx, actor: string, root: Doc<"folders">) {
         const name = tagNames.get(tagId);
         if (name) tags.push(name);
       }
-      const card = parseShotCard(asset._id, asset.description, tags)
-        ?? looseShotCard(asset._id, { title: asset.fileName, agentDescription: asset.agentDescription, description: asset.description }, tags);
+      // 1. Prefer dedicated non-destructive shotCard (zero style bleed).
+      // 2. Otherwise parse explicit CINEMATIC SHOT block from description.
+      // 3. Only fall back to looseShotCard on non-generated reference/film frames,
+      //    so promoted generated frames without a scrubbed card never inject source style words.
+      const storedCard: ShotCard | null = asset.shotCard?.basePrompt.trim()
+        ? {
+            id: asset._id,
+            title: asset.shotCard.title.trim().slice(0, 80),
+            shotName: asset.shotCard.shotName?.trim() ?? "",
+            blockKind: asset.shotCard.blockKind,
+            basePrompt: asset.shotCard.basePrompt.replace(/\s+/g, " ").trim().slice(0, CINEMATIC_SHOT_LIMITS.basePrompt),
+            tags,
+          }
+        : null;
+      const card = storedCard
+        ?? parseShotCard(asset._id, asset.description, tags)
+        ?? (asset.assetRole === "generated_output"
+          ? null
+          : looseShotCard(asset._id, { title: asset.fileName, agentDescription: asset.agentDescription, description: asset.description }, tags));
       if (card) cards.push(card);
     }
   }
@@ -120,9 +141,18 @@ export const sources = ownerQuery({
   }),
   handler: async (ctx, args) => {
     const { parent, shelf } = await shotRoots(ctx, args.ownerUserId);
+    const isArchived = await archivedAssetLookup(ctx, args.ownerUserId);
     const rows: Array<{ id: string; name: string; depth: number; count: number }> = [];
-    const count = async (folder: Doc<"folders">) => (await ctx.db.query("assetFolders")
-      .withIndex("by_folder_createdAt", (q) => q.eq("folderId", folder._id)).take(CINEMATIC_SHOT_LIMITS.scan + 1)).length;
+    const count = async (folder: Doc<"folders">) => {
+      const links = await ctx.db.query("assetFolders")
+        .withIndex("by_folder_createdAt", (q) => q.eq("folderId", folder._id))
+        .take(CINEMATIC_SHOT_LIMITS.scan + 1);
+      let visible = 0;
+      for (const link of links) {
+        if (!link.excludedFromCount && !(await isArchived(link.assetId))) visible += 1;
+      }
+      return visible;
+    };
     const add = async (folder: Doc<"folders">, depth: number) => {
       if (rows.some((row) => row.id === folder._id)) return;
       rows.push({ id: folder._id, name: folder.name, depth, count: await count(folder) });

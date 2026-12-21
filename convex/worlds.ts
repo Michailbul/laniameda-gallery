@@ -152,12 +152,12 @@ const syncLabel = (board: Doc<"moodboards">, addedAts: number[]) => {
 /** A small, owner-only starting point for creative work. These are observations
  * about individual frames, never a taste score. No model or write on this path. */
 const directionSignal = v.object({
-  kind: v.union(v.literal("ready"), v.literal("kept"), v.literal("comment"), v.literal("picked")),
+  kind: v.union(v.literal("ready"), v.literal("liked"), v.literal("kept"), v.literal("comment"), v.literal("picked")),
   at: v.number(), text: v.optional(v.string()), question: v.optional(v.string()),
   stackId: v.optional(v.id("inboxStacks")), clipped: v.optional(v.boolean()),
 });
 type DirectionSignal = Infer<typeof directionSignal>;
-const directionLimits = { ready: 24, swipes: 48, comments: 24, stacksPerStatus: 3, decisionsPerStack: 16, frames: 8 };
+const directionLimits = { ready: 120, liked: 120, swipes: 80, comments: 80, stacksPerStatus: 3, decisionsPerStack: 16, frames: 12 };
 
 export const getWorldDirection = ownerQuery({
   args: { ownerUserId: v.string(), world: v.string() },
@@ -170,7 +170,7 @@ export const getWorldDirection = ownerQuery({
     })),
     frames: v.array(v.object({ assetId: v.id("assets"), name: v.optional(v.string()), signals: v.array(directionSignal) })),
     sample: v.object({
-      ready: v.number(), swipes: v.number(), comments: v.number(),
+      ready: v.number(), liked: v.number(), swipes: v.number(), comments: v.number(),
       stacksPerStatus: v.number(), decisionsPerStack: v.number(), frames: v.number(),
     }),
   }),
@@ -199,6 +199,13 @@ export const getWorldDirection = ownerQuery({
       for (const asset of ready) {
         assets.set(asset._id, asset);
         add(asset._id, { kind: "ready", at: asset.superLikedAt! });
+      }
+      const liked = await ctx.db.query("assets").withIndex("by_owner_likedAt", (q) =>
+        q.eq("ownerUserId", candidate).gt("likedAt", 0)).order("desc").take(limits.liked);
+      for (const asset of liked) {
+        if (asset.superLikedAt) continue;
+        assets.set(asset._id, asset);
+        add(asset._id, { kind: "liked", at: asset.likedAt! });
       }
       swipes.push(...await ctx.db.query("swipeDecisions").withIndex("by_owner_at", (q) =>
         q.eq("ownerUserId", candidate)).order("desc").take(limits.swipes));

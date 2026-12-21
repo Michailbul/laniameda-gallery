@@ -7,7 +7,7 @@ import { getServerConvexClient } from "@/lib/server/convex";
 import { clientErrorMessage } from "@/lib/server/route-error";
 import { galleryPageUrl, worldStylesUrl } from "@/lib/gallery-routes";
 import {
-  assetLookupSchema, styleFileSchema, styleGetSchema, styleListSchema, styleMergeSchema, styleSaveSchema, styleUniverseSchema,
+  assetLookupSchema, styleFileSchema, styleGetSchema, styleListSchema, styleMergeSchema, stylePromoteSchema, styleSaveSchema, styleUniverseSchema,
 } from "@/lib/style-contract";
 import { STYLE_LIMITS } from "@/lib/world-styles";
 import { composeRecipe } from "@/lib/mj-recipe";
@@ -17,7 +17,7 @@ import { composeRecipe } from "@/lib/mj-recipe";
 // to a universe, and "is this frame in the gallery?" for local boards. Writes
 // are journaled in the world (world_journal) and undone with world_undo.
 
-const actions = ["list", "get", "save", "file", "merge", "universe", "lookup"] as const;
+const actions = ["list", "get", "save", "file", "merge", "universe", "lookup", "promote"] as const;
 const FILE_BATCH = 100;
 
 const scopeFor = (action: (typeof actions)[number], body: Record<string, unknown>): AgentTokenScope => {
@@ -44,6 +44,26 @@ export async function POST(request: Request) {
 
     if (action === "list") {
       const input = styleListSchema.parse(body);
+      if (!input.world || input.world.toLowerCase() === "all") {
+        const all = await client.query(api.worldStyles.listAllStyles, {
+          ownerUserId, includeArchived: input.includeArchived, coverLimit: input.covers ?? 2,
+        });
+        return NextResponse.json({
+          universe: null,
+          worlds: all.worlds,
+          count: all.styles.length,
+          totalFrames: all.totalFrames,
+          readyCount: all.readyCount,
+          url: galleryPageUrl({ kind: "home" }).replace(/\/$/, "") + "/styles",
+          styles: all.styles.map((style) => ({
+            id: `style:${style.id}`, name: style.name, line: style.line, family: style.family, status: style.status,
+            world: style.world.key, shelfId: style.shelfId, frames: style.frameCount, recipe: style.recipe, recipes: style.recipeCount,
+            hasLock: style.hasLock, revision: style.revision,
+            covers: style.covers.map((cover) => ({ id: `asset:${cover.assetId}`, thumbUrl: cover.thumbUrl })),
+            url: worldStylesUrl(style.world.key, style.slug),
+          })),
+        });
+      }
       const result = await client.query(api.worldStyles.listStyles, {
         ownerUserId, world: input.world, universe: input.universe, includeArchived: input.includeArchived, coverLimit: input.covers ?? 2,
       });
@@ -65,13 +85,41 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action === "promote") {
+      const input = stylePromoteSchema.parse(body);
+      const assetId = bare(input.assetId, "asset") as Id<"assets">;
+      const result = await client.mutation(api.styleFrames.promoteToBuildingBlocks, {
+        ownerUserId,
+        assetId,
+        blockKind: input.blockKind,
+        title: input.title,
+        shotName: input.shotName,
+        basePrompt: input.basePrompt,
+      });
+      return NextResponse.json({ ok: true, assetId: `asset:${assetId}`, ...result });
+    }
+
     if (action === "get") {
       const input = styleGetSchema.parse(body);
       const style = await readStyle(input.style, input.world);
       const frames = input.frames
         ? (await client.query(api.worldStyles.listStyleFramesPage, {
-          ownerUserId, styleId: style.id, withPrompts: true, paginationOpts: { numItems: input.frames, cursor: null },
-        })).page.map((frame) => ({ id: `asset:${frame.assetId}`, kind: frame.kind, thumbUrl: frame.thumbUrl, url: frame.url, width: frame.width, height: frame.height, prompt: frame.prompt }))
+          ownerUserId, styleId: style.id, withPrompts: true, likeFilter: input.likeFilter, paginationOpts: { numItems: input.frames, cursor: null },
+        })).page.map((frame) => ({
+          id: `asset:${frame.assetId}`,
+          kind: frame.kind,
+          thumbUrl: frame.thumbUrl,
+          url: frame.url,
+          width: frame.width,
+          height: frame.height,
+          prompt: frame.prompt,
+          ...(frame.mjVersion ? { mjVersion: frame.mjVersion } : {}),
+          ...(frame.liked ? { liked: true } : {}),
+          ...(frame.superLiked ? { superLiked: true } : {}),
+          ...(frame.likedAt ? { likedAt: frame.likedAt } : {}),
+          ...(frame.superLikedAt ? { superLikedAt: frame.superLikedAt } : {}),
+          ...(frame.inCinematicShots ? { inCinematicShots: true } : {}),
+        }))
         : undefined;
       return NextResponse.json({
         ...style,

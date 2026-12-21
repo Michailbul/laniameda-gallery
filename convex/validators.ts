@@ -420,6 +420,21 @@ export const thumbVariantValidator = v.object({
   r2Key: v.string(),
 });
 
+export const shotBlockKindValidator = v.union(
+  v.literal("scene"),
+  v.literal("location"),
+  v.literal("character"),
+  v.literal("object"),
+);
+
+export const shotCardValidator = v.object({
+  title: v.string(),
+  shotName: v.optional(v.string()),
+  blockKind: v.optional(shotBlockKindValidator),
+  basePrompt: v.string(),
+  updatedAt: v.number(),
+});
+
 // Full raw asset document shape (schema.assets + system fields). Keep in sync
 // with convex/schema.ts. Return validators that hand back raw asset docs MUST
 // use this — hand-copied subsets have already rejected renamed/pinned assets
@@ -444,6 +459,7 @@ export const assetDocValidator = v.object({
   agentDescription: v.optional(v.string()),
   agentDescriptionSource: v.optional(agentDescriptionSourceValidator),
   agentDescribedAt: v.optional(v.number()),
+  shotCard: v.optional(shotCardValidator),
   contentType: v.optional(v.string()),
   size: v.optional(v.number()),
   width: v.optional(v.number()),
@@ -462,6 +478,7 @@ export const assetDocValidator = v.object({
   isPublic: v.optional(v.boolean()),
   isFeatured: v.optional(v.boolean()),
   isLiked: v.optional(v.boolean()),
+  likedAt: v.optional(v.number()),
   starredAt: v.optional(v.number()),
   starNote: v.optional(v.string()),
   worldPageHidden: v.optional(v.boolean()),

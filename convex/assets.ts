@@ -1095,7 +1095,13 @@ export const setAssetLiked = ownerMutation({
 
     // A super like is a stronger like: unliking takes it off too, so a frame
     // is never "ready" without being liked.
-    await ctx.db.patch(args.assetId, args.isLiked ? { isLiked: true } : { isLiked: false, superLikedAt: undefined });
+    const likedAt = args.isLiked ? (asset.likedAt ?? Date.now()) : undefined;
+    await ctx.db.patch(
+      args.assetId,
+      args.isLiked
+        ? { isLiked: true, likedAt }
+        : { isLiked: false, likedAt: undefined, superLikedAt: undefined },
+    );
 
     return { assetId: args.assetId, isLiked: args.isLiked };
   },
@@ -1113,14 +1119,17 @@ export const setAssetLikeLevel = ownerMutation({
   returns: v.object({
     assetId: v.id("assets"),
     isLiked: v.boolean(),
+    likedAt: v.optional(v.number()),
     superLikedAt: v.optional(v.number()),
   }),
   handler: async (ctx, args) => {
     const asset = await requireOwnedAsset(ctx, args.ownerUserId, args.assetId);
     const isLiked = args.level !== "none";
-    const superLikedAt = args.level === "super" ? (asset.superLikedAt ?? Date.now()) : undefined;
-    await ctx.db.patch(asset._id, { isLiked, superLikedAt });
-    return { assetId: asset._id, isLiked, superLikedAt };
+    const now = Date.now();
+    const likedAt = isLiked ? (asset.likedAt ?? now) : undefined;
+    const superLikedAt = args.level === "super" ? (asset.superLikedAt ?? now) : undefined;
+    await ctx.db.patch(asset._id, { isLiked, likedAt, superLikedAt });
+    return { assetId: asset._id, isLiked, likedAt, superLikedAt };
   },
 });
 
@@ -1795,7 +1804,9 @@ export const getGalleryAsset = ownerQuery({
     if (args.ownerUserId && !canActorAccessOwnerUserId(args.ownerUserId, asset.ownerUserId)) {
       return null;
     }
-    const [hydrated] = await hydrateGalleryAssetResults(ctx, [asset]);
+    const [hydrated] = await hydrateGalleryAssetResults(ctx, [asset], {
+      ownerMarks: Boolean(args.ownerUserId),
+    });
     return hydrated
       ? { ...hydrated, midjourneyMetadata: asset.midjourneyMetadata }
       : null;
@@ -5353,7 +5364,16 @@ export const mergeDuplicateAssets = internalMutation({
       if (loser.asset.isFeatured && !keeper.asset.isFeatured) {
         patch.isFeatured = true;
       }
-      if (loser.asset.isLiked && !keeper.asset.isLiked) patch.isLiked = true;
+      if (loser.asset.isLiked && !keeper.asset.isLiked) {
+        patch.isLiked = true;
+        if (loser.asset.likedAt && !keeper.asset.likedAt) patch.likedAt = loser.asset.likedAt;
+      }
+      if (loser.asset.superLikedAt && !keeper.asset.superLikedAt) {
+        patch.superLikedAt = loser.asset.superLikedAt;
+      }
+      if (!keeper.asset.shotCard && loser.asset.shotCard) {
+        patch.shotCard = loser.asset.shotCard;
+      }
       if (loser.asset.starredAt && !keeper.asset.starredAt) {
         patch.starredAt = loser.asset.starredAt;
         if (loser.asset.starNote && !keeper.asset.starNote) {
