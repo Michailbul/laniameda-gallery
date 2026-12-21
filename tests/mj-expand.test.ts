@@ -427,3 +427,27 @@ describe("Grow uses only the world he picks (23 Nov 2026)", () => {
     expect(page().runRequest({ image: { dataUrl: "data:," }, world: "andromeda-anya" }).world).toBe("andromeda-anya");
   });
 });
+
+describe("Story move writes unconnected standalone scenes (21 Dec 2026)", () => {
+  test("Story brief asks for separate unconnected scenes instead of one multi-shot story", () => {
+    const story = expandPreset("story");
+    expect(story).not.toBeNull();
+    expect(story!.brief).toMatch(/separate, unconnected/i);
+    expect(story!.brief).toMatch(/do not write multiple prompts for one continuous story/i);
+    expect(story!.brief).not.toMatch(/same people in every beat|seven beats|one place family/i);
+  });
+
+  test("Grow system prompt and always-on lock forbid multi-prompt single-story continuity", () => {
+    const [system, user] = buildExpandMessages({
+      image: "data:image/jpeg;base64,AAAA",
+      sourceWords: "A lone watchmaker under sodium lamps.",
+      preset: expandPreset("story"),
+      count: 7,
+      rules: "My own saved Grow rules.",
+    });
+    expect(String(system!.content)).toContain("Standalone scenes, never one multi-prompt story");
+    const text = String((user!.content as Array<{ text?: string }>)[1]!.text);
+    expect(text).toContain("unconnected scenes");
+    expect(text).not.toContain("LOGLINE: the story in one sentence");
+  });
+});

@@ -70,6 +70,8 @@ describe("Grow's rules ride on every call, the art director's own prompt include
     expect(GROW_LOCK).toContain("opens with the shot");
     expect(GROW_LOCK).toMatch(/Close-up and extreme close-up: .*surface in detail/);
     expect(GROW_LOCK).toMatch(/Wide and establishing shots: the place leads\. Describe the background/);
+    expect(GROW_LOCK).toContain("Standalone scenes, never one multi-prompt story");
+    expect(EXPAND_SYSTEM_DEFAULT).toContain("Standalone scenes, never one multi-prompt story");
     expect(EXPAND_SYSTEM_DEFAULT).toContain("names in the source's own style words stay, exactly");
     expect(EXPAND_SYSTEM_DEFAULT).not.toMatch(/no real city, landmark, river, artist/);
   });

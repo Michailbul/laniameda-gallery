@@ -182,7 +182,7 @@ browser runs on, instead of a paid provider.
   and click the GROW tag on it). A card opens beside the picture; a coral
   ring marks the frame the writer sees.
 - Moves: **1** Angles, **2** Close-ups, **3** Wides, **4** Cast, **5** Props,
-  **6** Story (six beats with a logline), **7** World kit, **8** Cinematic
+  **6** Story (seven unconnected standalone story scenes in this frame's look), **7** World kit, **8** Cinematic
   scene (four moments from a real film in this world), **9** Cinematic
   location (four other places, each an establishing wide), **0** Replay (your
   last 10 Midjourney prompts rewritten one by one in this frame's look),
