@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.8 (22 Dec 2026)
+
+- Writer (Grow, Describe, quick edit): Opus and Sonnet are now Opus 5.6 and Sonnet 5.6 on this Mac and on Cloud · fal. Cloud · Pika stays on 5.5 until Pika lists 5.6. The writer bridge is 1.7.0.
+
 ## 0.54.7 (22 Dec 2026)
 
 - **MJ Queue auto-folder navigation:** Threads now resolve their target Midjourney folder (`thread → style → world`, set via `queue_mj_prompts`, `set_mj_folder`, or the new inline folder bar). When **Auto-open folder** is enabled (on by default), opening a thread or clicking **Next** / **Put in bar** automatically navigates the Midjourney tab to `https://www.midjourney.com/folders/<id>` before placing the prompt in the Imagine bar, so generated jobs land organized in the right project/style folder from click one.

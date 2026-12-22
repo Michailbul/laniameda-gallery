@@ -23,8 +23,8 @@
   // Per model: the short name on the Mac, and the model each place runs in plain words.
   const MODELS = [
     { key: "haiku", name: "Haiku", vision: true, runs: { local: "Haiku 5.5", fal: "Haiku 5.5", pika: "Haiku 4.5" } },
-    { key: "sonnet", name: "Sonnet", vision: true, runs: { local: "Sonnet 5.5", fal: "Sonnet 5.5", pika: "Sonnet 5.5" } },
-    { key: "opus", name: "Opus", vision: true, runs: { local: "Opus 5.5", fal: "Opus 5.5", pika: "Opus 5.5" } },
+    { key: "sonnet", name: "Sonnet", vision: true, runs: { local: "Sonnet 5.6", fal: "Sonnet 5.6", pika: "Sonnet 5.5" } },
+    { key: "opus", name: "Opus", vision: true, runs: { local: "Opus 5.6", fal: "Opus 5.6", pika: "Opus 5.5" } },
     { key: "fable", name: "Fable", vision: true, runs: { local: "Fable 5.2", fal: "Fable 5.2", pika: "Fable 5.1" } },
     { key: "deepseek", name: "DeepSeek", vision: false, runs: { fal: "DeepSeek V4.1", pika: "DeepSeek V4.1" } },
   ];

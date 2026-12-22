@@ -39,18 +39,20 @@ export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
     ],
   },
   sonnet: {
-    label: "Sonnet 5.5", short: "S", vision: true, local: "claude-sonnet-5-5",
+    label: "Sonnet 5.6", short: "S", vision: true, local: "claude-sonnet-5-6",
     hint: "Better taste, a few seconds slower.",
     routes: [
-      { provider: "fal", model: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5" },
+      { provider: "fal", model: "anthropic/claude-sonnet-5.6", label: "Sonnet 5.6" },
+      // Pika has no Sonnet 5.6 yet (22 Dec 2026).
       { provider: "pika", model: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5 (Pika)" },
     ],
   },
   opus: {
-    label: "Opus 5.5", short: "O", vision: true, local: "claude-opus-5-5",
+    label: "Opus 5.6", short: "O", vision: true, local: "claude-opus-5-6",
     hint: "The strongest writer. Slowest and dearest.",
     routes: [
-      { provider: "fal", model: "anthropic/claude-opus-5.5", label: "Opus 5.5" },
+      { provider: "fal", model: "anthropic/claude-opus-5.6", label: "Opus 5.6" },
+      // Pika has no Opus 5.6 yet (22 Dec 2026).
       { provider: "pika", model: "anthropic/claude-opus-5.5", label: "Opus 5.5 (Pika)" },
     ],
   },

@@ -271,7 +271,7 @@ export function RerunForm({ ownerUserId, batch, state, look, items, onDone, onCl
 
 const WRITERS = [
   { key: "fal:haiku", provider: "fal", model: "haiku", label: "fal · Haiku 5.5" },
-  { key: "fal:sonnet", provider: "fal", model: "sonnet", label: "fal · Sonnet 5.5" },
+  { key: "fal:sonnet", provider: "fal", model: "sonnet", label: "fal · Sonnet 5.6" },
   { key: "pika:haiku", provider: "pika", model: "haiku", label: "Pika · Haiku 4.5" },
   { key: "pika:sonnet", provider: "pika", model: "sonnet", label: "Pika · Sonnet 5.5" },
 ] as const;
