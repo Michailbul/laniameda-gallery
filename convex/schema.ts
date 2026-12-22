@@ -15,6 +15,7 @@ import {
   inspirationCaptureFields, inspirationPrivateDeletionFields, assetCaptureFields,
 } from "./inspirationValidators";
 import { mjQueueItemFields, mjThreadMessageFields, mjThreadRunFields } from "./mjQueueValidators";
+import { socialPublicationFields } from "./socialPublicationValidators";
 import { lockedPromptFields, lockedPromptRevisionFields } from "./lockedPromptValidators";
 import { promptRunFields, promptSetFields, stylePresetFields } from "./promptGridValidators";
 import { folderScopeValidator, productionBriefFields, projectDetailsValidator } from "./projectValidators";
@@ -71,6 +72,14 @@ export default defineSchema({
     .index("by_owner_batchKey_order", ["ownerUserId", "batchKey", "order"])
     .index("by_owner_ingestKey", ["ownerUserId", "ingestKey"])
     .index("by_owner_updatedAt", ["ownerUserId", "updatedAt"]),
+  // Social media publication planner (convex/socialPublications.ts): shared
+  // ledger across T3 Code agents, Typefully, YouTube Shorts, and Muse.
+  socialPublications: defineTable(socialPublicationFields)
+    .index("by_owner_updatedAt", ["ownerUserId", "updatedAt"])
+    .index("by_owner_ingestKey", ["ownerUserId", "ingestKey"])
+    .index("by_owner_platform_status", ["ownerUserId", "platform", "status"])
+    .index("by_owner_status_scheduledFor", ["ownerUserId", "status", "scheduledFor"])
+    .index("by_owner_world_updatedAt", ["ownerUserId", "worldFolderId", "updatedAt"]),
   // A thread's reruns and chat (convex/mjThreads.ts, 23 Nov 2026).
   mjThreadRuns: defineTable(mjThreadRunFields)
     .index("by_owner_batchKey_run", ["ownerUserId", "batchKey", "run"]),

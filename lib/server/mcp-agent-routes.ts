@@ -29,6 +29,7 @@ import { POST as reviewPost } from "@/app/api/agent/review/route";
 import { POST as projectsPost } from "@/app/api/agent/projects/route";
 import { POST as lockedPromptsPost } from "@/app/api/agent/locked-prompts/route";
 import { POST as promptGridPost } from "@/app/api/agent/prompt-grid/route";
+import { POST as publicationsPost } from "@/app/api/agent/publications/route";
 
 // The /api/agent/* handlers the hosted MCP calls in-process, keyed by path.
 export const AGENT_ROUTES: Record<string, (request: Request) => Promise<Response>> = {
@@ -49,6 +50,7 @@ export const AGENT_ROUTES: Record<string, (request: Request) => Promise<Response
   "/api/agent/projects": projectsPost,
   "/api/agent/locked-prompts": lockedPromptsPost,
   "/api/agent/prompt-grid": promptGridPost,
+  "/api/agent/publications": publicationsPost,
   "/api/agent/skills": skillsPost,
   "/api/agent/instructions": instructionsPost,
   "/api/agent/poster": posterPost,
