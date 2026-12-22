@@ -1231,10 +1231,14 @@
   }
 
   function openThread(batchKey) {
-    const prevActive = activeItem();
-    const hasUnsentOtherBar = Boolean(
-      state.tab.bar && space(state.barValue) && prevActive && prevActive.batchKey !== batchKey && prevActive.status === "injected",
+    // Protect any non-empty prompt sitting in the Imagine bar (whether from another
+    // thread across multiple switches or typed manually) unless it belongs to the
+    // thread being opened. Clicking Put in bar / Next still navigates cleanly.
+    const barText = space(state.barValue);
+    const barBelongsToTarget = Boolean(
+      barText && state.items.some((item) => item.batchKey === batchKey && H().belongsToItem(barText, item)),
     );
+    const hasUnsentOtherBar = Boolean(state.tab.bar && barText && !barBelongsToTarget);
     state.batchKey = batchKey;
     state.view = "thread";
     state.filter = "open";

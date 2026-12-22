@@ -486,6 +486,13 @@ export const queueItems = ownerMutation({
         throw new ConvexError(`"${args.mjFolderId}" is not a Midjourney folder id or https://www.midjourney.com/folders/<id> URL.`);
       }
       explicitMjFolderName = text(args.mjFolderName, 120, "mjFolderName");
+      // Keep one consistent folder binding across all existing rows of this thread.
+      const patchAt = Date.now();
+      for (const row of existing) {
+        if (row.mjFolderId !== explicitMjFolderId || row.mjFolderName !== explicitMjFolderName) {
+          await ctx.db.patch(row._id, { mjFolderId: explicitMjFolderId, mjFolderName: explicitMjFolderName, updatedAt: patchAt });
+        }
+      }
     } else {
       const inherited = existing.find((row) => row.mjFolderId);
       if (inherited?.mjFolderId) {
@@ -704,6 +711,21 @@ export const setTargetFolder = ownerMutation({
         await ctx.db.patch(worldDoc._id, { mjFolderId: folderId, mjFolderName: folderName });
         changed += 1;
       }
+    }
+
+    // Invalidate queueHead when only style/world defaults changed so open extension
+    // panels refresh on their next quiet head check without adding extra reads to queueHead.
+    if (changed > 0 && !args.batch?.trim()) {
+      let latestRow: Item | null = null;
+      for (const candidate of resolveUserIdCandidates(owner)) {
+        const top = await ctx.db
+          .query("mjQueueItems")
+          .withIndex("by_owner_updatedAt", (q) => q.eq("ownerUserId", candidate))
+          .order("desc")
+          .first();
+        if (top && (!latestRow || top.updatedAt >= latestRow.updatedAt)) latestRow = top;
+      }
+      if (latestRow) await ctx.db.patch(latestRow._id, { updatedAt: Math.max(now, latestRow.updatedAt + 1) });
     }
 
     return {
