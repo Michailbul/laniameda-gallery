@@ -15,7 +15,7 @@ describe("writer models: one default for every tool", () => {
       expect(WRITER_MODELS[key].routes[0]!.provider).toBe("fal");
       expect(QUICK_EDIT_ROUTES[key]).toBe(WRITER_MODELS[key].routes);
     }
-    expect(WRITER_MODELS.opus.local).toBe("claude-opus-5-5");
+    expect(WRITER_MODELS.opus.local).toBe("claude-opus-5-6");
     expect(WRITER_MODELS.fable.local).toBe("claude-fable-5-2");
     expect(WRITER_MODELS.deepseek.local).toBeUndefined();
     expect(writerModelList().map((m) => m.key)).toEqual([...WRITER_MODEL_KEYS]);

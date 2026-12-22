@@ -18,9 +18,9 @@ describe("local writer: the answer a run on the Mac hands back", () => {
     expect(localAnswer({ raw: "TITLE: a\nPROMPT: b", model: "haiku", ms: 2710.4 })).toEqual({
       raw: "TITLE: a\nPROMPT: b", model: "Haiku 5.5 · local", provider: "local", ms: 2710, notes: [],
     });
-    expect(localModelLabel("sonnet")).toBe("Sonnet 5.5 · local");
-    expect(localModelLabel("claude-sonnet-5-5")).toBe("Sonnet 5.5 · local");
-    expect(localModelLabel("opus")).toBe("Opus 5.5 · local");
+    expect(localModelLabel("sonnet")).toBe("Sonnet 5.6 · local");
+    expect(localModelLabel("claude-sonnet-5-6")).toBe("Sonnet 5.6 · local");
+    expect(localModelLabel("opus")).toBe("Opus 5.6 · local");
     expect(localModelLabel("claude-fable-5-2")).toBe("Fable 5.2 · local");
     expect(localModelLabel("something-else")).toBe("Haiku 5.5 · local");
     expect(localModelLabel(undefined)).toBe("Haiku 5.5 · local");
@@ -50,7 +50,7 @@ describe("writer picker on the Grow card: This Mac, Cloud · fal or Cloud · Pik
 
   test("old stored places still read: auto is the Mac, cloud is fal", () => {
     expect(page().writerView({ mode: "auto", model: "haiku" })).toMatchObject({ label: "Haiku · Mac", local: true });
-    expect(page().writerView({ mode: "cloud", model: "opus" })).toMatchObject({ label: "Cloud · fal · Opus 5.5", local: false });
+    expect(page().writerView({ mode: "cloud", model: "opus" })).toMatchObject({ label: "Cloud · fal · Opus 5.6", local: false });
   });
 
   test("DeepSeek cannot see the picture, so Grow names Haiku", () => {
@@ -113,7 +113,7 @@ describe("writer choice: one pick for Grow, Describe and the quick edit", () => 
   test("a failure offers the other place, never switches by itself", () => {
     expect(choice().offerFor({ ok: false, where: "fal", model: "sonnet" })).toEqual({ mode: "pika", model: "sonnet", label: "Try Cloud · Pika · Sonnet 5.5" });
     expect(choice().offerFor({ ok: false, where: "pika", model: "haiku" })).toEqual({ mode: "fal", model: "haiku", label: "Try Cloud · fal · Haiku 5.5" });
-    expect(choice().offerFor({ ok: false, where: "local", model: "opus" })).toEqual({ mode: "fal", model: "opus", label: "Try Cloud · fal · Opus 5.5" });
+    expect(choice().offerFor({ ok: false, where: "local", model: "opus" })).toEqual({ mode: "fal", model: "opus", label: "Try Cloud · fal · Opus 5.6" });
     expect(choice().offerFor({ ok: true, where: "fal" })).toBeNull();
   });
 

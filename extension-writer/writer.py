@@ -21,6 +21,7 @@ its first refusal. A run counts as hung when Claude sends nothing for
 `idleSeconds` (it streams while it thinks and writes), and every request stays
 inside a budget shorter than the extension's own wait, so a slow account hands
 over to the next one instead of running the extension out of time.
+Models (1.7.0, 22 Dec 2026): Sonnet and Opus run as 5.6.
 Domain (1.6.1, 2 Dec 2026): frames on gallery.laniameda.com count as gallery
 images; the old gallery.laniameda.space address is kept for old links.
 Dreamina (1.6.0, 1 Dec 2026): the extension's Keys tab asks this bridge about
@@ -33,10 +34,10 @@ sign-in lives in this user's own credential store and a browser cannot run it.
 import base64, json, os, queue, re, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 HOME = os.path.expanduser("~")
 CONF_DIR = os.path.join(HOME, ".config", "laniameda", "writer")
-MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
+MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "fable": "claude-fable-5-2"}
 DEFAULTS = {
     "port": 47615,
     "claude": os.path.join(HOME, ".local", "bin", "claude"),
