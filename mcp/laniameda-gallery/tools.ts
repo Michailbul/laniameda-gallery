@@ -40,6 +40,9 @@ import {
 import {
   worldFileSchema, worldJournalSchema, worldMarkSchema, worldMoveSchema, worldOpenSchema, worldProfileSchema, worldRecountSchema, worldShelfSchema, worldUndoSchema,
 } from "../../lib/world-contract";
+import {
+  socialDuplicateCheckSchema, socialGetSchema, socialListSchema, socialPlanSchema, socialRecordPublishSchema, socialUpdateSchema,
+} from "../../lib/social-publications";
 
 // The gallery's MCP tool surface, shared by the local stdio server (server.ts)
 // and the hosted endpoint (app/api/mcp/route.ts). Every tool is a thin call into
@@ -524,6 +527,46 @@ export function registerGalleryTools(mcpServer: McpServer, options: GalleryToolO
   server.registerTool("review_round", { title: "Manage Review Rounds", annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, description: "Rounds are versions v0.1, v0.2 …; older ones stay viewable as they were. draft: start the next round now (a copy of the current round, or of round). publish: the draft becomes the round the director sees (title and note tell him what changed); only frames Michael approved go out, while frames waiting for his approval and discarded ones stay with him in the next draft. set_current: show another published round instead (a rollback, or forward again). discard_draft: throw the draft and its items away; published rounds are untouched (gallery:delete). publish, set_current and discard_draft change what the director sees or lose work: only on Michael's go in this session, with confirmed: true. Never publish the real project on your own judgement.", inputSchema: reviewRoundSchema.shape }, reviewCall());
   server.registerTool("review_comment", { title: "Reply In Director Review", annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, description: "add: reply on frames (asset:<id> or CA-XXXXXX) as the studio agent; the director reads it under the frame marked Studio agent, so write plain words: what was done about his note and that a new take is in the next round. resolve / reopen: mark a comment handled or open again (commentId from review_feedback). delete: a comment, only your own reply or on Michael's word (gallery:delete). mark_seen: set Michael's read-up-to-now mark; only on his word, it clears his unread count.", inputSchema: reviewCommentSchema.shape }, reviewCall({ add: "comment", resolve: "resolve_comment", reopen: "resolve_comment", delete: "delete_comment" }, { resolve: { resolved: true }, reopen: { resolved: false } }));
   server.registerTool("compile_newspaper", { title: "Compile Newspaper", annotations: taskWrite, description: "Compile today's edition now (or a given date's), from the gallery's tables, without waiting for the 07:30 Prague cron. Recompiling a date replaces its facts and keeps its prose. Returns the edition as get_newspaper does.", inputSchema: newspaperCompileSchema.shape }, newspaper("compile"));
+
+  // Social publications: shared cross-platform publishing queue for T3 Code agents, Typefully, YouTube Shorts, and Muse.
+  const publications = (action: string) => async (input: JsonRecord) => jsonText(await apiFetch("/api/agent/publications", { action, ...input }));
+  const pubWrite = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+  server.registerTool("list_social_posts", {
+    title: "List Social Publications",
+    annotations: readAnnotations,
+    description: "List planned, approved, scheduled, handed-off (Muse), and published social posts across X, LinkedIn, Instagram, YouTube Shorts, and other channels (/publications). Filter by status (active default, draft, review, approved, handoff_muse, scheduled, published, archived, all), platform, world, projectSlug, or handoffTarget (muse, typefully, youtube, meta_graph, manual). Returns each publication's pub:<id>, status, asset previews, copy, schedule, external draft/published URLs, and counts.",
+    inputSchema: socialListSchema.shape,
+  }, publications("list"));
+  server.registerTool("get_social_post", {
+    title: "Get Social Publication",
+    annotations: readAnnotations,
+    description: "Read one social publication in full (id: pub:<id> or bare): full caption, hook, thread items, first comment, CTA keyword, hashtags, every ordered gallery asset with public download URL and prompt, local media paths, handoff path, release approval status, and published URL/metrics.",
+    inputSchema: socialGetSchema.shape,
+  }, publications("get"));
+  server.registerTool("plan_social_post", {
+    title: "Plan Social Publication",
+    annotations: pubWrite,
+    description: "Create a planned social post in the gallery (/publications) as draft or review. Links ordered gallery assetIds, world, style, projectSlug, platform, format, copy, hook, thread items, CTA keyword, and optional schedule. Idempotent on ingestKey. Automatically checks duplicates on that platform, lints copy against banned clichés, and flags private worlds (Haryyy, Retro Cyberpunk, Painted Nights). Agents never self-approve release: Michael approves in /publications.",
+    inputSchema: socialPlanSchema.shape,
+  }, publications("plan"));
+  server.registerTool("update_social_post", {
+    title: "Update Social Publication",
+    annotations: pubWrite,
+    description: "Edit a planned social publication's copy, ordered assets, schedule, external Typefully draft URL/ID, local Muse handoff path, or status. Moving to handoff_muse or scheduled requires Michael's release approval first; agents cannot set status to approved.",
+    inputSchema: socialUpdateSchema.shape,
+  }, publications("update"));
+  server.registerTool("record_social_publish", {
+    title: "Record Published Social Post",
+    annotations: pubWrite,
+    description: "Record that a planned publication went live (on X, LinkedIn, Instagram via Muse, or YouTube Shorts): saves the live publishedUrl, externalPostId, publishedAt, and optional performance metrics (views, likes, comments, shares, saves, follows), and moves status to published.",
+    inputSchema: socialRecordPublishSchema.shape,
+  }, publications("record_publish"));
+  server.registerTool("check_social_duplicates", {
+    title: "Check Social Publishing Duplicates",
+    annotations: readAnnotations,
+    description: "Before planning or handing off a post, check whether any of its assetIds, title, or world/project already appeared on that platform within windowDays (default 14). Returns exactAssetMatches, recentWorldMatches, and titleMatches.",
+    inputSchema: socialDuplicateCheckSchema.shape,
+  }, publications("check_duplicates"));
 
   server.registerTool("save_story", { annotations: writeAnnotations, description: "Save a private textual idea, script or world style lock as markdown. No image required. Stable ingestKey deduplicates retries. Resolve world/format and source asset IDs first; every linked asset must be named in the body as asset:<id> on the line about it. Refused: agent-ticket titles (GAL-…, use create_task), test saves, and [replaced]/[history] copies (revise with update_story instead). Returns the persisted record.", inputSchema: { ...storyInputSchema.shape, ingestKey: z.string().min(1), expectedRevision: z.number().int().nonnegative().optional(), session: sessionShape } }, async (input) => jsonText(await apiFetch("/api/agent/stories", { action: "save", ...input })));
   server.registerTool("list_stories", {

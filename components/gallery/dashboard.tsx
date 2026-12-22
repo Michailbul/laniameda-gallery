@@ -28,7 +28,7 @@ import {
 import { usePaginatedQuery as useStreamPaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { BookOpen, BookOpenText, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Heart, HeartOff, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Plus, Projector, Search as SearchIcon, Send, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, Youtube } from "lucide-react";
+import { BookOpen, BookOpenText, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Heart, HeartOff, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Plus, Projector, Search as SearchIcon, Send, Share2, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, Youtube } from "lucide-react";
 import { deleteAssetSelection } from "@/lib/bulk-delete";
 import { MAIN_DIRECTOR_REVIEW, directorReviewPath } from "@/components/review-promote/promote-model";
 import { setAssetSelectionLiked } from "@/lib/bulk-like";
@@ -5314,6 +5314,7 @@ export function GalleryDashboard({
       { key: "cinematography", label: "Cinematography", hint: "Camera moves and shot packs", icon: Camera, active: cinematographyView, onOpen: open({ kind: "cinematography" }) },
       { key: "tasks", label: "Tasks", hint: "The queue agents claim and finish", icon: ListChecks, href: "/tasks", badge: tasksOpenCount },
       ...(tasksOpenCount !== undefined ? [{ key: "mj-queue", label: "Midjourney queue", hint: "Prompts agents prepared, to copy or send", icon: Send, href: "/queue" }] : []),
+      ...(tasksOpenCount !== undefined ? [{ key: "publications", label: "Publications", hint: "Planned posts, approvals and what went live", icon: Share2, href: "/publications" }] : []),
       { key: "decisions", label: "Decisions", hint: "Cards waiting for your answer", icon: Layers, href: "/inbox", badge: inboxOpenCount },
       ...(tasksOpenCount !== undefined ? [{ key: "newspaper", label: "Newspaper", hint: "The morning review: done, needs you, decisions", icon: Newspaper, href: "/newspaper" }] : []),
       ...(tasksOpenCount !== undefined ? [{ key: "inspiration", label: "Inspiration", hint: "Saved references and their project takes", icon: Lightbulb, href: "/inspiration" }] : []),

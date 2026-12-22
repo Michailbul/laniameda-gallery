@@ -37,6 +37,7 @@ import {
   Newspaper,
   SlidersHorizontal,
   Send,
+  Share2,
   Shuffle,
 } from "lucide-react";
 import Link from "next/link";
@@ -732,6 +733,9 @@ export function GallerySidebar({
         )}
         {tasksOpenCount !== undefined && (
           <NavItem icon={Send} label="Midjourney queue" href="/queue" active={false} collapsed={collapsed} />
+        )}
+        {tasksOpenCount !== undefined && (
+          <NavItem icon={Share2} label="Publications" href="/publications" active={false} collapsed={collapsed} />
         )}
         {tasksOpenCount !== undefined && (
           <NavItem icon={Newspaper} label="Newspaper" href="/newspaper" active={false} collapsed={collapsed} />
