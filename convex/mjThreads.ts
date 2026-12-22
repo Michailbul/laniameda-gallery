@@ -5,7 +5,7 @@ import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } 
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl } from "./r2_url";
 import {
-  batchRows, cleanCodes, freshBatch, itemFor, mjQueueItemOutValidator, ownedRows, personalProfileCodes, resolveRef, text, toOut,
+  batchRows, cleanCodes, freshBatch, itemFor, mjFolderSourceValidator, mjQueueItemOutValidator, ownedRows, personalProfileCodes, resolveRef, resolveThreadFolder, text, toOut,
 } from "./mjQueue";
 import { mjRecipeValidator, mjThreadRoleValidator } from "./mjQueueValidators";
 import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, threadIdOf } from "../lib/mj-queue";
@@ -137,6 +137,10 @@ const threadStateValidator = v.object({
   batchKey: v.string(),
   threadId: v.string(),
   worldKey: v.optional(v.string()),
+  mjFolderId: v.optional(v.string()),
+  mjFolderName: v.optional(v.string()),
+  mjFolderUrl: v.optional(v.string()),
+  mjFolderSource: v.optional(mjFolderSourceValidator),
   runs: v.array(runOutValidator),
   latestRun: v.number(),
   messages: v.array(messageOutValidator),
@@ -146,13 +150,18 @@ const threadStateValidator = v.object({
 
 async function stateOf(ctx: Ctx, owner: string, ref: string) {
   const thread = await threadFor(ctx, owner, ref);
-  const [runs, messages] = await Promise.all([runRows(ctx, owner, thread.batchKey), messageRows(ctx, owner, thread.batchKey)]);
+  const [runs, messages, folder] = await Promise.all([
+    runRows(ctx, owner, thread.batchKey),
+    messageRows(ctx, owner, thread.batchKey),
+    resolveThreadFolder(ctx, owner, thread.rows),
+  ]);
   const runList = runsOut(thread.rows, runs);
   return {
     batch: thread.batch,
     batchKey: thread.batchKey,
     threadId: threadIdOf(thread.batchKey),
     worldKey: thread.worldKey,
+    ...(folder ? folder : {}),
     runs: runList,
     latestRun: runList.reduce((max, run) => Math.max(max, run.run), 1),
     messages: messages.map(messageOut),

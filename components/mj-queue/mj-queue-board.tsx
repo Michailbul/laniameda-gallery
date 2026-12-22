@@ -429,6 +429,11 @@ function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack, onOpenT
         {thread.left ? <span className="hot">{thread.left} to send</span> : <span>All done</span>}
         {thread.sent ? <span>{thread.sent} sent</span> : null}
         {thread.skipped ? <span>{thread.skipped} skipped</span> : null}
+        {thread.mjFolderUrl ? (
+          <a href={thread.mjFolderUrl} target="_blank" rel="noreferrer" className="mjq-ghost" title={`Open Midjourney folder ${thread.mjFolderName ?? thread.mjFolderId}`}>
+            MJ folder: {thread.mjFolderName ?? thread.mjFolderId?.slice(0, 8)} ↗
+          </a>
+        ) : null}
         <IdChip value={thread.threadId} title="Copy the thread id to give an agent" />
       </p>
       <RunStrip state={state} look={look?.codes} total={items.length} shown={runShown} onShow={setRunShown} rerunOpen={rerunOpen} onRerun={() => setRerunOpen((open) => !open)} />

@@ -879,3 +879,49 @@ textarea.mjq-input { font: 400 11.5px/1.55 var(--mono); }
 .mjq-stylize-clear { flex: none; margin-left: -4px; }
 .mjq-dropall { color: var(--text-3); padding: 3px 8px; font-size: 10.5px; }
 .mjq-dropall:hover:not(:disabled) { color: #ffb4ab; background: rgba(242, 97, 87, 0.12); }
+
+/* Target Midjourney folder bar & inline binding form. */
+.mjq-folderbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.mjq-folderbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mjq-folder-pill {
+  font: 700 11.5px/1.2 var(--sans);
+  border-radius: 999px;
+}
+.mjq-folder-pill--ok {
+  color: #0e0d0c;
+  background: var(--green);
+  border-color: var(--green);
+}
+.mjq-folder-pill--ok:hover:not(:disabled) { background: #8ce29b; border-color: #8ce29b; }
+.mjq-folder-pill--away {
+  color: #f5d08a;
+  background: rgba(245, 208, 138, 0.12);
+  border-color: rgba(245, 208, 138, 0.45);
+}
+.mjq-folder-pill--away:hover:not(:disabled) { background: rgba(245, 208, 138, 0.22); }
+.mjq-folder-none { color: var(--text-3); font: 500 11.5px/1.2 var(--sans); }
+.mjq-folder-auto { margin-left: auto; font-size: 11px; }
+.mjq-folder-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.mjq-folder-input { flex: 1 1 200px; min-width: 150px; }
+.mjq-folder-name { flex: 0 1 140px; min-width: 110px; }
+.mjq-folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

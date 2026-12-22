@@ -42,9 +42,11 @@ shows in Michael's panel on every machine and a send on one shows on all.
 
 ## Queue a batch
 
-`queue_mj_prompts {batch, world?, items[]}`, up to 50 items per call. A batch
+`queue_mj_prompts {batch, world?, styleId?, strictStyle?, mjFolderId?, mjFolderName?, items[]}`, up to 50 items per call. A batch
 is a label Michael reads ("Dear Annete · name lettering studies"); items with
-the same label join that batch after its last item. Each item:
+the same label join that batch after its last item.
+
+- `mjFolderId` / `mjFolderName`: optional target Midjourney folder UUID (or `https://www.midjourney.com/folders/<id>` URL) and human label. Threads resolve target folder in order `thread → style → world` (`set_mj_folder` sets or clears a thread, style, or world default). When the Chrome extension opens a thread or puts a prompt into the bar, **Auto-open folder** navigates the Midjourney tab straight to `/folders/<mjFolderId>` so newly generated jobs stay organized in that folder. Each item:
 
 - `title`: a few plain words for him ("The letter-writer's hand").
 - `prompt`: the prose only. No URLs and no flags in it.

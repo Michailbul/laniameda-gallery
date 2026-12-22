@@ -4,9 +4,9 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
-import { resolveWorld } from "./worldCore";
+import { listWorldRoots, resolveWorld } from "./worldCore";
 import { mjQueueDescribeValidator, mjQueueItemFields, mjQueueRefValidator, mjQueueStatusValidator } from "./mjQueueValidators";
-import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, composeMjCommand, pinnedVersion, threadIdOf } from "../lib/mj-queue";
+import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, composeMjCommand, mjFolderUrl, parseMjFolderId, pinnedVersion, threadIdOf } from "../lib/mj-queue";
 import { versionedParams } from "../lib/mj-version";
 
 // Midjourney prompt queue. Agents queue prompts with their references set;
@@ -54,6 +54,8 @@ export const mjQueueItemOutValidator = v.object({
   v8OnlyCodes: v.optional(v.array(v.string())),
 });
 
+export const mjFolderSourceValidator = v.union(v.literal("thread"), v.literal("style"), v.literal("world"));
+
 const batchOutValidator = v.object({
   batch: v.string(),
   batchKey: v.string(),
@@ -68,6 +70,11 @@ const batchOutValidator = v.object({
   archivedAt: v.optional(v.number()),
   // The thread's newest run (1 until a rerun).
   runs: v.optional(v.number()),
+  // Target Midjourney folder (/folders/<id>) resolved from thread → style → world.
+  mjFolderId: v.optional(v.string()),
+  mjFolderName: v.optional(v.string()),
+  mjFolderUrl: v.optional(v.string()),
+  mjFolderSource: v.optional(mjFolderSourceValidator),
 });
 
 export const text = (value: string | null | undefined, max: number, label: string) => {
@@ -199,6 +206,107 @@ export async function freshBatch(ctx: Ctx, owner: string, label: string) {
 
 const isOpenRow = (row: Item) => row.status === "queued" || row.status === "injected";
 
+type ResolvedMjFolder = {
+  mjFolderId: string;
+  mjFolderName?: string;
+  mjFolderUrl: string;
+  mjFolderSource: "thread" | "style" | "world";
+};
+
+type BatchFolderHints = {
+  mjFolderId?: string;
+  mjFolderName?: string;
+  styleId?: Id<"worldStyles">;
+  worldFolderId?: Id<"folders">;
+  worldKey?: string;
+};
+
+/** Resolves effective Midjourney folder per batch (thread → style → world) in one batched lookup. */
+export async function resolveBatchFolders(
+  ctx: Ctx,
+  owner: string,
+  hintsByKey: Map<string, BatchFolderHints>,
+): Promise<Map<string, ResolvedMjFolder>> {
+  const out = new Map<string, ResolvedMjFolder>();
+  const styleIds = new Set<Id<"worldStyles">>();
+  const worldFolderIds = new Set<Id<"folders">>();
+  let needWorldRoots = false;
+
+  for (const [key, hint] of hintsByKey) {
+    const id = parseMjFolderId(hint.mjFolderId);
+    if (id) {
+      out.set(key, { mjFolderId: id, mjFolderName: hint.mjFolderName, mjFolderUrl: mjFolderUrl(id)!, mjFolderSource: "thread" });
+      continue;
+    }
+    if (hint.styleId) styleIds.add(hint.styleId);
+    if (hint.worldFolderId) worldFolderIds.add(hint.worldFolderId);
+    else if (hint.worldKey) needWorldRoots = true;
+  }
+
+  const styleMap = new Map<string, Doc<"worldStyles">>();
+  if (styleIds.size) {
+    const docs = await Promise.all([...styleIds].map((id) => ctx.db.get(id)));
+    for (const doc of docs) {
+      if (doc && canActorAccessOwnerUserId(owner, doc.ownerUserId)) styleMap.set(doc._id, doc);
+    }
+  }
+  const folderMap = new Map<string, Doc<"folders">>();
+  if (worldFolderIds.size) {
+    const docs = await Promise.all([...worldFolderIds].map((id) => ctx.db.get(id)));
+    for (const doc of docs) {
+      if (doc && canActorAccessOwnerUserId(owner, doc.ownerUserId ?? "")) folderMap.set(doc._id, doc);
+    }
+  }
+  const worldByKey = new Map<string, Doc<"folders">>();
+  if (needWorldRoots) {
+    for (const root of await listWorldRoots(ctx, owner)) {
+      if (root.worldKey) worldByKey.set(root.worldKey, root);
+    }
+  }
+
+  for (const [key, hint] of hintsByKey) {
+    if (out.has(key)) continue;
+    const style = hint.styleId ? styleMap.get(hint.styleId) : undefined;
+    const styleFolderId = parseMjFolderId(style?.mjFolderId);
+    if (styleFolderId) {
+      out.set(key, {
+        mjFolderId: styleFolderId,
+        mjFolderName: style?.mjFolderName,
+        mjFolderUrl: mjFolderUrl(styleFolderId)!,
+        mjFolderSource: "style",
+      });
+      continue;
+    }
+    const worldDoc = (hint.worldFolderId ? folderMap.get(hint.worldFolderId) : undefined)
+      ?? (hint.worldKey ? worldByKey.get(hint.worldKey) : undefined);
+    const worldMjId = parseMjFolderId(worldDoc?.mjFolderId);
+    if (worldMjId) {
+      out.set(key, {
+        mjFolderId: worldMjId,
+        mjFolderName: worldDoc?.mjFolderName,
+        mjFolderUrl: mjFolderUrl(worldMjId)!,
+        mjFolderSource: "world",
+      });
+    }
+  }
+  return out;
+}
+
+export async function resolveThreadFolder(ctx: Ctx, owner: string, rows: readonly Item[]): Promise<ResolvedMjFolder | undefined> {
+  const hint: BatchFolderHints = {};
+  for (const row of rows) {
+    if (!hint.mjFolderId && row.mjFolderId) {
+      hint.mjFolderId = row.mjFolderId;
+      hint.mjFolderName = row.mjFolderName;
+    }
+    if (!hint.styleId && row.styleId) hint.styleId = row.styleId;
+    if (!hint.worldFolderId && row.worldFolderId) hint.worldFolderId = row.worldFolderId;
+    if (!hint.worldKey && row.worldKey) hint.worldKey = row.worldKey;
+  }
+  const resolved = await resolveBatchFolders(ctx, owner, new Map([["_", hint]]));
+  return resolved.get("_");
+}
+
 export const queueHead = ownerQuery({
   args: {
     ownerUserId: v.string(),
@@ -266,6 +374,7 @@ export const listQueue = ownerQuery({
     const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
 
     const batches = new Map<string, Infer<typeof batchOutValidator>>();
+    const folderHints = new Map<string, BatchFolderHints>();
     let rows: Item[] = [];
     if (!(batchKey && args.omitBatches === true)) {
       rows = (await ownedRows(ctx, args.ownerUserId)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
@@ -281,6 +390,21 @@ export const listQueue = ownerQuery({
         entry.updatedAt = Math.max(entry.updatedAt, row.updatedAt);
         if (row.archivedAt !== undefined) entry.archivedAt = Math.max(entry.archivedAt ?? 0, row.archivedAt);
         batches.set(row.batchKey, entry);
+
+        const hint = folderHints.get(row.batchKey) ?? {};
+        if (!hint.mjFolderId && row.mjFolderId) {
+          hint.mjFolderId = row.mjFolderId;
+          hint.mjFolderName = row.mjFolderName;
+        }
+        if (!hint.styleId && row.styleId) hint.styleId = row.styleId;
+        if (!hint.worldFolderId && row.worldFolderId) hint.worldFolderId = row.worldFolderId;
+        if (!hint.worldKey && row.worldKey) hint.worldKey = row.worldKey;
+        folderHints.set(row.batchKey, hint);
+      }
+      const resolvedFolders = await resolveBatchFolders(ctx, args.ownerUserId, folderHints);
+      for (const [key, folder] of resolvedFolders) {
+        const entry = batches.get(key);
+        if (entry) Object.assign(entry, folder);
       }
     }
 
@@ -314,6 +438,8 @@ export const queueItems = ownerMutation({
     world: v.optional(v.string()),
     styleId: v.optional(v.string()),
     strictStyle: v.optional(v.boolean()),
+    mjFolderId: v.optional(v.string()),
+    mjFolderName: v.optional(v.string()),
     createdBy: v.optional(v.string()),
     // true: never join an existing thread; a taken label gets " · 2", " · 3" …
     fresh: v.optional(v.boolean()),
@@ -323,6 +449,9 @@ export const queueItems = ownerMutation({
     batch: v.string(),
     batchKey: v.string(),
     worldKey: v.optional(v.string()),
+    mjFolderId: v.optional(v.string()),
+    mjFolderName: v.optional(v.string()),
+    mjFolderUrl: v.optional(v.string()),
     items: v.array(v.object({
       id: v.id("mjQueueItems"), ingestKey: v.optional(v.string()), created: v.boolean(), order: v.number(),
       command: v.string(), warnings: v.array(v.string()),
@@ -349,6 +478,28 @@ export const queueItems = ownerMutation({
       lockedStyle = row;
     }
     const existing = await batchRows(ctx, owner, batchKey);
+    let explicitMjFolderId: string | undefined;
+    let explicitMjFolderName: string | undefined;
+    if (args.mjFolderId?.trim()) {
+      explicitMjFolderId = parseMjFolderId(args.mjFolderId);
+      if (!explicitMjFolderId) {
+        throw new ConvexError(`"${args.mjFolderId}" is not a Midjourney folder id or https://www.midjourney.com/folders/<id> URL.`);
+      }
+      explicitMjFolderName = text(args.mjFolderName, 120, "mjFolderName");
+      // Keep one consistent folder binding across all existing rows of this thread.
+      const patchAt = Date.now();
+      for (const row of existing) {
+        if (row.mjFolderId !== explicitMjFolderId || row.mjFolderName !== explicitMjFolderName) {
+          await ctx.db.patch(row._id, { mjFolderId: explicitMjFolderId, mjFolderName: explicitMjFolderName, updatedAt: patchAt });
+        }
+      }
+    } else {
+      const inherited = existing.find((row) => row.mjFolderId);
+      if (inherited?.mjFolderId) {
+        explicitMjFolderId = inherited.mjFolderId;
+        explicitMjFolderName = text(args.mjFolderName, 120, "mjFolderName") ?? inherited.mjFolderName;
+      }
+    }
     // Track Building Block / CINEMATIC SHOTS asset ids already queued in this batch or style.
     const usedShots = new Set<string>(
       existing.map((row) => row.sourceShotAssetId).filter((id): id is Id<"assets"> => Boolean(id)),
@@ -426,6 +577,8 @@ export const queueItems = ownerMutation({
         ...(lockedStyle ? { styleId: lockedStyle._id, styleLabel: lockedStyle.name } : {}),
         ...(sourceShotAssetId ? { sourceShotAssetId } : {}),
         ...(input.packSlot ? { packSlot: input.packSlot } : {}),
+        ...(explicitMjFolderId ? { mjFolderId: explicitMjFolderId } : {}),
+        ...(explicitMjFolderName ? { mjFolderName: explicitMjFolderName } : {}),
         batch, batchKey, order,
         title: text(input.title, MJ_QUEUE_LIMITS.title, `${label} title`),
         prompt,
@@ -458,7 +611,132 @@ export const queueItems = ownerMutation({
       if (sourceShotAssetId) usedShots.add(sourceShotAssetId);
       out.push({ id, ingestKey, created: true, order, command: composed.command, warnings });
     }
-    return { batch, batchKey, worldKey: world?.worldKey, items: out };
+    const resolvedFolder = (await resolveBatchFolders(ctx, owner, new Map([[batchKey, {
+      mjFolderId: explicitMjFolderId,
+      mjFolderName: explicitMjFolderName,
+      styleId: lockedStyle?._id,
+      worldFolderId: world?._id,
+      worldKey: world?.worldKey,
+    }]]))).get(batchKey);
+    return {
+      batch, batchKey, worldKey: world?.worldKey,
+      ...(resolvedFolder ? {
+        mjFolderId: resolvedFolder.mjFolderId,
+        mjFolderName: resolvedFolder.mjFolderName,
+        mjFolderUrl: resolvedFolder.mjFolderUrl,
+      } : {}),
+      items: out,
+    };
+  },
+});
+
+/**
+ * Sets or clears the target Midjourney folder (/folders/<id>) for a queue thread,
+ * a Gallery style, and/or a world root. The extension auto-navigates Midjourney
+ * to this folder when the thread is active so generated jobs land organized.
+ */
+export const setTargetFolder = ownerMutation({
+  args: {
+    ownerUserId: v.string(),
+    batch: v.optional(v.string()),
+    styleId: v.optional(v.string()),
+    world: v.optional(v.string()),
+    mjFolderId: v.union(v.string(), v.null()),
+    mjFolderName: v.optional(v.union(v.string(), v.null())),
+  },
+  returns: v.object({
+    mjFolderId: v.optional(v.string()),
+    mjFolderName: v.optional(v.string()),
+    mjFolderUrl: v.optional(v.string()),
+    batchKey: v.optional(v.string()),
+    worldKey: v.optional(v.string()),
+    styleId: v.optional(v.id("worldStyles")),
+    changed: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const owner = args.ownerUserId;
+    if (!args.batch?.trim() && !args.styleId?.trim() && !args.world?.trim()) {
+      throw new ConvexError("Pass batch, styleId, or world to set a Midjourney folder.");
+    }
+    let folderId: string | undefined;
+    let folderName: string | undefined;
+    if (args.mjFolderId !== null) {
+      folderId = parseMjFolderId(args.mjFolderId);
+      if (!folderId) {
+        throw new ConvexError(`"${args.mjFolderId}" is not a Midjourney folder id or https://www.midjourney.com/folders/<id> URL.`);
+      }
+      folderName = args.mjFolderName === null ? undefined : text(args.mjFolderName, 120, "mjFolderName");
+    }
+    const now = Date.now();
+    let changed = 0;
+    let batchKey: string | undefined;
+    let worldKey: string | undefined;
+    let resolvedStyleId: Id<"worldStyles"> | undefined;
+
+    if (args.batch?.trim()) {
+      const raw = args.batch.trim();
+      batchKey = batchKeyOf(raw);
+      if (MJ_THREAD_ID.test(raw.toLowerCase())) {
+        const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === raw.toLowerCase());
+        if (!match) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
+        batchKey = match.batchKey;
+      }
+      const rows = await batchRows(ctx, owner, batchKey);
+      if (!rows.length) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
+      for (const row of rows) {
+        if (row.mjFolderId === folderId && row.mjFolderName === folderName) continue;
+        await ctx.db.patch(row._id, { mjFolderId: folderId, mjFolderName: folderName, updatedAt: now });
+        changed += 1;
+      }
+    }
+
+    if (args.styleId?.trim()) {
+      const bare = args.styleId.trim().replace(/^style:/, "");
+      const id = ctx.db.normalizeId("worldStyles", bare);
+      const style = id ? await ctx.db.get(id) : null;
+      if (!style || !canActorAccessOwnerUserId(owner, style.ownerUserId)) {
+        throw new ConvexError(`No style "${args.styleId}" found.`);
+      }
+      resolvedStyleId = style._id;
+      if (style.mjFolderId !== folderId || style.mjFolderName !== folderName) {
+        await ctx.db.patch(style._id, { mjFolderId: folderId, mjFolderName: folderName, updatedAt: now });
+        changed += 1;
+      }
+    }
+
+    if (args.world?.trim()) {
+      const worldDoc = await resolveWorld(ctx, owner, args.world);
+      worldKey = worldDoc.worldKey;
+      if (worldDoc.mjFolderId !== folderId || worldDoc.mjFolderName !== folderName) {
+        await ctx.db.patch(worldDoc._id, { mjFolderId: folderId, mjFolderName: folderName });
+        changed += 1;
+      }
+    }
+
+    // Invalidate queueHead when only style/world defaults changed so open extension
+    // panels refresh on their next quiet head check without adding extra reads to queueHead.
+    if (changed > 0 && !args.batch?.trim()) {
+      let latestRow: Item | null = null;
+      for (const candidate of resolveUserIdCandidates(owner)) {
+        const top = await ctx.db
+          .query("mjQueueItems")
+          .withIndex("by_owner_updatedAt", (q) => q.eq("ownerUserId", candidate))
+          .order("desc")
+          .first();
+        if (top && (!latestRow || top.updatedAt >= latestRow.updatedAt)) latestRow = top;
+      }
+      if (latestRow) await ctx.db.patch(latestRow._id, { updatedAt: Math.max(now, latestRow.updatedAt + 1) });
+    }
+
+    return {
+      mjFolderId: folderId,
+      mjFolderName: folderName,
+      mjFolderUrl: mjFolderUrl(folderId),
+      batchKey,
+      worldKey,
+      styleId: resolvedStyleId,
+      changed,
+    };
   },
 });
 

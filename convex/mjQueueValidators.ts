@@ -58,6 +58,10 @@ export const mjQueueItemFields = {
   // prompt was adapted from, and which World+Style pack slot it fills.
   sourceShotAssetId: v.optional(v.id("assets")),
   packSlot: v.optional(v.union(v.literal("character"), v.literal("object"), v.literal("location"), v.literal("scene"))),
+  // Target Midjourney folder (/folders/<mjFolderId>) so the extension navigates
+  // there before generating and keeps projects/styles cleanly organized.
+  mjFolderId: v.optional(v.string()),
+  mjFolderName: v.optional(v.string()),
   // Made by the extension's describer (lib/mj-describe.ts): the picture it
   // came from, Midjourney's Describe lines when caught, and the style mode.
   describe: v.optional(mjQueueDescribeValidator),

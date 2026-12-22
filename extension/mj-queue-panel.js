@@ -29,6 +29,7 @@
     view: "stgMjqView", batch: "stgMjqBatch", scope: "stgMjqScope2", // was stgMjqScope (default open); new key so everyone starts on All
     collapsed: "stgMjqCollapsed", lastSend: "stgMjqLastSend", variantCount: "stgMjqVariantCount",
     autoNext: "stgMjqAutoNext", // read by mj-queue.js on the page too
+    autoFolder: "stgMjqAutoFolder", // auto-navigate Midjourney tab to the thread's target folder
     pins: "stgMjqPins", // sync
   };
   // New prompts from agents (MCP queue_mj_prompts) show within 30 seconds; focusing
@@ -66,7 +67,7 @@
     sending: false,
     editingId: null,
     editDraft: null,
-    tab: { id: null, onMidjourney: false, bar: false, reachable: false },
+    tab: { id: null, url: "", title: "", folderId: "", onMidjourney: false, bar: false, reachable: false },
     wide: false,
     pins: { worlds: [], threads: [] },
     collapsed: {},
@@ -84,6 +85,10 @@
     variantCount: 4,
     random: { level: "mix", locks: {} },
     autoNext: true,
+    autoFolder: true,
+    navigatingFolder: "",
+    folderEditor: null,
+    savingFolder: false,
     confirmDelete: "",
     deleting: false,
     // Duplicate a thread, clear its profiles (4 Dec 2026); undo: the last clear, for one click back.
@@ -856,8 +861,11 @@
     } catch {
       tab = null;
     }
-    const onMidjourney = Boolean(tab && /^https?:\/\/([a-z]+\.)?midjourney\.com(\.localhost(:\d+)?)?\//.test(tab.url || ""));
-    const next = { id: tab?.id ?? null, onMidjourney, bar: false, reachable: false };
+    const url = String(tab?.url || "");
+    const title = String(tab?.title || "");
+    const onMidjourney = Boolean(tab && /^https?:\/\/([a-z]+\.)?midjourney\.com(\.localhost(:\d+)?)?\//.test(url));
+    const folderId = onMidjourney ? H().extractMjFolderIdFromUrl(url) : "";
+    const next = { id: tab?.id ?? null, url, title, folderId, onMidjourney, bar: false, reachable: false };
     if (onMidjourney && tab?.id != null) {
       const res = await toTab({ action: "mjQueuePing", queue: pillQueue() }, tab.id);
       next.reachable = Boolean(res && res.ok);
@@ -869,6 +877,107 @@
     state.tab = next;
     if (next.reachable && Date.now() - state.rateAt > RATE_MS) void readRate();
     if (changed) render();
+    return next;
+  }
+
+  // Target Midjourney folder for a thread (resolved thread → style → world on the server).
+  function targetFolderOf(batchKey = state.batchKey) {
+    if (!batchKey) return null;
+    const batch = (state.batches || []).find((entry) => entry.batchKey === batchKey);
+    const id = H().parseMjFolderId(batch?.mjFolderId)
+      || H().parseMjFolderId((state.thread?.batchKey === batchKey ? state.thread.mjFolderId : ""))
+      || H().parseMjFolderId((state.items || []).find((item) => item.batchKey === batchKey && item.mjFolderId)?.mjFolderId);
+    if (!id) return null;
+    const name = space(
+      batch?.mjFolderName
+      || (state.thread?.batchKey === batchKey ? state.thread.mjFolderName : "")
+      || (state.items || []).find((item) => item.batchKey === batchKey && item.mjFolderName)?.mjFolderName
+      || "",
+    );
+    const source = batch?.mjFolderSource || (state.thread?.batchKey === batchKey ? state.thread.mjFolderSource : "") || "thread";
+    return { id, name: name || `Folder ${id.slice(0, 8)}`, url: H().mjFolderUrl(id), source };
+  }
+
+  function currentFolderLabelFromTitle() {
+    const clean = space(String(state.tab.title || "").replace(/\s*[-|–—]\s*Midjourney.*$/i, ""));
+    if (!clean || /^midjourney$/i.test(clean)) return "";
+    return clean.slice(0, 80);
+  }
+
+  async function navigateToFolder(folder, { waitForBar = false, allowNonMidjourney = false } = {}) {
+    if (!folder || !folder.url || !folder.id) return { ok: false, error: "No target Midjourney folder set." };
+    const tab = await readTab();
+    if (!tab.onMidjourney && !allowNonMidjourney) {
+      return { ok: false, error: "Open Midjourney in this tab first." };
+    }
+    if (tab.onMidjourney && tab.folderId === folder.id && (!waitForBar || (tab.reachable && tab.bar))) {
+      return { ok: true, navigated: false };
+    }
+    if (state.navigatingFolder === folder.id && !waitForBar) return { ok: true, navigated: false };
+    state.navigatingFolder = folder.id;
+    state.message = `Opening ${folder.name} in Midjourney…`;
+    render();
+    try {
+      if (tab.id != null) await chrome.tabs.update(tab.id, { url: folder.url });
+      else await chrome.tabs.create({ url: folder.url });
+    } catch (err) {
+      state.navigatingFolder = "";
+      return { ok: false, error: `Could not open ${folder.name}: ${String(err?.message || err).slice(0, 80)}` };
+    }
+    if (!waitForBar) {
+      setTimeout(() => {
+        if (state.navigatingFolder === folder.id) state.navigatingFolder = "";
+        void readTab();
+      }, 1800);
+      return { ok: true, navigated: true };
+    }
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      await sleep(350);
+      const now = await readTab();
+      if (now.onMidjourney && now.folderId === folder.id && now.reachable && now.bar) {
+        state.navigatingFolder = "";
+        state.message = "";
+        return { ok: true, navigated: true };
+      }
+    }
+    state.navigatingFolder = "";
+    const last = await readTab();
+    if (last.onMidjourney && last.folderId === folder.id && last.reachable && last.bar) {
+      state.message = "";
+      return { ok: true, navigated: true };
+    }
+    return { ok: false, error: `Opened ${folder.name}, waiting for the Imagine bar. Press Next once the folder finishes loading.` };
+  }
+
+  async function saveTargetFolder({ batch, world, styleId, mjFolderId, mjFolderName }) {
+    if (state.savingFolder) return false;
+    state.savingFolder = true;
+    render();
+    const body = {
+      action: "setFolder",
+      ...(batch ? { batch } : {}),
+      ...(world ? { world } : {}),
+      ...(styleId ? { styleId } : {}),
+      mjFolderId,
+      mjFolderName: mjFolderName ? space(mjFolderName) : null,
+    };
+    const res = await call({ method: "POST", body });
+    state.savingFolder = false;
+    if (!res.ok) {
+      state.message = `Folder not saved. ${String(res.error || "").slice(0, 120)}`;
+      render();
+      return false;
+    }
+    state.folderEditor = null;
+    state.head = "";
+    state.signature = "";
+    state.message = res.mjFolderId
+      ? `Target MJ folder set to ${res.mjFolderName || res.mjFolderId.slice(0, 8)}.`
+      : "Target MJ folder cleared.";
+    await refresh({ quiet: false });
+    render();
+    return true;
   }
 
   // What the page's "Next prompt" pill shows: prompts left in the open thread.
@@ -959,9 +1068,25 @@
   async function inject(item, { quietRender = false } = {}) {
     await readTab();
     if (!state.tab.onMidjourney) {
-      state.message = "Open Midjourney Create in this tab first.";
+      const folder = targetFolderOf(item.batchKey || state.batchKey);
+      state.message = folder ? `Open ${folder.name} in Midjourney first.` : "Open Midjourney Create in this tab first.";
       render();
       return false;
+    }
+    const target = targetFolderOf(item.batchKey || state.batchKey);
+    if (target && H().shouldAutoNavigateFolder({
+      autoFolder: state.autoFolder,
+      onMidjourney: state.tab.onMidjourney,
+      currentFolderId: state.tab.folderId,
+      targetFolderId: target.id,
+      force: true,
+    })) {
+      const nav = await navigateToFolder(target, { waitForBar: true });
+      if (!nav.ok) {
+        state.message = nav.error;
+        render();
+        return false;
+      }
     }
     const res = await toTab({ action: "mjQueueInject", item });
     if (!res.ok) {
@@ -1099,19 +1224,44 @@
     render();
   }
 
+  function setAutoFolder(on) {
+    state.autoFolder = on;
+    remember({ [KEYS.autoFolder]: on });
+    render();
+  }
+
   function openThread(batchKey) {
+    // Protect any non-empty prompt sitting in the Imagine bar (whether from another
+    // thread across multiple switches or typed manually) unless it belongs to the
+    // thread being opened. Clicking Put in bar / Next still navigates cleanly.
+    const barText = space(state.barValue);
+    const barBelongsToTarget = Boolean(
+      barText && state.items.some((item) => item.batchKey === batchKey && H().belongsToItem(barText, item)),
+    );
+    const hasUnsentOtherBar = Boolean(state.tab.bar && barText && !barBelongsToTarget);
     state.batchKey = batchKey;
     state.view = "thread";
     state.filter = "open";
     state.activeId = state.items.some((item) => item.id === state.activeId && item.batchKey === batchKey) ? state.activeId : null;
     state.editingId = null;
     state.editDraft = null;
+    state.folderEditor = null;
     state.message = "";
     if (state.batchKey !== state.thread?.batchKey) state.thread = null;
     state.rerun = null;
     if (state.chat.errorFor !== batchKey) state.chat.error = "";
     remember({ [KEYS.view]: "thread", [KEYS.batch]: batchKey });
     syncQueueWorld(state.batches.find((batch) => batch.batchKey === batchKey)?.worldKey);
+    const target = targetFolderOf(batchKey);
+    if (target && H().shouldAutoNavigateFolder({
+      autoFolder: state.autoFolder,
+      onMidjourney: state.tab.onMidjourney,
+      currentFolderId: state.tab.folderId,
+      targetFolderId: target.id,
+      hasUnsentOtherBar,
+    })) {
+      void navigateToFolder(target, { waitForBar: false });
+    }
     render();
     root.querySelector(".mjq-main")?.scrollTo(0, 0);
     if (!state.wide) globalScope.scrollTo(0, 0);
@@ -1218,6 +1368,8 @@
   function tabStrip() {
     const strip = el("div", "mjq-tabstate");
     const dot = el("span", "mjq-dot");
+    const target = targetFolderOf(state.batchKey);
+    const inTargetFolder = Boolean(target && state.tab.onMidjourney && state.tab.folderId === target.id);
     let text;
     if (!state.tab.onMidjourney) {
       dot.classList.add("mjq-dot--off");
@@ -1228,15 +1380,21 @@
     } else if (!state.tab.bar) {
       dot.classList.add("mjq-dot--warn");
       text = "Midjourney · open Create for the bar";
+    } else if (inTargetFolder) {
+      text = `Midjourney · ${target.name}, ready`;
+    } else if (target) {
+      text = `Midjourney · ready (target: ${target.name})`;
     } else {
       text = "Midjourney · Create, ready";
     }
     strip.append(dot, el("span", "mjq-tabtext", text));
     if (!state.tab.onMidjourney) {
-      strip.appendChild(button("Open Create", "mjq-btn--small", async () => {
-        if (state.tab.id != null) await chrome.tabs.update(state.tab.id, { url: CREATE_URL });
-        else await chrome.tabs.create({ url: CREATE_URL });
-      }));
+      const openUrl = target ? target.url : CREATE_URL;
+      const openLabel = target ? `Open ${target.name}` : "Open Create";
+      strip.appendChild(button(openLabel, "mjq-btn--small", async () => {
+        if (state.tab.id != null) await chrome.tabs.update(state.tab.id, { url: openUrl });
+        else await chrome.tabs.create({ url: openUrl });
+      }, target ? `Open Midjourney directly inside ${target.name}` : "Open Midjourney Create"));
     } else if (!state.tab.reachable) {
       strip.appendChild(button("Reload", "mjq-btn--small", async () => {
         if (state.tab.id != null) await chrome.tabs.reload(state.tab.id);
@@ -3139,6 +3297,128 @@
     }
   }
 
+  function folderBar(batch) {
+    const target = targetFolderOf(batch.batchKey);
+    const inTarget = Boolean(target && state.tab.onMidjourney && state.tab.folderId === target.id);
+    const wrap = el("div", "mjq-folderbar");
+    const row = el("div", "mjq-folderbar-row");
+
+    if (target) {
+      const sourceNote = target.source === "world" ? "world default" : target.source === "style" ? "style default" : "thread folder";
+      const pill = button(
+        inTarget ? `✓ MJ: ${target.name}` : `↗ MJ: ${target.name}`,
+        `mjq-btn--small mjq-folder-pill ${inTarget ? "mjq-folder-pill--ok" : "mjq-folder-pill--away"}`,
+        () => void navigateToFolder(target, { waitForBar: false, allowNonMidjourney: true }),
+        inTarget
+          ? `Midjourney is already in ${target.name} (${sourceNote}). Every prompt you send lands here.`
+          : `Jump Midjourney to ${target.name} (${sourceNote}) so generated jobs land in this folder.`,
+      );
+      row.appendChild(pill);
+    } else {
+      row.appendChild(el("span", "mjq-folder-none", "No MJ folder linked"));
+    }
+
+    if (state.tab.onMidjourney && state.tab.folderId && (!target || state.tab.folderId !== target.id)) {
+      const label = currentFolderLabelFromTitle() || `Folder ${state.tab.folderId.slice(0, 8)}`;
+      const bindBtn = button(
+        state.savingFolder ? "Saving…" : "Use open folder",
+        "mjq-btn--small",
+        () => void saveTargetFolder({ batch: batch.batch, mjFolderId: state.tab.folderId, mjFolderName: label }),
+        `Link this thread to the Midjourney folder open right now (${label})`,
+      );
+      bindBtn.disabled = state.savingFolder;
+      row.appendChild(bindBtn);
+    }
+
+    const editing = state.folderEditor && state.folderEditor.batchKey === batch.batchKey;
+    row.appendChild(button(
+      editing ? "Close" : (target ? "Change" : "Set folder"),
+      "mjq-btn--small mjq-btn--ghost",
+      () => {
+        state.folderEditor = editing ? null : {
+          batchKey: batch.batchKey,
+          url: target?.url || (state.tab.folderId ? H().mjFolderUrl(state.tab.folderId) : ""),
+          name: target?.name || currentFolderLabelFromTitle() || "",
+          scope: "thread",
+        };
+        render();
+      },
+      "Set or clear the target Midjourney folder for this thread or world",
+    ));
+
+    const autoToggle = el("label", "mjq-switch mjq-folder-auto");
+    const autoBox = el("input");
+    autoBox.type = "checkbox";
+    autoBox.checked = state.autoFolder;
+    autoBox.addEventListener("change", () => setAutoFolder(autoBox.checked));
+    autoToggle.title = "Automatically navigate Midjourney to this thread's target folder when opening the thread or putting a prompt in the bar.";
+    autoToggle.append(autoBox, el("span", "", "Auto-open folder"));
+    row.appendChild(autoToggle);
+    wrap.appendChild(row);
+
+    if (editing) {
+      const draft = state.folderEditor;
+      const form = el("div", "mjq-folder-form");
+      const urlInput = Object.assign(el("input", "mjq-pinput mjq-folder-input"), {
+        type: "text",
+        value: draft.url,
+        placeholder: "https://www.midjourney.com/folders/… or folder UUID",
+      });
+      urlInput.addEventListener("input", () => { draft.url = urlInput.value; });
+      const nameInput = Object.assign(el("input", "mjq-pinput mjq-folder-name"), {
+        type: "text",
+        value: draft.name,
+        placeholder: "Folder name (e.g. DA DECO)",
+      });
+      nameInput.addEventListener("input", () => { draft.name = nameInput.value; });
+
+      const actions = el("div", "mjq-folder-actions");
+      if (batch.worldKey) {
+        const scope = el("select", "mjq-count-select");
+        scope.setAttribute("aria-label", "Apply folder to");
+        for (const [val, txt] of [["thread", "This thread"], ["world", `All ${H().worldLabel(batch.worldKey)} threads`]]) {
+          const opt = el("option", "", txt);
+          opt.value = val;
+          if (draft.scope === val) opt.selected = true;
+          scope.appendChild(opt);
+        }
+        scope.addEventListener("change", () => { draft.scope = scope.value; });
+        actions.appendChild(scope);
+      }
+      const saveBtn = button(state.savingFolder ? "Saving…" : "Save", "mjq-btn--small mjq-btn--primary", () => {
+        const id = H().parseMjFolderId(draft.url);
+        if (!id) {
+          state.message = "Paste a Midjourney folder URL (midjourney.com/folders/…) or UUID.";
+          render();
+          return;
+        }
+        void saveTargetFolder({
+          batch: draft.scope === "world" ? undefined : batch.batch,
+          world: draft.scope === "world" ? batch.worldKey : undefined,
+          mjFolderId: id,
+          mjFolderName: space(draft.name) || undefined,
+        });
+      });
+      saveBtn.disabled = state.savingFolder;
+      actions.appendChild(saveBtn);
+      if (target) {
+        const clearBtn = button("Clear", "mjq-btn--small mjq-btn--ghost", () => {
+          void saveTargetFolder({
+            batch: draft.scope === "world" ? undefined : batch.batch,
+            world: draft.scope === "world" ? batch.worldKey : undefined,
+            mjFolderId: null,
+            mjFolderName: null,
+          });
+        }, "Remove this folder binding");
+        clearBtn.disabled = state.savingFolder;
+        actions.appendChild(clearBtn);
+      }
+      form.append(urlInput, nameInput, actions);
+      wrap.appendChild(form);
+    }
+    return wrap;
+  }
+
   function renderThread(box) {
     const batch = state.batches.find((entry) => entry.batchKey === state.batchKey);
     if (!batch) {
@@ -3157,6 +3437,7 @@
     );
     box.appendChild(nav);
     box.appendChild(el("h2", "mjq-ttitle", capital(H().threadName(batch))));
+    box.appendChild(folderBar(batch));
     box.appendChild(runsStrip(items));
     if (state.rerun) box.appendChild(rerunForm(items));
     box.appendChild(chatBox());
@@ -3469,9 +3750,10 @@
     return { worlds: list(value?.worlds), threads: list(value?.threads) };
   }
 
-  chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext, "stgRandom"], (stored) => {
+  chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext, KEYS.autoFolder, "stgRandom"], (stored) => {
     state.random = globalScope.SaveToGalleryRandomize.randomSettings(stored?.stgRandom);
     state.autoNext = stored?.[KEYS.autoNext] !== false;
+    state.autoFolder = stored?.[KEYS.autoFolder] !== false;
     state.variantCount = H().clampCount(stored?.[KEYS.variantCount] || 4);
     state.view = stored?.[KEYS.view] === "thread" ? "thread" : "threads";
     state.batchKey = String(stored?.[KEYS.batch] || "");

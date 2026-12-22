@@ -46,7 +46,19 @@ export const mjQueueAddSchema = z.object({
   world: z.string().trim().min(1).optional().describe("World key (dear-annete), name or root id."),
   styleId: z.string().trim().min(1).optional().describe("style:<id> or bare worldStyles id locking this batch to one Gallery style."),
   strictStyle: z.boolean().optional().describe("true: enforce that every queued prompt in this call uses the exact same normalized --profile codes, --sref tokens, and model version."),
+  mjFolderId: z.string().trim().min(1).max(200).optional().describe("Target Midjourney folder UUID or https://www.midjourney.com/folders/<id> URL; the extension auto-navigates Midjourney to this folder for the thread."),
+  mjFolderName: z.string().trim().min(1).max(120).optional().describe("Human-readable label of the target Midjourney folder (e.g. DA DECO, Pearl Gouache 3D)."),
   items: z.array(mjQueueItemInputSchema).min(1).max(MJ_QUEUE_LIMITS.itemsPerCall),
+});
+
+export const mjQueueSetFolderSchema = z.object({
+  batch: z.string().trim().min(1).max(MJ_QUEUE_LIMITS.batch).optional().describe("Thread label, batchKey, or thr-xxxxxxxx to bind to this Midjourney folder."),
+  styleId: z.string().trim().min(1).optional().describe("style:<id> or bare worldStyles id whose default Midjourney folder should be updated."),
+  world: z.string().trim().min(1).optional().describe("World key, name, or root id whose default Midjourney folder should be updated."),
+  mjFolderId: z.string().trim().min(1).max(200).nullable().describe("Midjourney folder UUID or https://www.midjourney.com/folders/<id> URL, or null to clear."),
+  mjFolderName: z.string().trim().min(1).max(120).nullable().optional().describe("Human-readable Midjourney folder name (e.g. DA DECO), or null to clear."),
+}).refine((value) => Boolean(value.batch || value.styleId || value.world), {
+  message: "Pass batch, styleId, or world to set a Midjourney folder.",
 });
 
 export const mjQueueListSchema = z.object({

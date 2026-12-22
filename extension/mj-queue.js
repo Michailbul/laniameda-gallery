@@ -14,7 +14,40 @@
   "use strict";
 
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+  const MJ_FOLDER_ID_RE = /^[0-9a-z-]{8,64}$/i;
+  const MJ_FOLDER_URL_RE = /^https?:\/\/(?:[a-z]+\.)?midjourney\.com(?:\.localhost(?::\d+)?)?\/folders\/([0-9a-z-]{8,64})(?:[/?#]|$)/i;
   const space = (value) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+
+  // Midjourney target folder helpers (mirror lib/mj-queue.ts).
+  function parseMjFolderId(raw) {
+    const value = space(raw);
+    if (!value) return "";
+    const match = MJ_FOLDER_URL_RE.exec(value);
+    if (match) return match[1].toLowerCase();
+    return MJ_FOLDER_ID_RE.test(value) ? value.toLowerCase() : "";
+  }
+
+  function extractMjFolderIdFromUrl(rawUrl) {
+    const match = MJ_FOLDER_URL_RE.exec(space(rawUrl));
+    return match ? match[1].toLowerCase() : "";
+  }
+
+  function mjFolderUrl(folderId) {
+    const id = parseMjFolderId(folderId);
+    return id ? `https://www.midjourney.com/folders/${id}` : "";
+  }
+
+  // Decide whether switching/injecting a thread should navigate the Midjourney tab
+  // to its target folder. Never hijacks non-Midjourney tabs; on thread browse,
+  // avoids wiping an unsent prompt from another thread sitting in the Imagine bar.
+  function shouldAutoNavigateFolder({ autoFolder = true, onMidjourney = false, currentFolderId = "", targetFolderId = "", hasUnsentOtherBar = false, force = false } = {}) {
+    const target = parseMjFolderId(targetFolderId);
+    if (!autoFolder || !onMidjourney || !target) return false;
+    const current = parseMjFolderId(currentFolderId);
+    if (current === target) return false;
+    if (!force && hasUnsentOtherBar) return false;
+    return true;
+  }
 
   // ── Pure helpers (tested) ──
 
@@ -913,6 +946,7 @@
     addPartToBar, mergeParams,
     PACING, pacing, rateFromHistory,
     recount,
+    parseMjFolderId, extractMjFolderIdFromUrl, mjFolderUrl, shouldAutoNavigateFolder,
     nextQueued, jobIdsIn, promptNeedle, parseRefLines, refLines, adoptScore,
     threadName, threadGroups, threadOrder, threadCounts, projectOf, filterItems, filterCounts, requeueTargets, threadPromptTargets, worldLabel,
     stylizeOf, withStylize, threadStylize,

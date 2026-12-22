@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.7 (22 Dec 2026)
+
+- **MJ Queue auto-folder navigation:** Threads now resolve their target Midjourney folder (`thread → style → world`, set via `queue_mj_prompts`, `set_mj_folder`, or the new inline folder bar). When **Auto-open folder** is enabled (on by default), opening a thread or clicking **Next** / **Put in bar** automatically navigates the Midjourney tab to `https://www.midjourney.com/folders/<id>` before placing the prompt in the Imagine bar, so generated jobs land organized in the right project/style folder from click one.
+- **One-click folder binding:** Added a folder status pill (`✓ MJ: <Folder>` / `↗ MJ: <Folder>`), a one-click **Use open folder** button when viewing any Midjourney folder, and an inline **Set / Change** form to link a thread or set a world default.
+
 ## 0.54.6 (21 Dec 2026)
 
 - **Rerun random fixed after moodboard dock removal:** Added an inline World picker right inside the Midjourney Create Rerun random bar, synced with the active MJ Queue thread's world so Random works out of the box without the old dock.
