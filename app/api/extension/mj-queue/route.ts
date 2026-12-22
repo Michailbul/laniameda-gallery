@@ -6,7 +6,7 @@ import { clientErrorMessage } from "@/lib/server/route-error";
 import { etagJson } from "@/lib/server/etag-json";
 import {
   mjQueueAddSchema, mjQueueDeleteThreadSchema, mjQueueForkSchema, mjQueueListSchema, mjQueueParamsSchema,
-  mjQueueRequeueSchema, mjQueueUpdateSchema, mjThreadChatAskSchema, mjThreadClearProfilesSchema, mjThreadDuplicateSchema,
+  mjQueueRequeueSchema, mjQueueSetFolderSchema, mjQueueUpdateSchema, mjThreadChatAskSchema, mjThreadClearProfilesSchema, mjThreadDuplicateSchema,
   mjThreadEditSchema, mjThreadRerunSchema, mjThreadRestoreProfilesSchema,
 } from "@/lib/mj-queue-contract";
 import type { FunctionArgs } from "convex/server";
@@ -177,6 +177,11 @@ export async function POST(request: Request) {
     if (action === "requeue") {
       const { itemIds } = mjQueueRequeueSchema.parse(body);
       const result = await getServerConvexClient(ownerUserId).mutation(api.mjQueue.requeueItems, { ownerUserId, itemIds });
+      return corsJson({ ok: true, ...result });
+    }
+    if (action === "setFolder") {
+      const input = mjQueueSetFolderSchema.parse(body);
+      const result = await getServerConvexClient(ownerUserId).mutation(api.mjQueue.setTargetFolder, { ownerUserId, ...input });
       return corsJson({ ok: true, ...result });
     }
     const input = mjQueueUpdateSchema.parse(body);

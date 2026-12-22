@@ -149,6 +149,30 @@ export function threadIdOf(batchKey: string) {
   return `thr-${hash.toString(16).padStart(8, "0")}`;
 }
 
+const MJ_FOLDER_ID = /^[0-9a-z-]{8,64}$/i;
+const MJ_FOLDER_URL = /^https?:\/\/(?:[a-z]+\.)?midjourney\.com(?:\.localhost(?::\d+)?)?\/folders\/([0-9a-z-]{8,64})(?:[/?#]|$)/i;
+
+/** Accepts a bare Midjourney folder id (UUID) or a https://www.midjourney.com/folders/<id> URL. */
+export function parseMjFolderId(raw: string | null | undefined): string | undefined {
+  const value = space(raw ?? undefined);
+  if (!value) return undefined;
+  const fromUrl = MJ_FOLDER_URL.exec(value);
+  if (fromUrl) return fromUrl[1]!.toLowerCase();
+  return MJ_FOLDER_ID.test(value) ? value.toLowerCase() : undefined;
+}
+
+/** Extracts the active Midjourney folder id from a Midjourney browser tab URL. */
+export function extractMjFolderIdFromUrl(rawUrl: string | null | undefined): string | undefined {
+  const match = MJ_FOLDER_URL.exec(space(rawUrl ?? undefined));
+  return match ? match[1]!.toLowerCase() : undefined;
+}
+
+/** Canonical Midjourney folder URL where newly imagined jobs land directly inside that folder. */
+export function mjFolderUrl(folderId: string | null | undefined): string | undefined {
+  const id = parseMjFolderId(folderId);
+  return id ? `https://www.midjourney.com/folders/${id}` : undefined;
+}
+
 /**
  * Image prompts first, then the prose, then the reference flags, the profile
  * codes and the params as written, except the version: every job is --v 8.2

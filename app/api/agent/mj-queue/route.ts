@@ -5,7 +5,7 @@ import { requireAgentAuth, AgentAuthError, type AgentTokenScope } from "@/lib/se
 import { getServerConvexClient } from "@/lib/server/convex";
 import { clientErrorMessage } from "@/lib/server/route-error";
 import {
-  mjQueueAddSchema, mjQueueArchiveSchema, mjQueueItemRef, mjQueueListSchema, mjQueueUpdateSchema,
+  mjQueueAddSchema, mjQueueArchiveSchema, mjQueueItemRef, mjQueueListSchema, mjQueueSetFolderSchema, mjQueueUpdateSchema,
   mjThreadClearProfilesSchema, mjThreadDuplicateSchema, mjThreadEditSchema, mjThreadMessageSchema, mjThreadReadSchema,
   mjThreadRerunSchema,
 } from "@/lib/mj-queue-contract";
@@ -21,11 +21,11 @@ import { mjQueueUrl } from "@/lib/gallery-routes";
 // recipe on the prompts still to send (23 Nov 2026).
 // duplicate: a copy of a thread as a new thread; clearProfiles: every --profile
 // code off the prompts still to send (4 Dec 2026).
-const actions = ["list", "queue", "update", "archive", "thread", "reply", "rerun", "edit", "duplicate", "clearProfiles"] as const;
+const actions = ["list", "queue", "update", "archive", "thread", "reply", "rerun", "edit", "duplicate", "clearProfiles", "setFolder"] as const;
 const scopes: Record<(typeof actions)[number], AgentTokenScope> = {
   list: "gallery:read", queue: "gallery:write", update: "gallery:write", archive: "gallery:write",
   thread: "gallery:read", reply: "gallery:write", rerun: "gallery:write", edit: "gallery:write",
-  duplicate: "gallery:write", clearProfiles: "gallery:write",
+  duplicate: "gallery:write", clearProfiles: "gallery:write", setFolder: "gallery:write",
 };
 
 // `url` is the thread's page on the gallery website (the world's Queue tab, or
@@ -145,6 +145,15 @@ export async function POST(request: Request) {
       const input = mjThreadEditSchema.parse(body);
       const result = await client.mutation(api.mjThreads.editThread, { ownerUserId, batch: input.batch, recipe: input.recipe, itemIds: input.items });
       return NextResponse.json({ ...result, threadId: threadIdOf(result.batchKey) });
+    }
+    if (action === "setFolder") {
+      const input = mjQueueSetFolderSchema.parse(body);
+      const batch = input.batch ? await resolveThread(client, ownerUserId, input.batch) : undefined;
+      const result = await client.mutation(api.mjQueue.setTargetFolder, { ownerUserId, ...input, batch });
+      return NextResponse.json({
+        ...result,
+        ...(result.batchKey ? { threadId: threadIdOf(result.batchKey) } : {}),
+      });
     }
     const input = mjQueueUpdateSchema.parse(body);
     const item = await client.mutation(api.mjQueue.updateItem, { ownerUserId, ...input });

@@ -330,6 +330,8 @@ export default defineSchema({
     lockStoryId: v.optional(v.id("stories")),
     notes: v.optional(v.string()),
     mergedIntoStyleId: v.optional(v.id("worldStyles")),
+    mjFolderId: v.optional(v.string()),
+    mjFolderName: v.optional(v.string()),
     sortOrder: v.optional(v.number()),
     revision: v.number(), createdAt: v.number(), updatedAt: v.number(),
   })
@@ -984,6 +986,10 @@ export default defineSchema({
     // Lowercase hyphenated, unique per owner ("dear-annete"). Undefined = not
     // a world (ART, LOVE and other shared shelves).
     worldKey: v.optional(v.string()),
+    // Default Midjourney folder (/folders/<mjFolderId>) for MJ Queue threads in
+    // this world when a thread or style doesn't set its own.
+    mjFolderId: v.optional(v.string()),
+    mjFolderName: v.optional(v.string()),
     // A world root that is part of another world's universe: DEAR ANNETE —
     // 3D, — ART DECO and IRON STAGE point at DEAR ANNETE, so one styles page
     // shows every style of the story universe. Membership stays per world.
