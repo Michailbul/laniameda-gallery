@@ -12,7 +12,7 @@ import {
   DESCRIBE_LIMITS, aspectOf, buildDescribeMessages, describeParams, parseDescribeAnswer,
 } from "../lib/mj-describe";
 import {
-  EXPAND_ATTACH, EXPAND_LIMITS, SHEET_ASPECT, buildExpandMessages, cleanPrevious, composeExpanded, expandPreset, imageWeightOf, lookNoteOf, parseExpandAnswer, splitCommand, styleOf, withStyle,
+  EXPAND_ATTACH, EXPAND_LIMITS, SHEET_ASPECT, buildExpandMessages, cleanPrevious, composeExpanded, expandPreset, imageWeightOf, isSheetGrow, lookNoteOf, parseExpandAnswer, splitCommand, styleOf, withStyle,
   type ExpandAttach,
 } from "../lib/mj-expand";
 import { MJ_BANNED_PROFILE_WARNING, withoutBannedCodes } from "../lib/mj-queue";
@@ -437,7 +437,8 @@ export const expand = ownerAction({
     });
 
     // A character sheet has one layout (lib/writer-sheet.ts): no shot cards for it.
-    const shots = preset?.key === "sheet" ? null : await shotsOf(ctx, args.ownerUserId, args.shots, { always: true, count }, idea, preset?.label);
+    const sheet = isSheetGrow(preset, idea);
+    const shots = sheet ? null : await shotsOf(ctx, args.ownerUserId, args.shots, { always: true, count }, idea, preset?.label);
     const source = splitCommand(command);
     const messages = buildExpandMessages({
       image, sourceWords: source.words, lookNote: lookNoteOf(source), preset, idea, count,
@@ -459,12 +460,10 @@ export const expand = ownerAction({
       keepImages: Boolean(args.keepImages), srefUrl: args.srefUrl || undefined, attach, attachUrl: args.attachUrl || undefined,
       fallbackAspect: aspectOf(args.aspect, args.width, args.height), iw: imageWeightOf(command),
       // The locked sheet is landscape, whatever the frame's aspect.
-      aspect: preset?.key === "sheet" ? SHEET_ASPECT : undefined,
+      aspect: sheet ? SHEET_ASPECT : undefined,
     };
-    // The style goes back on every prompt word for word (lib/mj-expand.ts withStyle):
-    // style first, then the inverse, in turns. A style the writer trimmed is
-    // taken from the source again, unless the art director asked for another.
-    const kept = styleOf(parsed.style, source.words, parsed.styleChanged);
+    // Restoring a whole source sentence can put the scenery back into a sheet.
+    const kept = styleOf(parsed.style, sheet ? undefined : source.words, parsed.styleChanged);
     if (kept.restored) answer.notes = [...answer.notes, "style kept word for word from the source"];
     const items = withStyle(parsed.items.slice(0, EXPAND_LIMITS.maxCount), kept.style);
     return {
