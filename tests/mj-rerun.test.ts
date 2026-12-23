@@ -232,11 +232,16 @@ describe("rerun random works without the removed moodboard dock", () => {
       { key: "dear-annete-3d", name: "DEAR ANNETE — 3D" },
       { key: "cassandra", name: "CASSANDRA" },
       { key: "november", name: "NOVEMBER" },
+      { key: "the-end-of-eternity", name: "THE END OF ETERNITY" },
     ];
     expect(X.inferWorldFromTitle("DA FILM", worlds)).toBe("dear-annete");
     expect(X.inferWorldFromTitle("DA DECO", worlds)).toBe("dear-annete-art-deco");
     expect(X.inferWorldFromTitle("DA LACQUER 3D", worlds)).toBe("dear-annete-3d");
     expect(X.inferWorldFromTitle("CASSANDRA", worlds)).toBe("cassandra");
+    for (const title of ["AIZEK", "AIZEK - Midjourney", "The End of Eternity", "End of Eternity"]) {
+      expect(X.inferWorldFromTitle(title, worlds)).toBe("the-end-of-eternity");
+    }
+    expect(X.inferWorldFromTitle("AIZEK", [{ key: "universe-eternal" }])).toBe("");
     expect(X.inferWorldFromTitle("Midjourney", worlds)).toBe("");
   });
 

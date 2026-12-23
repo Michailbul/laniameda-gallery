@@ -783,6 +783,21 @@
       boards.push(code);
       names[code] = space(board.shortName || board.name) || code;
     }
+    // A world can use a board registered elsewhere. The gallery flattens
+    // presets board-first. Only accept an explicit "World · MB+P" pair
+    // with an active local profile, and prefer the world's own live boards.
+    const world = space(res?.world?.name);
+    if (!boards.length && world && profiles.length) {
+      const label = `${world} · MB+P`.toLowerCase();
+      const knownProfiles = new Set([...profiles, ...(res.otherProfiles || []).map((p) => p.code)]);
+      for (const preset of res.galleryPresets || []) {
+        if (space(preset.name).toLowerCase() !== label || !Array.isArray(preset.codes) || preset.codes.length !== 2) continue;
+        const [board, profile] = preset.codes.map(space);
+        if (!/^[a-z0-9]+$/i.test(board) || knownProfiles.has(board) || !profiles.includes(profile) || boards.includes(board)) continue;
+        boards.push(board);
+        names[board] = world;
+      }
+    }
     return { profiles, boards, names };
   }
 

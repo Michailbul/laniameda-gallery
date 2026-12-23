@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.8.2 (23 Dec 2026, local)
+
+- Random recognizes AIZEK as The End of Eternity. When a world has no synced board of its own, Random can use its matching “World · MB+P” gallery preset with a registered profile.
+
 ## 0.54.8.1 (23 Dec 2026, local)
 
 - Includes the Comet and Midjourney folder fixes for random moodboards, current parameter chips, keyboard shortcuts and duplicate installs alongside the 0.54.8 writer update.

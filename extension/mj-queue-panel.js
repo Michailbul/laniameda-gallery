@@ -2769,13 +2769,22 @@
     const R = globalScope.SaveToGalleryRandomize;
     const poolLook = lookOf().filter((entry) => entry.kind === "moodboard" || entry.kind === "profile");
     if (R && poolLook.length) {
-      const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", () => {
+      const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", async () => {
         const pool = {
           profiles: poolLook.filter((entry) => entry.kind === "profile").map((entry) => entry.code),
           boards: poolLook.filter((entry) => entry.kind === "moodboard").map((entry) => entry.code),
           names: Object.fromEntries(poolLook.map((entry) => [entry.code, entry.name])),
         };
-        const world = state.batches.find((batch) => batch.batchKey === state.batchKey)?.worldKey || "";
+        const batchKey = state.batchKey;
+        const world = state.batches.find((batch) => batch.batchKey === batchKey)?.worldKey || "";
+        // A thread without a board may still have a world preset that supplies one.
+        if (world && !pool.boards.length && state.random.level !== "p") {
+          randBtn.disabled = true;
+          const listed = await listMoodboards(world);
+          randBtn.disabled = false;
+          if (batchKey !== state.batchKey || !randBtn.isConnected) return;
+          if (listed?.ok) pool.boards = H().poolFromMoodboards(listed).boards;
+        }
         const mix = R.mixAt(pool, {
           level: R.levelOf(state.random.level),
           locks: R.locksOf(state.random, world),

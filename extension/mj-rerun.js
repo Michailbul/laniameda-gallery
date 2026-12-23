@@ -69,6 +69,7 @@
     if (!raw || !list.length) return "";
     const byKey = new Map(list.map((entry) => [String(entry.key).toLowerCase(), String(entry.key)]));
     const aliases = [
+      [/^(?:aizek|(?:isaac\s+)?asimov|end of eternity)\b/i, "the-end-of-eternity"],
       [/^da\s+deco\b/i, "dear-annete-art-deco"],
       [/^da\s+(?:lacquer\s+)?3d\b/i, "dear-annete-3d"],
       [/^da\s+(?:film|crimson)\b/i, "dear-annete"],
@@ -642,7 +643,8 @@
     for (const entry of list) {
       if (!entry || !entry.key || seen.has(entry.key)) continue;
       seen.add(entry.key);
-      options.push([entry.key, entry.name || worldName(entry.key)]);
+      const label = entry.name || worldName(entry.key);
+      options.push([entry.key, entry.key === "the-end-of-eternity" ? `${label} · AIZEK` : label]);
     }
     if (current && !seen.has(current)) options.push([current, worldName(current)]);
     select.replaceChildren(...options.map(([value, label]) => {
