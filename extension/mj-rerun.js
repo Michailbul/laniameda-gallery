@@ -29,18 +29,71 @@
 
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const CHIP = /^(ar|aspect|chaos|stylize|weird|profile|p|raw|hd|sref|sw|sv|seed|v|version|niji|draft|exp|tile|quality|iw|oref|ow|cref|cw|relax|fast|turbo)(\s|$)/i;
+  // Midjourney's current feed (Dec 2026) puts a hidden `--flag value` span
+  // inside each chip button before its visible label, so textContent looks like
+  // "--ar 16:9 16:9", "--profile esga8jv DA 5", "--v 9 v9", "--raw raw".
+  const CHIP_DASH = /^--(ar|aspect|chaos|c|stylize|s|weird|w|profile|p|raw|hd|sref|sw|sv|seed|v|version|niji|draft|exp|tile|quality|q|iw|oref|ow|cref|cw|relax|fast|turbo)(\s|$)/i;
+  const CHIP_COMPACT_VERSION = /^v\d+(?:\.\d+)?$/i;
   // Midjourney's newer feed (Dec 2026, shown to some sessions, the older one
   // to others) puts the value first: "25 chaos", "3:2 AR", "450 strength",
   // "6 styles". Both forms are chips.
   const CHIP_VALUE_FIRST = /^(\d+(?:\.\d+)?|\d+\s*:\s*\d+)\s+(ar|aspect|chaos|stylize|strength|weird|weirdness|variety|seed|quality|styles?|sw|sv|iw|ow|cw|exp|version|v)$/i;
+  const BOOL_FLAG = /^(raw|hd|tile|draft|relax|fast|turbo)$/i;
   const space = (value) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
 
   // ── Pure helpers (tested) ──
 
+  // Create, Imagine, and individual Midjourney folder feeds (/folders/<id>) all
+  // share the prompt+chips feed layout; Organize, Archive, and Explore are grids.
+  function isRerunPage(pathname) {
+    const path = String(pathname || "");
+    return /^\/(imagine|create)(\/|$)/i.test(path) || /^\/folders\/[^/]+/i.test(path);
+  }
+
   // A chip's text: short, a Midjourney parameter name with its value, either way round.
   function isChipText(text) {
     const value = space(text);
-    return value.length > 0 && value.length <= 40 && (CHIP.test(value) || CHIP_VALUE_FIRST.test(value));
+    if (!value) return false;
+    if (CHIP_DASH.test(value)) {
+      return value.length <= 80 && !/--[a-z]/i.test(value.slice(2));
+    }
+    if (CHIP_COMPACT_VERSION.test(value)) return true;
+    return value.length <= 40 && (CHIP.test(value) || CHIP_VALUE_FIRST.test(value));
+  }
+
+  // Infer a default gallery world from a Midjourney folder tab title when the
+  // user hasn't explicitly picked a world yet. Never overrides a saved pick.
+  function inferWorldFromTitle(title, worlds = []) {
+    const raw = space(title);
+    const list = Array.isArray(worlds) ? worlds.filter((entry) => entry && entry.key) : [];
+    if (!raw || !list.length) return "";
+    const byKey = new Map(list.map((entry) => [String(entry.key).toLowerCase(), String(entry.key)]));
+    const aliases = [
+      [/^da\s+deco\b/i, "dear-annete-art-deco"],
+      [/^da\s+(?:lacquer\s+)?3d\b/i, "dear-annete-3d"],
+      [/^da\s+(?:film|crimson)\b/i, "dear-annete"],
+    ];
+    for (const [pattern, key] of aliases) {
+      if (pattern.test(raw) && byKey.has(key)) return byKey.get(key);
+    }
+    const norm = (value) => space(String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " "));
+    const target = norm(raw);
+    if (target.length < 3) return "";
+    for (const entry of list) {
+      if (norm(entry.name) === target || norm(entry.key) === target) return String(entry.key);
+    }
+    let best = "";
+    let bestLen = 0;
+    for (const entry of list) {
+      for (const candidate of [norm(entry.name), norm(entry.key)]) {
+        if (candidate.length < 4) continue;
+        if ((target.startsWith(`${candidate} `) || candidate.startsWith(`${target} `)) && candidate.length > bestLen) {
+          best = String(entry.key);
+          bestLen = candidate.length;
+        }
+      }
+    }
+    return best;
   }
 
   // Whether a box found while looking for a job's prompt sits beside that
@@ -107,7 +160,19 @@
   function chipToFlag(text) {
     const value = space(text);
     if (!value) return "";
-    if (/^(raw|hd|tile|draft|relax|fast|turbo)$/i.test(value)) return `--${value.toLowerCase()}`;
+    const dash = /^--(ar|aspect|chaos|c|stylize|s|weird|w|profile|p|raw|hd|sref|sw|sv|seed|v|version|niji|draft|exp|tile|quality|q|iw|oref|ow|cref|cw|relax|fast|turbo)(?:\s+(.+))?$/i.exec(value);
+    if (dash) {
+      const rawKey = dash[1].toLowerCase();
+      if (BOOL_FLAG.test(rawKey)) return `--${rawKey}`;
+      const arg = space(dash[2] || "").split(/\s+/)[0] || "";
+      if (!arg) return "";
+      const map = { aspect: "ar", version: "v", s: "stylize", c: "chaos", w: "weird", p: "profile", quality: "q" };
+      const key = map[rawKey] || rawKey;
+      return `--${key} ${arg}`;
+    }
+    if (BOOL_FLAG.test(value)) return `--${value.toLowerCase()}`;
+    const cv = /^v(\d+(?:\.\d+)?)$/i.exec(value);
+    if (cv) return `--v ${cv[1]}`;
     const vf = CHIP_VALUE_FIRST.exec(value);
     if (vf) {
       const amount = vf[1].replace(/\s+/g, "");
@@ -117,12 +182,14 @@
       if (key === "sref") return "";
       return `--${key} ${amount}`;
     }
-    const kf = /^(ar|aspect|chaos|stylize|weird|raw|hd|sw|sv|seed|v|version|niji|draft|exp|tile|quality|iw|relax|fast|turbo)(?:\s+(.+))?$/i.exec(value);
+    const kf = /^(ar|aspect|chaos|stylize|weird|profile|p|sref|raw|hd|sw|sv|seed|v|version|niji|draft|exp|tile|quality|iw|relax|fast|turbo)(?:\s+(.+))?$/i.exec(value);
     if (!kf) return "";
-    const key = kf[1].toLowerCase();
+    const rawKey = kf[1].toLowerCase();
     const arg = space(kf[2] || "");
-    if (!arg) return /^(raw|hd|tile|draft|relax|fast|turbo)$/i.test(key) ? `--${key}` : "";
-    return `--${key === "aspect" ? "ar" : key === "version" ? "v" : key} ${arg}`;
+    if (!arg) return BOOL_FLAG.test(rawKey) ? `--${rawKey}` : "";
+    const map = { aspect: "ar", version: "v", p: "profile" };
+    const key = map[rawKey] || rawKey;
+    return `--${key} ${arg.split(/\s+/)[0]}`;
   }
 
   function commandFromTextAndChips(promptText, chipTexts = []) {
@@ -130,19 +197,28 @@
     if (!words) return "";
     const flags = [];
     const seen = new Set();
+    const multi = { "--profile": [], "--sref": [] };
     for (const chip of chipTexts || []) {
       const flag = chipToFlag(chip);
       if (!flag) continue;
-      const key = flag.split(/\s+/)[0].toLowerCase();
+      const parts = flag.split(/\s+/);
+      const key = parts[0].toLowerCase();
+      if (key === "--profile" || key === "--sref") {
+        const val = parts[1] || "";
+        if (val && !multi[key].includes(val)) multi[key].push(val);
+        continue;
+      }
       if (seen.has(key)) continue;
       seen.add(key);
       flags.push(flag);
     }
+    if (multi["--profile"].length) flags.push(`--profile ${multi["--profile"].join(" ")}`);
+    if (multi["--sref"].length) flags.push(`--sref ${multi["--sref"].join(" ")}`);
     return flags.length ? `${words} ${flags.join(" ")}` : words;
   }
 
   globalScope.SaveToGalleryMjRerun = {
-    isChipText, besideJob, isJobPicture, onCurrentVersion, rerunCommand, linesThatFit,
+    isRerunPage, isChipText, inferWorldFromTitle, besideJob, isJobPicture, onCurrentVersion, rerunCommand, linesThatFit,
     chipToFlag, commandFromTextAndChips,
   };
 
@@ -154,12 +230,21 @@
     String(location.hostname || "").includes("midjourney.com");
   if (!onMidjourney || typeof chrome === "undefined" || !chrome.runtime) return;
 
+  const EXT_ID = String(chrome.runtime.id || "stg");
+  const OWNER_ATTR = "data-stg-rerun-owner";
+  const OWNER_PING = "data-stg-rerun-ping";
+  const OWNER_SCORE = "data-stg-rerun-score";
+  const BATCH_KEY = "stgMjqBatch";
+
   try {
     globalScope.__stgMjRerun?.teardown?.();
   } catch {
     // an older copy that cannot be reached
   }
-  for (const node of document.querySelectorAll(".stg-rerun-host")) node.remove();
+  // Remove only stale/own hosts so a second installed copy cannot nuke an active owner's UI.
+  for (const node of document.querySelectorAll(".stg-rerun-host, .stg-rerun-trigger, .stg-bar-rand-toast")) {
+    if (!node.dataset.stgExt || node.dataset.stgExt === EXT_ID) node.remove();
+  }
 
   const STORE = { moodboard: "stgRerunMoodboard", sref: "stgRerunSref", random: "stgRandom" };
   const WORLD_KEY = "stgMoodboardWorld";
@@ -167,7 +252,7 @@
   const HOST_ATTR = "data-stg-rerun";
   const cleanups = [];
   // random: the shared level and locks (mj-randomize.js).
-  const settings = { moodboard: true, sref: "keep", world: "", queueWorld: "", random: { level: "mix", locks: {} } };
+  const settings = { moodboard: true, sref: "keep", world: "", queueWorld: "", hasBatch: false, random: { level: "mix", locks: {} } };
   const Rz = () => globalScope.SaveToGalleryRandomize;
   const cache = { pool: new Map(), srefs: new Map(), worlds: null };
   // One request per world at a time, however many bars ask.
@@ -176,6 +261,49 @@
     if (!inflight.has(key)) inflight.set(key, run().finally(() => inflight.delete(key)));
     return inflight.get(key);
   };
+
+  function ownerScore() {
+    return (settings.world ? 4 : 0) + (settings.queueWorld ? 2 : 0) + (settings.hasBatch ? 1 : 0);
+  }
+
+  // Coordinate a single owner across isolated worlds when two unpacked copies
+  // of the extension are loaded in the same browser profile (e.g. symlinked path).
+  function claimOwnership() {
+    const root = document.documentElement;
+    if (!root) return true;
+    const now = Date.now();
+    const current = root.getAttribute(OWNER_ATTR) || "";
+    const ping = Number(root.getAttribute(OWNER_PING) || 0);
+    const currentScore = Number(root.getAttribute(OWNER_SCORE) || -1);
+    const mine = ownerScore();
+    const stale = !current || now - ping > 4500;
+    if (current === EXT_ID || stale || mine > currentScore) {
+      if (current && current !== EXT_ID) {
+        for (const node of document.querySelectorAll(".stg-rerun-host, .stg-rerun-trigger, .stg-bar-rand-toast")) {
+          if (node.dataset.stgExt !== EXT_ID) node.remove();
+        }
+      }
+      root.setAttribute(OWNER_ATTR, EXT_ID);
+      root.setAttribute(OWNER_PING, String(now));
+      root.setAttribute(OWNER_SCORE, String(mine));
+      return true;
+    }
+    return false;
+  }
+
+  function isOwner() {
+    const root = document.documentElement;
+    return !root || root.getAttribute(OWNER_ATTR) === EXT_ID;
+  }
+
+  const heartbeat = setInterval(() => {
+    if (!alive()) return teardown();
+    if (isOwner()) {
+      document.documentElement?.setAttribute(OWNER_PING, String(Date.now()));
+      document.documentElement?.setAttribute(OWNER_SCORE, String(ownerScore()));
+    }
+  }, 1500);
+  cleanups.push(() => clearInterval(heartbeat));
 
   function alive() {
     try {
@@ -202,7 +330,7 @@
   function readStore() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get([STORE.moodboard, STORE.sref, STORE.random, WORLD_KEY, QUEUE_WORLD_KEY], (stored) => resolve(stored || {}));
+        chrome.storage.local.get([STORE.moodboard, STORE.sref, STORE.random, WORLD_KEY, QUEUE_WORLD_KEY, BATCH_KEY], (stored) => resolve(stored || {}));
       } catch {
         resolve({});
       }
@@ -219,6 +347,26 @@
 
   function activeWorld() {
     return settings.world || settings.queueWorld || "";
+  }
+
+  async function resolveWorld() {
+    let world = activeWorld();
+    if (world) return world;
+    const stored = await readStore();
+    settings.world = String(stored[WORLD_KEY] || "");
+    settings.queueWorld = String(stored[QUEUE_WORLD_KEY] || "");
+    settings.hasBatch = Boolean(stored[BATCH_KEY]);
+    world = activeWorld();
+    if (world) return world;
+    const worlds = await worldsOf();
+    const inferred = inferWorldFromTitle(document.title, worlds);
+    if (inferred) {
+      settings.world = inferred;
+      writeStore({ [WORLD_KEY]: inferred });
+      paintAll();
+      return inferred;
+    }
+    return "";
   }
 
   // Gallery worlds for the inline world picker, kept 5 minutes.
@@ -518,6 +666,7 @@
   function makeHost(row) {
     const host = document.createElement("div");
     host.className = "stg-rerun-host";
+    host.dataset.stgExt = EXT_ID;
     host.setAttribute(HOST_ATTR, row.jobId);
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${CSS}</style>
@@ -571,6 +720,11 @@
       void worldsOf().then((worlds) => worldOptions(worldEl, worlds));
       void srefsOf(world).then((srefs) => srefOptions(select, srefs));
     };
+    for (const picker of [select, worldEl]) {
+      for (const type of ["mousedown", "focus", "click"]) {
+        picker.addEventListener(type, () => host.__onSay?.(8000));
+      }
+    }
     worldEl.addEventListener("change", () => {
       settings.world = worldEl.value;
       writeStore({ [WORLD_KEY]: settings.world });
@@ -628,13 +782,7 @@
       if (!R) return say("Randomizer not loaded. Reload the page.", true);
       const random = settings.random;
       const onlyParams = random.params === "only";
-      let world = activeWorld();
-      if (!onlyParams && !world) {
-        const stored = await readStore();
-        settings.world = String(stored[WORLD_KEY] || "");
-        settings.queueWorld = String(stored[QUEUE_WORLD_KEY] || "");
-        world = activeWorld();
-      }
+      const world = onlyParams ? activeWorld() : await resolveWorld();
       if (!onlyParams && !world) {
         void worldsOf().then((worlds) => worldOptions(worldEl, worlds));
         say("Pick a world in the bar first.", true);
@@ -866,7 +1014,7 @@
     const box = host.getBoundingClientRect();
     const left = Math.max(8, Math.min(at.left, globalScope.innerWidth - box.width - 8));
     // Above the button; under it when there is no room above.
-    const top = at.top - box.height - 6 >= 8 ? at.top - box.height - 6 : at.bottom + 6;
+    const top = at.top - box.height - 2 >= 8 ? at.top - box.height - 2 : at.bottom + 2;
     host.style.left = `${Math.round(left)}px`;
     host.style.top = `${Math.round(top)}px`;
     host.style.visibility = "visible";
@@ -875,6 +1023,7 @@
   function makeTrigger(host) {
     const wrap = document.createElement("span");
     wrap.className = TRIGGER_CLASS;
+    wrap.dataset.stgExt = EXT_ID;
     const shadow = wrap.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${TRIGGER_CSS}</style><button type="button" aria-label="Rerun with a random profile">${DICE}<span>Random</span></button>`;
     const button = shadow.querySelector("button");
@@ -883,7 +1032,7 @@
     let pinnedUntil = 0;
     const clearHide = () => clearTimeout(hideTimer);
     const open = () => { clearHide(); showPanel(host); };
-    const closeSoon = (ms = 260) => {
+    const closeSoon = (ms = 400) => {
       clearHide();
       hideTimer = setTimeout(() => {
         if (host.matches(":hover") || host.matches(":focus-within") || Date.now() < pinnedUntil) return closeSoon(400);
@@ -928,6 +1077,175 @@
     row.root.appendChild(host);
   }
 
+  // ── Imagine-bar randomizer (⌥R / ⌥⇧R): no persistent dock, toast only ──
+
+  let barToast = null;
+  let barToastTimer = null;
+  let barRolling = false;
+
+  function hideBarToast() {
+    clearTimeout(barToastTimer);
+    if (barToast) barToast.style.display = "none";
+  }
+
+  function ensureBarToast() {
+    if (barToast && barToast.isConnected) return barToast;
+    const host = document.createElement("div");
+    host.className = "stg-bar-rand-toast";
+    host.dataset.stgExt = EXT_ID;
+    host.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:12px;z-index:2147483001;display:none;max-width:min(680px,calc(100vw - 24px))";
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<style>${CSS}
+      .bar{margin:0;box-shadow:0 12px 30px rgba(10,8,5,.8);flex-wrap:wrap}
+      .msg{font:600 11px/1.35 Inter,sans-serif;color:rgba(255,244,234,.78);padding:0 6px;max-width:420px;overflow-wrap:anywhere}
+      .msg b{color:#FFF4EA;font-weight:700}
+      .msg.warn{color:#E8A838}
+      .close{flex:none;width:24px;height:24px;border:0;border-radius:999px;background:transparent;color:rgba(255,244,234,.55);font:700 14px/1 Inter,sans-serif}
+      .close:hover{color:#FFF4EA;background:rgba(255,244,234,.1)}
+    </style>
+    <div class="bar" role="status" aria-live="polite">
+      <button class="go" type="button" title="Roll another mix (⌥R)">${DICE}<span>⌥R</span></button>
+      <button class="pill lvl" type="button"><b></b></button>
+      <select class="pill world" aria-label="World"></select>
+      <span class="msg"></span>
+      <button class="close" type="button" aria-label="Dismiss">×</button>
+    </div>`;
+    const goBtn = shadow.querySelector(".go");
+    const lvlBtn = shadow.querySelector(".lvl");
+    const worldSel = shadow.querySelector(".world");
+    const msgEl = shadow.querySelector(".msg");
+    const closeBtn = shadow.querySelector(".close");
+    for (const type of ["click", "mousedown", "pointerdown"]) {
+      shadow.querySelector(".bar").addEventListener(type, (event) => event.stopPropagation());
+    }
+    const paintToast = () => {
+      const R = Rz();
+      const level = R ? R.levelOf(settings.random.level) : "mix";
+      const info = R ? R.LEVELS.find((entry) => entry.key === level) : null;
+      lvlBtn.dataset.level = level;
+      lvlBtn.querySelector("b").textContent = info ? info.label : "MB+P";
+      lvlBtn.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: MB → P → MB+P → WILD.`;
+      worldOptions(worldSel, cache.worlds?.value || []);
+      void worldsOf().then((worlds) => worldOptions(worldSel, worlds));
+    };
+    goBtn.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      void randomizeImagineBar(event.shiftKey ? "wild" : null);
+    });
+    lvlBtn.addEventListener("click", () => {
+      const R = Rz();
+      if (!R) return;
+      settings.random = { ...settings.random, level: R.nextLevel(settings.random.level) };
+      writeStore({ [STORE.random]: settings.random });
+      paintAll();
+      paintToast();
+      void randomizeImagineBar(null);
+    });
+    worldSel.addEventListener("change", () => {
+      settings.world = worldSel.value;
+      writeStore({ [WORLD_KEY]: settings.world });
+      paintAll();
+      paintToast();
+      if (settings.world) void randomizeImagineBar(null);
+    });
+    closeBtn.addEventListener("click", hideBarToast);
+    host.__show = (html, warn = false, ms = 7500) => {
+      paintToast();
+      msgEl.innerHTML = html;
+      msgEl.classList.toggle("warn", warn);
+      const area = findTextarea();
+      if (area) {
+        const rect = area.getBoundingClientRect();
+        const top = Math.max(8, Math.min(rect.bottom + 8, globalScope.innerHeight - 64));
+        host.style.top = `${Math.round(top)}px`;
+      }
+      host.style.display = "block";
+      clearTimeout(barToastTimer);
+      barToastTimer = setTimeout(() => {
+        if (host.matches(":hover") || host.matches(":focus-within")) return host.__show(html, warn, 2500);
+        hideBarToast();
+      }, ms);
+    };
+    host.__focusWorld = () => setTimeout(() => worldSel.focus(), 0);
+    document.body.appendChild(host);
+    barToast = host;
+    return host;
+  }
+
+  async function randomizeImagineBar(levelOverride = null) {
+    if (barRolling) return;
+    const R = Rz();
+    const toast = ensureBarToast();
+    if (!R) return toast.__show("Randomizer not loaded. Reload the page.", true);
+    const area = findTextarea();
+    if (!area) return toast.__show("No Imagine bar on this page.", true);
+    const value = String(area.value || "");
+    if (!space(value)) return toast.__show("Type or load a prompt in the Imagine bar first, then press <b>⌥R</b>.", true);
+    const random = settings.random;
+    const onlyParams = random.params === "only" && !levelOverride;
+    barRolling = true;
+    try {
+      const world = onlyParams ? activeWorld() : await resolveWorld();
+      if (!onlyParams && !world) {
+        toast.__show("Pick a world to roll random moodboards and profiles.", true, 12000);
+        toast.__focusWorld();
+        return;
+      }
+      const pool = onlyParams ? null : await poolOf(world);
+      if (!onlyParams && pool?.error) return toast.__show(escapeHtml(pool.error), true);
+      if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) {
+        return toast.__show(`No profiles or moodboards in ${escapeHtml(worldName(world))} yet. Pick another world.`, true);
+      }
+      const level = levelOverride || R.levelOf(random.level);
+      const out = rerunCommand({
+        command: value,
+        pool,
+        srefs: [],
+        sref: "keep",
+        R,
+        paramMode: levelOverride ? undefined : random.params,
+        level,
+        locks: R.locksOf(random, world),
+      });
+      if (onlyParams && out.command === value) return toast.__show("This prompt has no numeric style settings to vary.", true);
+      if (!out.mix.codes.length && !onlyParams) return toast.__show("No compatible profiles or moodboards available. Check the level or world.", true);
+      writeBar(area, out.command);
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+      if (onlyParams) return toast.__show("Settings varied. Press Enter to send.");
+      const names = pool.names || {};
+      const label = (code) => `<b>${escapeHtml(names[code] || code)}</b>`;
+      const locked = new Set(out.mix.locked || []);
+      const tag = (code) => `${label(code)}${locked.has(code) ? " (locked)" : ""}`;
+      const parts = [...out.mix.profiles.map(tag), ...out.mix.boards.map((code) => `${tag(code)} (moodboard)`)];
+      const levelName = R.LEVELS.find((entry) => entry.key === level)?.label || "";
+      toast.__show(`${levelName} · ${parts.join(" + ") || "no profile"} · Enter to send`);
+    } catch (err) {
+      toast.__show(escapeHtml(err?.message || "Could not randomize this prompt."), true);
+    } finally {
+      barRolling = false;
+    }
+  }
+
+  const onKeyDown = (event) => {
+    if (!alive() || !isOwner()) return;
+    if (event.repeat || event.ctrlKey || event.metaKey || !event.altKey) return;
+    if (event.code !== "KeyR") return;
+    if (typeof event.getModifierState === "function" && event.getModifierState("AltGraph")) return;
+    if (!isRerunPage(location.pathname)) return;
+    const area = findTextarea();
+    if (!area) return;
+    const active = document.activeElement;
+    if (active && active !== area && active !== document.body && active !== document.documentElement) {
+      if (active.matches?.("input, textarea, select, [contenteditable='true']")) return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void randomizeImagineBar(event.shiftKey ? "wild" : null);
+  };
+  document.addEventListener("keydown", onKeyDown, true);
+  cleanups.push(() => document.removeEventListener("keydown", onKeyDown, true));
+
   // ── Scan: one bar per job row, put back when Midjourney redraws ──
 
   const rows = new Map();
@@ -942,15 +1260,15 @@
       hosts.delete(row.host);
       rows.delete(jobId);
     }
-    for (const node of document.querySelectorAll(`.stg-rerun-host, .${TRIGGER_CLASS}`)) node.remove();
+    for (const node of document.querySelectorAll(`.stg-rerun-host[data-stg-ext="${EXT_ID}"], .${TRIGGER_CLASS}[data-stg-ext="${EXT_ID}"]`)) node.remove();
   }
 
   function scan() {
     if (!alive()) return teardown();
-    // Create only. Organize and the archive are grids of pictures with no
-    // prompt beside them, and a dice on every tile there is noise (Michael,
-    // 5 Dec 2026). Going there from Create takes the bars away.
-    if (!/\/(imagine|create)/.test(location.pathname)) return clearRows();
+    if (!claimOwnership()) return clearRows();
+    // Create, Imagine, and individual folder feeds. Organize and Archive are
+    // picture grids with no prompt beside them, so going there clears the bars.
+    if (!isRerunPage(location.pathname)) return clearRows();
     const seen = new Set();
     const reach = globalScope.innerHeight * 2;
     const layout = relayout;
@@ -976,7 +1294,8 @@
       const row = rowFor(img, jobId);
       // Pictures with no prompt or settings beside them (a grid view): no bar.
       if (!row || !row.chips) continue;
-      const host = known?.host || document.querySelector(`.stg-rerun-host[${HOST_ATTR}="${jobId}"]`) || makeHost(row);
+      // Never adopt a host node from another extension's isolated world.
+      const host = known?.host && typeof known.host.__run === "function" ? known.host : makeHost(row);
       rows.set(jobId, { ...row, host });
       place(host, rows.get(jobId));
       sizes?.observe(row.img);
@@ -1002,7 +1321,7 @@
     }, 500);
   };
   const observer = new MutationObserver((records) => {
-    if (records.every((record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && (node.classList?.contains("stg-rerun-host") || node.classList?.contains(TRIGGER_CLASS))))) return;
+    if (records.every((record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && (node.classList?.contains("stg-rerun-host") || node.classList?.contains(TRIGGER_CLASS) || node.classList?.contains("stg-bar-rand-toast"))))) return;
     scanSoon();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
@@ -1024,10 +1343,14 @@
     let changed = false;
     if (changes[WORLD_KEY]) { settings.world = String(changes[WORLD_KEY].newValue || ""); changed = true; }
     if (changes[QUEUE_WORLD_KEY]) { settings.queueWorld = String(changes[QUEUE_WORLD_KEY].newValue || ""); changed = true; }
+    if (changes[BATCH_KEY]) { settings.hasBatch = Boolean(changes[BATCH_KEY].newValue); changed = true; }
     if (changes[STORE.moodboard]) { settings.moodboard = changes[STORE.moodboard].newValue !== false; changed = true; }
     if (changes[STORE.sref]) { settings.sref = String(changes[STORE.sref].newValue || "keep"); changed = true; }
     if (changes[STORE.random]) { settings.random = Rz()?.randomSettings(changes[STORE.random].newValue) || settings.random; changed = true; }
-    if (changed) paintAll();
+    if (changed) {
+      paintAll();
+      scanSoon();
+    }
   };
   try {
     chrome.storage.onChanged.addListener(onStorage);
@@ -1045,9 +1368,16 @@
       }
     }
     clearTimeout(scanTimer);
+    clearTimeout(barToastTimer);
+    if (barToast) { barToast.remove(); barToast = null; }
     for (const el of [...clamped.keys()]) unclamp(el);
     for (const host of hosts) { dropTrigger(host); host.remove(); }
-    for (const node of document.querySelectorAll(`.${TRIGGER_CLASS}`)) node.remove();
+    for (const node of document.querySelectorAll(`.${TRIGGER_CLASS}[data-stg-ext="${EXT_ID}"]`)) node.remove();
+    if (document.documentElement?.getAttribute(OWNER_ATTR) === EXT_ID) {
+      document.documentElement.removeAttribute(OWNER_ATTR);
+      document.documentElement.removeAttribute(OWNER_PING);
+      document.documentElement.removeAttribute(OWNER_SCORE);
+    }
     hosts.clear();
     rows.clear();
   }
@@ -1056,6 +1386,7 @@
   void readStore().then((stored) => {
     settings.world = String(stored[WORLD_KEY] || "");
     settings.queueWorld = String(stored[QUEUE_WORLD_KEY] || "");
+    settings.hasBatch = Boolean(stored[BATCH_KEY]);
     settings.moodboard = stored[STORE.moodboard] !== false;
     settings.sref = String(stored[STORE.sref] || "keep");
     // No level saved yet: the old Moodboard switch decides (off = profiles only).

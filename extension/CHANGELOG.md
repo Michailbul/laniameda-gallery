@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.8.1 (23 Dec 2026, local)
+
+- Includes the Comet and Midjourney folder fixes for random moodboards, current parameter chips, keyboard shortcuts and duplicate installs alongside the 0.54.8 writer update.
+
 ## 0.54.8 (22 Dec 2026)
 
 - Writer (Grow, Describe, quick edit): Opus and Sonnet are now Opus 5.6 and Sonnet 5.6 on this Mac and on Cloud · fal. Cloud · Pika stays on 5.5 until Pika lists 5.6. The writer bridge is 1.7.0.

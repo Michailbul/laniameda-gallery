@@ -13,7 +13,9 @@ const g = globalThis as unknown as {
     codesIn(prompt: string): string[];
   };
   SaveToGalleryMjRerun: {
+    isRerunPage(pathname: string): boolean;
     isChipText(text: string): boolean;
+    inferWorldFromTitle(title: string, worlds?: Array<{ key: string; name?: string }>): string;
     besideJob(rect: object, picture: object, viewportHeight?: number): boolean;
     isJobPicture(rect: { width: number; height: number } | null): boolean;
     onCurrentVersion(command: string): string;
@@ -156,10 +158,18 @@ describe("rerun joins Midjourney's own hover row", () => {
 });
 
 // 5 Dec 2026: a dice on every tile of Organize's grid.
+// 22 Dec 2026: individual Midjourney folders (/folders/<id>) share the Create feed layout.
 describe("rerun stays off picture grids", () => {
   const source = readFileSync(join(import.meta.dir, "..", "extension", "mj-rerun.js"), "utf8");
-  test("Create only: Organize and the archive clear the bars", () => {
-    expect(source).toMatch(/if \(!\/\\\/\(imagine\|create\)\/\.test\(location\.pathname\)\) return clearRows\(\);/);
+  test("Create, Imagine, and individual folder feeds enable rerun; Organize and Archive stay off", () => {
+    expect(source).toMatch(/if \(!isRerunPage\(location\.pathname\)\) return clearRows\(\);/);
+    expect(X.isRerunPage("/create")).toBe(true);
+    expect(X.isRerunPage("/imagine")).toBe(true);
+    expect(X.isRerunPage("/folders/d5a2b8f6-2118-429a-93a9-aadb4223e4d7")).toBe(true);
+    expect(X.isRerunPage("/folders")).toBe(false);
+    expect(X.isRerunPage("/organize")).toBe(false);
+    expect(X.isRerunPage("/archive")).toBe(false);
+    expect(X.isRerunPage("/explore")).toBe(false);
   });
   test("pictures with no prompt or settings beside them get no bar", () => {
     expect(source).toMatch(/if \(!row \|\| !row\.chips\) continue;/);
@@ -189,12 +199,52 @@ describe("rerun random works without the removed moodboard dock", () => {
     expect(fallback.chipToFlag("25 chaos")).toBe("--chaos 25");
     expect(fallback.chipToFlag("600 strength")).toBe("--stylize 600");
     expect(fallback.chipToFlag("9 v")).toBe("--v 9");
+    expect(fallback.chipToFlag("v9")).toBe("--v 9");
     expect(fallback.chipToFlag("raw")).toBe("--raw");
     expect(fallback.chipToFlag("hd")).toBe("--hd");
     expect(fallback.chipToFlag("ar 4:5")).toBe("--ar 4:5");
     expect(fallback.commandFromTextAndChips("Gothic cathedral in rain", ["16:9 AR", "600 strength", "raw", "9 v"])).toBe(
       "Gothic cathedral in rain --ar 16:9 --stylize 600 --raw --v 9",
     );
+  });
+
+  test("current Midjourney --flag chips are recognized and merged cleanly", () => {
+    const liveChips = [
+      "--ar 16:9 16:9",
+      "--profile esga8jv DA 5",
+      "--profile cqpqhny REALISM/COMMERCE",
+      "--stylize 500 stylize 500",
+      "--v 9 v9",
+      "--raw raw",
+      "--chaos 5 chaos 5",
+    ];
+    for (const chip of liveChips) expect(X.isChipText(chip)).toBe(true);
+    expect(X.isChipText("--ar 16:9 16:9--profile esga8jv DA 5")).toBe(false);
+    expect(fallback.commandFromTextAndChips("Crimson giant behind the wall", liveChips)).toBe(
+      "Crimson giant behind the wall --ar 16:9 --stylize 500 --v 9 --raw --chaos 5 --profile esga8jv cqpqhny",
+    );
+  });
+
+  test("folder tab title infers a default world when none is saved yet", () => {
+    const worlds = [
+      { key: "dear-annete", name: "DEAR ANNETE" },
+      { key: "dear-annete-art-deco", name: "DEAR ANNETE — ART DECO" },
+      { key: "dear-annete-3d", name: "DEAR ANNETE — 3D" },
+      { key: "cassandra", name: "CASSANDRA" },
+      { key: "november", name: "NOVEMBER" },
+    ];
+    expect(X.inferWorldFromTitle("DA FILM", worlds)).toBe("dear-annete");
+    expect(X.inferWorldFromTitle("DA DECO", worlds)).toBe("dear-annete-art-deco");
+    expect(X.inferWorldFromTitle("DA LACQUER 3D", worlds)).toBe("dear-annete-3d");
+    expect(X.inferWorldFromTitle("CASSANDRA", worlds)).toBe("cassandra");
+    expect(X.inferWorldFromTitle("Midjourney", worlds)).toBe("");
+  });
+
+  test("Option+R Imagine-bar randomizer and multi-install ownership guard are present", () => {
+    expect(rerunSource).toContain("randomizeImagineBar");
+    expect(rerunSource).toContain('event.code !== "KeyR"');
+    expect(rerunSource).toContain("claimOwnership");
+    expect(rerunSource).not.toContain('document.querySelector(`.stg-rerun-host[');
   });
 
   test("floating feedback survives hover row teardown and runtime errors surface cleanly", () => {
