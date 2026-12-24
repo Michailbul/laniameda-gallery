@@ -1,5 +1,6 @@
 import { deleteWorldSoundtrack } from "./worldSoundtracks";
-import { folderScopeValidator, projectDetailsValidator } from "./projectValidators";
+import { doc } from "convex-helpers/validators";
+import schema from "./schema";
 import { recordWorldChange, worldIdOfFolder } from "./worldCore";
 import {
   internalMutation,
@@ -45,51 +46,9 @@ export const validateOwnedFolders = signedOwnerQuery({
   },
 });
 
-export const folderKindValidator = v.optional(
-  v.union(
-    v.literal("storybook"),
-  ),
-);
-
-export const folderReturnValidator = v.object({
-  _id: v.id("folders"),
-  _creationTime: v.number(),
-  ownerUserId: v.optional(v.string()),
-  name: v.string(),
-  normalizedName: v.optional(v.string()),
-  description: v.optional(v.string()),
-  kind: folderKindValidator,
-  parentFolderId: v.optional(v.id("folders")),
-  coverAssetId: v.optional(v.id("assets")),
-  pinnedAt: v.optional(v.number()),
-  showcased: v.optional(v.boolean()),
-  showcaseFeatured: v.optional(v.boolean()),
-  showcaseOrder: v.optional(v.number()),
-  slug: v.optional(v.string()),
-  tasteCollection: v.optional(v.boolean()),
-  hiddenFromGallery: v.optional(v.boolean()),
-  group: v.optional(v.string()),
-  sortOrder: v.optional(v.number()),
-  memberCount: v.optional(v.number()),
-  publicMemberCount: v.optional(v.number()),
-  worldKey: v.optional(v.string()),
-  universeRootId: v.optional(v.id("folders")),
-  project: v.optional(projectDetailsValidator),
-  scope: v.optional(folderScopeValidator),
-  worldPage: v.optional(
-    v.object({
-      allMembers: v.optional(v.boolean()),
-      heroReelAssetId: v.optional(v.id("assets")),
-      leadAssetIds: v.optional(v.array(v.id("assets"))),
-      heroInserts: v.optional(v.array(v.object({ assetIds: v.array(v.id("assets")) }))),
-      sides: v.optional(
-        v.array(v.object({ key: v.string(), label: v.string(), folderId: v.id("folders") })),
-      ),
-    }),
-  ),
-  createdAt: v.optional(v.number()),
-  updatedAt: v.optional(v.number()),
-});
+// listFolders returns complete owner documents, including optional routing fields.
+export const folderReturnValidator = doc(schema, "folders");
+export const folderKindValidator = folderReturnValidator.fields.kind;
 
 // Display group and order of a child collection. Undefined keeps the stored
 // value, null (or a blank group) clears it.

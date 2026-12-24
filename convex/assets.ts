@@ -34,6 +34,7 @@ import {
 import { ensureFolderOwnership, recountFolderMembers } from "./folderHelpers";
 import { publicCollectionCountsReady, syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { mergedStream, stream, type QueryStream } from "convex-helpers/server/stream";
+import { doc } from "convex-helpers/validators";
 import schema from "./schema";
 import { r2 } from "./r2";
 import {
@@ -51,7 +52,6 @@ import {
 } from "./authz";
 import {
   agentDescriptionSourceValidator,
-  assetDocValidator,
   assetRoleValidator,
   cinemaMetadataValidator,
   midjourneyMetadataValidator,
@@ -72,6 +72,7 @@ import { galleryAssetSearchText } from "../lib/gallery-search";
 import { isModelTag } from "../lib/tag-hygiene";
 import { midjourneyJobUrl } from "../lib/midjourney-job";
 
+const assetDocValidator = doc(schema, "assets");
 const pillarValidator = optionalPillarValidator;
 // Perceptual hash for Group similar; a minute after ingest, when the card
 // thumbnail has landed.

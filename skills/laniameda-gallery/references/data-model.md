@@ -1,5 +1,11 @@
 # Data model
 
+## Folder and asset pack reads
+
+Full folder results can include optional `mjFolderId` and `mjFolderName` for
+Midjourney queue routing. Full asset pack results can include `kind: "stack"`
+for grouped alternates. A prompt pack has no `kind`. Older records remain valid.
+
 ## World soundtracks
 
 A world root can have one audio file in `worldSoundtracks`, indexed by folder.

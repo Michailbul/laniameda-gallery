@@ -8,11 +8,12 @@ import {
   hydrateGalleryAssetResults,
 } from "./galleryAssetResults";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
-import {
-  assetDocValidator,
-  optionalPillarValidator,
-} from "./validators";
+import { optionalPillarValidator } from "./validators";
+import { doc } from "convex-helpers/validators";
+import schema from "./schema";
 import { ownerMutation, ownerQuery } from "./actor";
+
+const packDocValidator = doc(schema, "assetPacks");
 
 const VIDEO_FALLBACK_DIMENSIONS = { width: 16, height: 9 } as const;
 
@@ -171,27 +172,10 @@ export const getAssetPackWithAssets = ownerQuery({
   returns: v.union(
     v.null(),
     v.object({
-      pack: v.object({
-        _id: v.id("assetPacks"),
-        _creationTime: v.number(),
-        ownerUserId: v.optional(v.string()),
-        title: v.string(),
-        description: v.optional(v.string()),
-        pillar: optionalPillarValidator,
-        tagIds: v.array(v.id("tags")),
-        ingestKey: v.optional(v.string()),
-        coverAssetId: v.optional(v.id("assets")),
-        modelName: v.optional(v.string()),
-        domain: v.optional(v.string()),
-        isPublic: v.optional(v.boolean()),
-        isFeatured: v.optional(v.boolean()),
-        itemCount: v.optional(v.number()),
-        createdAt: v.number(),
-        updatedAt: v.number(),
-      }),
+      pack: packDocValidator,
       items: v.array(
         v.object({
-          asset: assetDocValidator,
+          asset: doc(schema, "assets"),
           promptText: v.union(v.null(), v.string()),
           assetUrl: v.union(v.null(), v.string()),
           thumbUrl: v.union(v.null(), v.string()),
@@ -248,24 +232,7 @@ export const getGalleryAssetPack = ownerQuery({
   returns: v.union(
     v.null(),
     v.object({
-      pack: v.object({
-        _id: v.id("assetPacks"),
-        _creationTime: v.number(),
-        ownerUserId: v.optional(v.string()),
-        title: v.string(),
-        description: v.optional(v.string()),
-        pillar: optionalPillarValidator,
-        tagIds: v.array(v.id("tags")),
-        ingestKey: v.optional(v.string()),
-        coverAssetId: v.optional(v.id("assets")),
-        modelName: v.optional(v.string()),
-        domain: v.optional(v.string()),
-        isPublic: v.optional(v.boolean()),
-        isFeatured: v.optional(v.boolean()),
-        itemCount: v.optional(v.number()),
-        createdAt: v.number(),
-        updatedAt: v.number(),
-      }),
+      pack: packDocValidator,
       assets: v.array(galleryAssetResultValidator),
     }),
   ),
@@ -303,26 +270,7 @@ export const listAssetPacks = ownerQuery({
     pillar: v.optional(optionalPillarValidator),
     limit: v.optional(v.number()),
   },
-  returns: v.array(
-    v.object({
-      _id: v.id("assetPacks"),
-      _creationTime: v.number(),
-      ownerUserId: v.optional(v.string()),
-      title: v.string(),
-      description: v.optional(v.string()),
-      pillar: optionalPillarValidator,
-      tagIds: v.array(v.id("tags")),
-      ingestKey: v.optional(v.string()),
-      coverAssetId: v.optional(v.id("assets")),
-      modelName: v.optional(v.string()),
-      domain: v.optional(v.string()),
-      isPublic: v.optional(v.boolean()),
-      isFeatured: v.optional(v.boolean()),
-      itemCount: v.optional(v.number()),
-      createdAt: v.number(),
-      updatedAt: v.number(),
-    }),
-  ),
+  returns: v.array(packDocValidator),
   handler: async (ctx, args) => {
     const limit = args.limit ?? 50;
     const q = ctx.db
@@ -489,27 +437,7 @@ export const getAssetPackByIngestKey = ownerQuery({
     ownerUserId: v.optional(v.string()),
     ingestKey: v.string(),
   },
-  returns: v.union(
-    v.null(),
-    v.object({
-      _id: v.id("assetPacks"),
-      _creationTime: v.number(),
-      ownerUserId: v.optional(v.string()),
-      title: v.string(),
-      description: v.optional(v.string()),
-      pillar: optionalPillarValidator,
-      tagIds: v.array(v.id("tags")),
-      ingestKey: v.optional(v.string()),
-      coverAssetId: v.optional(v.id("assets")),
-      modelName: v.optional(v.string()),
-      domain: v.optional(v.string()),
-      isPublic: v.optional(v.boolean()),
-      isFeatured: v.optional(v.boolean()),
-      itemCount: v.optional(v.number()),
-      createdAt: v.number(),
-      updatedAt: v.number(),
-    }),
-  ),
+  returns: v.union(v.null(), packDocValidator),
   handler: async (ctx, args) => {
     if (args.ownerUserId) {
       return await ctx.db
