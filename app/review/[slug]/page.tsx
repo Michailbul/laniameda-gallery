@@ -9,6 +9,9 @@ import { reviewRoundLabels, type ReviewPage } from "@/lib/review-client";
 import { getReviewTeaserData } from "@/lib/server/review-teaser";
 import { redeemReviewInvite, type ReviewInvitee } from "@/lib/server/review-invite";
 import { reviewTheme } from "@/lib/review-theme";
+import { hasFilmHero } from "@/lib/review-hero";
+import { FilmDoor } from "@/components/review/film-hero/FilmDoor";
+import { FilmGate } from "@/components/review/film-hero/FilmGate";
 import { ReviewApp } from "@/components/review/ReviewApp";
 import { SignIn } from "@/components/review/SignIn";
 import { TeaserBackdrop } from "@/components/review/Teaser";
@@ -55,29 +58,39 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
   // current round, blurred. The card paints at once; the backdrop (built on
   // the server from 48 px blurred thumbnails) streams in behind it, so the
   // browser makes no extra request and never waits for it.
+  // A film with its own opening scene shows that scene instead, with the same
+  // card behind its button (open at once when there is something to answer).
+  const filmHero = hasFilmHero(slug);
   const signIn = async (denied?: { email?: string }, invitee?: ReviewInvitee | null) => {
     const [card] = await Promise.all([
       fetchQuery(api.review.signInCard, { slug }, options()).catch(() => null),
-      getReviewTeaserData(slug),
+      filmHero ? null : getReviewTeaserData(slug),
     ]);
     if (!card) notFound();
+    const signInProps = {
+      title: card.title,
+      openSignIn: card.openSignIn,
+      people: card.people,
+      clientId: googleReviewClientId(),
+      denied,
+      invite: one(search.invite),
+      isDev,
+      invited: invitee ? { code: one(search.i).toLowerCase(), who: invitee.who, name: invitee.first, title: invitee.title } : undefined,
+    };
     return (
       <div className={reviewFontClass}>
         <title>{`${card.title} · Director review`}</title>
         <div className="rv-signin" data-theme={reviewTheme(slug)}>
-          <Suspense fallback={null}>
-            <TeaserBackdrop slug={slug} />
-          </Suspense>
-          <SignIn
-            title={card.title}
-            openSignIn={card.openSignIn}
-            people={card.people}
-            clientId={googleReviewClientId()}
-            denied={denied}
-            invite={one(search.invite)}
-            isDev={isDev}
-            invited={invitee ? { code: one(search.i).toLowerCase(), who: invitee.who, name: invitee.first, title: invitee.title } : undefined}
-          />
+          {filmHero ? (
+            <FilmDoor {...signInProps} openAtStart={Boolean(denied || invitee || signInProps.invite)} />
+          ) : (
+            <>
+              <Suspense fallback={null}>
+                <TeaserBackdrop slug={slug} />
+              </Suspense>
+              <SignIn {...signInProps} />
+            </>
+          )}
         </div>
       </div>
     );
@@ -124,19 +137,21 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
     if (again && !("denied" in again)) page = again;
   }
 
+  const review = {
+    slug,
+    initialPage: page,
+    initialArgs: { versionId: pageArgs.versionId, draft: pageArgs.draft, asDirector: pageArgs.asDirector },
+    initialFeedback: feedback,
+    initialToken: token ?? null,
+    initialSearch: searchString(search),
+    convexUrl: url ?? "",
+    isDev,
+  };
   return (
     <div className={reviewFontClass}>
       <title>{`${page.project.title} · Director review`}</title>
-      <ReviewApp
-        slug={slug}
-        initialPage={page}
-        initialArgs={{ versionId: pageArgs.versionId, draft: pageArgs.draft, asDirector: pageArgs.asDirector }}
-        initialFeedback={feedback}
-        initialToken={token ?? null}
-        initialSearch={searchString(search)}
-        convexUrl={url ?? ""}
-        isDev={isDev}
-      />
+      {/* The plain address opens on the film's scene; a link to a place, a round or a frame goes straight in. */}
+      {filmHero && !review.initialSearch ? <FilmGate review={review} /> : <ReviewApp {...review} />}
     </div>
   );
 }

@@ -9,6 +9,11 @@ on `gallery.laniameda.com`, or on the public address with a Google account
 listed in the project's `ownerEmails`. He also sees the draft round and each
 frame's making-of.
 
+CASSANDRA's plain address opens on a scene from the film (24 Dec 2026): the
+sign-in card waits behind its button, and signed-in people pass through it into
+the review. A link with a place, round or frame in it (`?s=`, `?f=`, `?open=`)
+goes straight in, so send those when someone should land on something.
+
 Agents prepare rounds, read what the director said and answer. Publishing,
 rolling back and choosing who may look stay Michael's calls.
 

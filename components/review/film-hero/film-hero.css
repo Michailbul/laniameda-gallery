@@ -1,0 +1,217 @@
+/* The film's opening scene (components/review/film-hero). One painted
+   picture edge to edge, flat type in two colours from the web design: deep
+   petrol blue and warm ivory. The page's own first paint is already the whole
+   picture; the entrance below is CSS only, engine.ts takes over from there.
+
+   The title and the button are placed in the picture's own coordinates
+   (1920 x 1884, filling the window), so the letters always stand behind the
+   same antennas whatever the window. --z is how close the picture comes, --fx
+   and --fy which part of it stays in view, --shore where the sea settles. */
+
+body:has(.fh-root) { background: #8f9c9c; }
+
+.fh-root {
+  --petrol: #092c38;
+  --petrol-2: #1d5564;
+  --petrol-3: #4b8791;
+  --ivory: #f6ecd9;
+  --z: 1.02;
+  --fx: 0.5;
+  --fy: 0.55;
+  --W: calc(max(100cqw, 101.911cqh) * var(--z));
+  --H: calc(var(--W) * 0.98125);
+  --shore: 0.55;
+  --side: 4.2cqw;
+  --title-w: 60cqw;
+  --title-y: 0.291;           /* the title's top in the picture, 0 to 1 */
+  --title-top: calc((100cqh - var(--H)) * var(--fy) + var(--H) * var(--title-y));
+  --title-h: calc(var(--title-w) * 0.14353);
+  --word: clamp(16px, 1.28cqw, 22px);
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  container-type: size;
+  overflow: hidden;
+  background: #8f9c9c;
+  color: var(--petrol);
+  font-family: var(--fh-sans, Rubik), "Avenir Next", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fh-root *, .fh-root *::before, .fh-root *::after { box-sizing: border-box; }
+.fh-root button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+/* ------------------------------------------------------------ the picture */
+
+.fh-scene { position: absolute; inset: 0; overflow: hidden; }
+.fh-poster {
+  position: absolute;
+  left: calc((100cqw - var(--W)) * var(--fx));
+  top: calc((100cqh - var(--H)) * var(--fy));
+  width: var(--W);
+  height: var(--H);
+  max-width: none;
+}
+.fh-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.4s linear; }
+.fh-canvas[data-on] { opacity: 1; }
+
+/* ------------------------------------------------------------ title */
+
+.fh-title { position: absolute; left: var(--side); top: var(--title-top); width: var(--title-w); height: var(--title-h); margin: 0; pointer-events: none; }
+.fh-mark { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; }
+.fh-mark[data-drawn] { opacity: 0; }
+
+/* The colour washes in from the left behind a wave, each letter lifted by the swell as it passes. */
+.fh-wash {
+  position: absolute;
+  inset: -22% -2%;
+  padding: 0;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 100' preserveAspectRatio='none'><path d='M0 0H196C186 14 184 24 192 36S206 58 194 72 188 92 198 100H0Z'/></svg>") no-repeat 0 0 / 220% 100%;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 100' preserveAspectRatio='none'><path d='M0 0H196C186 14 184 24 192 36S206 58 194 72 188 92 198 100H0Z'/></svg>") no-repeat 0 0 / 220% 100%;
+  animation: fh-wash 1.35s cubic-bezier(0.36, 0.1, 0.24, 1) both;
+}
+.fh-wash > .fh-mark { inset: 15.28% 1.923%; width: auto; height: auto; }
+.fh-l { transform-box: fill-box; transform-origin: 50% 100%; animation: fh-lift 1.25s cubic-bezier(0.2, 0.75, 0.25, 1) calc(var(--i) * 0.075s) both; }
+@keyframes fh-wash { from { -webkit-mask-position: 182% 0; mask-position: 182% 0; } to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+@keyframes fh-lift {
+  from { transform: translateY(26%) rotate(3deg); }
+  55% { transform: translateY(-5%) rotate(-0.8deg); }
+  to { transform: none; }
+}
+
+/* ------------------------------------------------------------ menu */
+
+.fh-nav { position: absolute; left: var(--side); top: clamp(10px, 2.2cqh, 30px); display: flex; gap: clamp(18px, 2.6cqw, 44px); font-size: var(--word); line-height: 1; transition: color 0.4s; }
+.fh-nav button { position: relative; min-height: 44px; display: grid; place-items: center; white-space: nowrap; animation: fh-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(0.95s + var(--n) * 0.07s); }
+/* A wave draws itself under the word, and keeps rolling. */
+.fh-nav button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 5px;
+  width: 100%;
+  height: 6px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='6'><path d='M-12 3Q-6 -1.4 0 3T12 3 24 3 36 3' fill='none' stroke='%23000' stroke-width='2'/></svg>") repeat-x 0 0 / 24px 6px;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='6'><path d='M-12 3Q-6 -1.4 0 3T12 3 24 3 36 3' fill='none' stroke='%23000' stroke-width='2'/></svg>") repeat-x 0 0 / 24px 6px;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
+  animation: fh-roll 1.4s linear infinite;
+  animation-play-state: paused;
+}
+.fh-nav button[aria-current]::after, .fh-nav button:focus-visible::after { clip-path: inset(0); animation-play-state: running; }
+@media (hover: hover) { .fh-nav button:hover::after { clip-path: inset(0); animation-play-state: running; } }
+@keyframes fh-roll { to { -webkit-mask-position: 24px 0; mask-position: 24px 0; } }
+@keyframes fh-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* ------------------------------------------------------------ button */
+
+.fh-root .fh-go {
+  position: absolute;
+  left: var(--side);
+  top: calc(var(--title-top) + var(--title-h) + clamp(16px, 2.3cqw, 44px));
+  height: clamp(50px, 4.3cqw, 76px);
+  padding: 0 clamp(38px, 3.3cqw, 58px) 0 clamp(22px, 1.9cqw, 34px);
+  color: var(--ivory);
+  font-size: clamp(17px, 1.42cqw, 25px);
+  line-height: 1;
+  white-space: nowrap;
+  animation: fh-in 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 1.1s both;
+  transition: transform 0.5s cubic-bezier(0.5, 0, 0.3, 1), opacity 0.35s;
+}
+.fh-go-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--petrol); transition: fill 0.25s; }
+.fh-go span { position: relative; }
+.fh-go:active { transform: scale(0.98); transition-duration: 0.12s; }
+@media (hover: hover) { .fh-go:hover .fh-go-shape { fill: #0f4353; } }
+.fh-root :focus-visible { outline: 3px solid var(--petrol); outline-offset: 5px; border-radius: 6px; }
+.fh-root[data-open="door"] .fh-go, .fh-root[data-open="enter"] .fh-go { transform: translateY(46px); opacity: 0; pointer-events: none; }
+
+/* ------------------------------------------------------------ the sea */
+
+.fh-sea { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; visibility: hidden; }
+.fh-root[data-open] .fh-sea { visibility: visible; }
+.fh-sea path:nth-child(1) { fill: var(--petrol-3); }
+.fh-sea path:nth-child(2) { fill: var(--petrol-2); }
+.fh-sea path:nth-child(3) { fill: var(--petrol); }
+.fh-root[data-entered] { background: transparent; }
+.fh-root[data-entered] > :not(.fh-sea) { display: none; }
+body:has(.fh-root[data-entered]) { background: #0a0805; }
+
+/* ------------------------------------------------------------ signing in, on the water */
+
+.fh-door {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc((1 - 0.02) * 100cqh * var(--shore));
+  bottom: 0;
+  padding: clamp(30px, 6.4cqh, 72px) var(--side) 20px;
+  overflow-y: auto;
+  color: var(--ivory);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(34px);
+  transition: opacity 0.25s, transform 0.4s, visibility 0s 0.4s;
+}
+.fh-root[data-open="door"] .fh-door { visibility: visible; opacity: 1; transform: none; transition: opacity 0.45s 0.85s, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.75s, visibility 0s; }
+.fh-door :focus-visible { outline-color: var(--ivory); outline-offset: 3px; border-radius: 14px; }
+.fh-door .rv-card { width: auto; max-width: 1080px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
+.fh-door .rv-card::before, .fh-door .rv-card h1 { display: none; }
+.fh-door .rv-card .kick { font: inherit; font-size: clamp(16px, 1.28cqw, 21px); line-height: 1.2; letter-spacing: 0; text-transform: none; color: var(--ivory); }
+.fh-door .rv-doors, .fh-door .rv-doors[data-n="4"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: clamp(14px, 2.6cqh, 26px) 0 0; }
+.fh-door .rv-doors button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 7px; min-height: clamp(66px, 10.5cqh, 96px); padding: 0 20px; border: 0; border-radius: 12px; text-align: left; background: rgba(246, 236, 217, 0.09); color: var(--ivory); transition: background 0.2s; }
+.fh-door .rv-doors button:hover { background: rgba(246, 236, 217, 0.15); }
+.fh-door .rv-doors button[aria-checked="true"] { background: rgba(246, 236, 217, 0.27); }
+.fh-door .rv-doors b { font: inherit; font-size: clamp(19px, 1.6cqw, 25px); line-height: 1; letter-spacing: 0; text-transform: none; }
+.fh-door .rv-doors span { font: inherit; font-size: 14.5px; line-height: 1; letter-spacing: 0; text-transform: none; color: rgba(246, 236, 217, 0.8); }
+.fh-door .rv-card .act { margin-top: 18px; min-height: 48px; align-items: flex-start; gap: 12px; }
+.fh-door .rv-card .msg { padding: 0; border: 0; border-radius: 0; background: none; max-width: 56ch; font-size: 15.5px; line-height: 1.45; color: var(--ivory); }
+.fh-door .rv-card .msg.err { color: #ffb7a1; }
+.fh-door .rv-btn { min-height: 44px; padding: 0 20px; border: 0; border-radius: 9px; font: inherit; font-size: 16px; letter-spacing: 0; text-transform: none; background: rgba(246, 236, 217, 0.12); color: var(--ivory); }
+.fh-door .rv-btn.rv-guest-go { height: 48px; padding: 0 24px; background: var(--ivory); color: var(--petrol); }
+.fh-root .fh-close { position: absolute; right: calc(var(--side) - 12px); top: clamp(20px, 5cqh, 56px); width: 44px; height: 44px; display: grid; place-items: center; }
+.fh-close svg { width: 20px; height: 20px; fill: none; stroke: var(--ivory); stroke-width: 2.4; stroke-linecap: round; }
+
+/* ------------------------------------------------------------ windows of every shape */
+
+@media (min-aspect-ratio: 17/10) { .fh-root { --fy: 0.5; } }
+@media (min-aspect-ratio: 2/1) { .fh-root { --fy: 0.42; } }
+@media (min-aspect-ratio: 21/10) and (min-height: 700px) { .fh-root { --title-w: 55cqw; } }
+
+/* Taller than wide: the picture comes closer; the title is as wide as the screen. */
+@media (max-aspect-ratio: 101/100) {
+  .fh-root {
+    --z: 1.2;
+    --fx: 0.393;
+    --fy: 0.9;
+    --shore: 0.37;
+    --side: 5.4cqw;
+    --title-w: 89.2cqw;
+    --title-y: 0.2645;
+    --word: clamp(16px, 4.3cqw, 24px);
+  }
+  .fh-nav { gap: clamp(20px, 5.6cqw, 44px); top: max(12px, env(safe-area-inset-top)); color: #051c25; }
+  /* The open floor is where the thumb is, and where the sea comes from. */
+  .fh-root .fh-go { top: auto; bottom: max(5cqh, env(safe-area-inset-bottom)); height: clamp(52px, 7cqh, 72px); font-size: clamp(18px, 4.7cqw, 26px); padding: 0 40px 0 22px; }
+  .fh-door { padding-top: clamp(34px, 5.4cqh, 60px); }
+  .fh-door .rv-doors, .fh-door .rv-doors[data-n="4"] { grid-template-columns: 1fr 1fr; }
+  .fh-door .rv-doors button { min-height: clamp(64px, 9cqh, 92px); padding: 0 16px; }
+  .fh-door .rv-card .kick { font-size: 17px; }
+}
+/* A phone on its side: little height, so the water comes up to the title. */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .fh-root { --shore: 0.22; --title-w: 60cqw; }
+  .fh-nav { top: 2px; }
+  .fh-door { padding-top: 30px; }
+  .fh-door .rv-card .kick { padding-right: 60px; }
+  .fh-door .rv-doors, .fh-door .rv-doors[data-n="4"] { grid-template-columns: repeat(4, 1fr); margin-top: 12px; }
+  .fh-door .rv-doors button { min-height: 62px; padding: 0 14px; }
+  .fh-door .rv-card .act { margin-top: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fh-root *, .fh-root *::before, .fh-root *::after { animation: none !important; transition-duration: 0.01s !important; transition-delay: 0s !important; }
+}
