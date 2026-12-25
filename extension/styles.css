@@ -3003,11 +3003,13 @@ html.stg-x-capturing .stg-badge {
 /* ── Daily Style & Collection Spotlight on midjourney.com ── */
 .stg-daily-card {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 14px;
+  bottom: 74px;
   z-index: 2147483640;
   width: 344px;
   max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
   background: rgba(250, 246, 241, 0.97);
   color: #1a1410;
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -3016,7 +3018,6 @@ html.stg-x-capturing .stg-badge {
   box-shadow: 0 18px 42px rgba(26, 20, 16, 0.22);
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
-  overflow: hidden;
   animation: stgDailyIn 0.22s ease-out;
 }
 .stg-daily-card[hidden],
@@ -3177,8 +3178,8 @@ html.stg-x-capturing .stg-badge {
 }
 .stg-daily-pill {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 14px;
+  bottom: 74px;
   z-index: 2147483639;
   height: 30px;
   padding: 0 12px;
@@ -3200,8 +3201,8 @@ html.stg-x-capturing .stg-badge {
 }
 .stg-daily-toast {
   position: fixed;
-  right: 18px;
-  bottom: 58px;
+  right: 14px;
+  bottom: 114px;
   z-index: 2147483645;
   padding: 8px 12px;
   border-radius: 8px;

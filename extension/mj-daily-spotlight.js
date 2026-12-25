@@ -12,8 +12,13 @@
   if (!core) return;
 
   const STORE_KEY = "stgMjDailySpotlightState";
-  const CACHE_KEY = "stgMjDailySpotlightCatalogCache";
+  const CACHE_KEY = "stgMjDailySpotlightCatalogCacheV2";
   const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+  function sanitizeGalleryUrl(url) {
+    if (!url) return "";
+    return String(url).replace(/\/api\/extension\/save(?=\/)/i, "");
+  }
 
   const alive = () => {
     try {
@@ -268,7 +273,7 @@
     const isArchive = pickState.pool === "archive";
     const age = core.formatAgeLabel(item.updatedAt);
     const snippet = core.buildPromptSnippet(item);
-    const openUrl = item.galleryUrl || item.mjUrl || "";
+    const openUrl = sanitizeGalleryUrl(item.galleryUrl) || item.mjUrl || "";
     const thumbs = (Array.isArray(item.thumbs) ? item.thumbs : []).filter(Boolean).slice(0, 4);
 
     const thumbHtml = thumbs.length

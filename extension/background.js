@@ -2656,9 +2656,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ── Daily Style & Collection Spotlight catalog ──
+function galleryOriginOf(apiUrl) {
+  try {
+    return new URL(String(apiUrl || "https://gallery.laniameda.com")).origin;
+  } catch {
+    return "https://gallery.laniameda.com";
+  }
+}
+
 async function fetchDailySpotlightCatalog() {
   const config = await getConfig();
   if (!config?.apiUrl) return { ok: false, items: [] };
+  const origin = galleryOriginOf(config.apiUrl);
 
   // 1. Prefer the unified server route when deployed
   try {
@@ -2699,7 +2708,7 @@ async function fetchDailySpotlightCatalog() {
       frameCount: Number(b.itemCount || thumbs.length || 0),
       profileCodes: b.mjCode ? [b.mjCode] : [],
       thumbs,
-      galleryUrl: `${String(config.apiUrl).replace(/\/+$/, "")}/moodboards/${b.id}`,
+      galleryUrl: `${origin}/moodboards/${b.id}`,
       mjUrl: b.mjUrl || null,
     });
   }
@@ -2733,7 +2742,7 @@ async function fetchDailySpotlightCatalog() {
         updatedAt: Number(s.updatedAt || 0),
         frameCount: Number(s.frames || 0),
         thumbs: s.thumbUrl ? [s.thumbUrl] : [],
-        galleryUrl: `${String(config.apiUrl).replace(/\/+$/, "")}/w/${s.world}/styles`,
+        galleryUrl: `${origin}/w/${s.world}/styles`,
       });
     }
   }
@@ -2753,7 +2762,7 @@ async function fetchDailySpotlightCatalog() {
       archived: isArch,
       updatedAt: Number(f.updatedAt || 0),
       thumbs: [],
-      galleryUrl: `${String(config.apiUrl).replace(/\/+$/, "")}/w/${f._id}`,
+      galleryUrl: `${origin}/w/${f._id}`,
     });
   }
 

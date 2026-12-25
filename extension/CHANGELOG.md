@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.55.1 (25 Dec 2026)
+
+- **Daily Style Spotlight layout & link fix:** Positioned the card and collapsed `Daily style` pill cleanly above the `ALL EDITS` dock (`bottom: 74px`) so they never overlap, and fixed Gallery link URLs to use the bare gallery origin instead of appending onto `/api/extension/save`.
+
 ## 0.55.0 (25 Dec 2026)
 
 - **Daily Style & Collection Spotlight on Midjourney:** Once per Prague calendar day, surfaces a random style, moodboard, or collection card in the bottom-right corner of `midjourney.com` drawn from the last **45 days (1.5 months)**, with a **10% chance** to resurface an archived or older (>45-day) look when available. Includes cover thumbnails, one-click **Use in bar** (appends `--profile` / `--sref` flags without submitting), **Open gallery / folder**, **Another** reroll, and **Hide for today** (collapses to a compact `Daily style` pill).
