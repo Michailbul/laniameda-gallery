@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ImageCard } from "./image-card";
 import { selectionIdsOf } from "@/lib/gallery-selection";
 import { useHiddenArchivedIds } from "@/components/gallery/asset-review-controls";
@@ -177,6 +177,10 @@ interface MasonryGridProps {
   onImageLoad?: (imageId: string) => void;
   loading?: boolean;
   showPublicBadge?: boolean;
+  /** Off when something tall stands above the grid: its first row waits like the rest. */
+  eagerFirstRow?: boolean;
+  /** Fills the space a short last row leaves at its right, when there is enough of it. */
+  beside?: (space: { width: number; height: number }) => ReactNode;
   cleanCollection?: boolean;
   /** Card hover "Prompt" chip; off on the public surface. */
   showPromptChip?: boolean;
@@ -256,6 +260,9 @@ export function useColumnCount(compact: boolean): number {
 /* ── Grid sizing ── */
 const DEFAULT_GAP_PX = 8; // the board gutter
 const PADDING_PX = 12;
+// The least room worth filling beside a short last row.
+const BESIDE_MIN_WIDTH = 380;
+const BESIDE_MIN_HEIGHT = 240;
 // Box-select auto-scroll: how close to the viewport edge the pointer has to
 // get before the page starts moving under it, and the fastest it may move.
 const AUTO_SCROLL_EDGE_PX = 80;
@@ -357,6 +364,8 @@ export function MasonryGrid({
   selectedCollectionIds,
   onReplaceCollectionSelection,
   showPublicBadge = false,
+  eagerFirstRow = true,
+  beside,
   cleanCollection = false,
   showPromptChip = true,
   videoHoverDelayMs,
@@ -485,6 +494,9 @@ export function MasonryGrid({
   const lastTile = mounted.at(-1)?.tile;
   const mountedHeight = layout ? (lastTile ? lastTile.top + lastTile.height : 0) : undefined;
   const hasMore = layout !== null && mounted.length < images.length;
+  const spare = beside && lastTile && contentWidth && !hasMore
+    ? { left: lastTile.left + lastTile.width + 2 * gap, top: lastTile.top, width: contentWidth - lastTile.left - lastTile.width - 2 * gap, height: lastTile.height }
+    : null;
 
   // The mounted tiles' rects, mirrored into a ref. A drag holds its handlers
   // for the whole gesture, and auto-scroll mounts fresh rows underneath it —
@@ -890,7 +902,7 @@ export function MasonryGrid({
           />
         )}
         {mounted.map(({ image, tile }, originalIndex) => {
-          const eager = tile?.row === 0;
+          const eager = eagerFirstRow && tile?.row === 0;
           const isAssetCard =
             image.galleryItemType === "asset" ||
             image.galleryItemType === undefined;
@@ -1029,6 +1041,11 @@ export function MasonryGrid({
             </div>
           );
         })}
+        {beside && spare && spare.width >= BESIDE_MIN_WIDTH && spare.height >= BESIDE_MIN_HEIGHT && (
+          <div style={{ position: "absolute", ...spare }} onPointerDown={(event) => event.stopPropagation()}>
+            {beside({ width: spare.width, height: spare.height })}
+          </div>
+        )}
         {(hasMore || onEndReached) && (
           <div
             ref={sentinelRef}

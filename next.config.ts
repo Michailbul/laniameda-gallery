@@ -10,6 +10,11 @@ const useAssetPrefix = process.env.NODE_ENV === "production" && process.env.GALL
 
 const nextConfig: NextConfig = {
   ...(useAssetPrefix ? { assetPrefix: ASSET_PREFIX } : {}),
+  // The dev badge sits on the profile button. Errors still open their overlay.
+  devIndicators: false,
+  // Development only: keep built pages. The gallery has many, and building
+  // one again on every visit takes longer than the visit.
+  onDemandEntries: { maxInactiveAge: 60 * 60 * 1000, pagesBufferLength: 24 },
   async rewrites() {
     return {
       // Serve prefixed asset requests from the normal /_next path.

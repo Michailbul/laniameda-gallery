@@ -306,6 +306,14 @@ function useTrayOpen() {
   return useSyncExternalStore(store.subscribe, store.trayOpen, () => false);
 }
 
+/** The recently archived pieces: how many, and a way to open their tray. */
+export function useArchiveTray() {
+  const store = useArchiveStore();
+  const active = useReviewActive();
+  const count = useArchiveItems().length;
+  return active ? { count, open: () => store.setTrayOpen(true) } : null;
+}
+
 /** Collection label when key 2 drops a frame from the open collection. */
 export function useDropLabel() {
   const store = useArchiveStore();
@@ -344,7 +352,8 @@ export function ArchivedChip({
   );
 }
 
-const KEYS = [
+/** The keys a hovered picture answers to, for hint rows and the shortcuts list. */
+export const FRAME_KEYS = [
   { key: "1", label: "Like" },
   { key: "1 1", label: "Super" },
   { key: "F", label: "Feature" },
@@ -369,8 +378,8 @@ export function ReviewDockHints() {
   const onBoard = useMoodboardKeysActive();
   if (!active) return null;
   const keys = dropLabel
-    ? [...KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...KEYS.slice(2)]
-    : KEYS;
+    ? [...FRAME_KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...FRAME_KEYS.slice(2)]
+    : FRAME_KEYS;
   return (
     <div className="asset-review-dock" aria-label="Frame keys">
       <span className="asset-review-dock-keys">
@@ -423,8 +432,8 @@ export function ReviewHeaderHints({ assetId }: { assetId?: string }) {
   if (deleteAt !== undefined)
     return <ArchivedChip assetId={assetId} deleteAt={deleteAt} />;
   const keys = dropLabel
-    ? [...KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...KEYS.slice(2)]
-    : KEYS;
+    ? [...FRAME_KEYS.slice(0, 2), { key: "2", label: "Drop" }, ...FRAME_KEYS.slice(2)]
+    : FRAME_KEYS;
   return (
     <span className="asset-review-header-keys" aria-label="Frame keys">
       {keys.map(({ key, label }) => (
@@ -609,12 +618,15 @@ function frameOf(id: string, node?: HTMLElement | null): PromoteFrame {
 export function AssetReviewControls({
   ownerUserId,
   enabled,
+  archiveReady = true,
   selectedAssetIds,
   collectionDrop,
   children,
 }: {
   ownerUserId?: string;
   enabled: boolean;
+  /** Read the archive only once the first pictures are in: it is a long list. */
+  archiveReady?: boolean;
   /** The grid selection: R promotes all of it when several are selected. */
   selectedAssetIds?: string[];
   /** Active in collection mode: key 2 drops the hovered/open frame from this collection. */
@@ -629,7 +641,7 @@ export function AssetReviewControls({
   const archived =
     useQuery(
       api.assetReview.list,
-      active ? { ownerUserId: ownerUserId! } : "skip",
+      active && archiveReady ? { ownerUserId: ownerUserId! } : "skip",
     ) ?? EMPTY_ARCHIVE;
   const [store] = useState(createArchiveStore);
   const archive = useMutation(api.assetReview.archive);

@@ -1,27 +1,197 @@
-/* The note box on a frame (frame-composer.tsx). Dark glass over the picture in
-   every theme, so it reads on any image. The world page skin squares it off
-   and takes that page's accent. */
-.fc {
-  --fc-accent: var(--lm-coral, #f26157);
-  --fc-text: #fff4ea;
-  --fc-radius: 12px;
+/* The note box on a frame (frame-composer.tsx).
+   - vault (the gallery, and the Director review): the new page's quiet panel,
+     drawn from its --h-* tokens, with fallbacks where they are not set.
+   - world (the public world page): squared, mono, that page's accent. Kept
+     exactly as it was. */
+.fc[data-skin="vault"] {
+  --fc-text: var(--h-text, #ededef);
+  --fc-muted: var(--h-muted, #a1a1a8);
+  --fc-faint: var(--h-faint, #85858d);
+  --fc-line: var(--h-line-strong, rgba(255, 255, 255, 0.14));
   position: fixed;
   left: 0;
   top: 0;
   z-index: 1200;
   width: 360px;
   color: var(--fc-text);
-  font-family: var(--font-geist-sans, var(--lm-font, system-ui)), system-ui, sans-serif;
+  font: 400 13px/1.45 var(--h-font, var(--font-geist-sans, system-ui)), system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  -webkit-font-smoothing: antialiased;
   will-change: transform;
 }
+.fc[data-skin="vault"] .fc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--fc-line);
+  border-radius: var(--h-radius, 10px);
+  background: color-mix(in srgb, var(--h-raised, #17171a) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+  backdrop-filter: blur(16px) saturate(1.1);
+  box-shadow: var(--h-shadow, 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 48px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4));
+  transform-origin: 50% 100%;
+  animation: fc-in 0.16s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.fc[data-skin="vault"] .fc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 1px 2px 0 4px;
+  color: var(--fc-faint);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.fc[data-skin="vault"] .fc-label {
+  color: var(--fc-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fc[data-skin="vault"] .fc-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fc[data-skin="vault"] .fc-head kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--h-line, rgba(255, 255, 255, 0.08));
+  border-radius: 5px;
+  background: var(--h-hover, rgba(255, 255, 255, 0.055));
+  color: var(--fc-muted);
+  font: 500 11px/1 var(--h-font, var(--font-geist-sans, system-ui)), system-ui, sans-serif;
+}
+.fc[data-skin="vault"] .fc-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 150px;
+  margin: 0;
+  padding: 2px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.fc[data-skin="vault"] .fc-thread li[data-author] {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fc[data-skin="vault"] .fc-who,
+.fc[data-skin="vault"] .fc-more {
+  color: var(--fc-faint);
+  font-size: 12px;
+}
+.fc[data-skin="vault"] .fc-said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--fc-text);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fc[data-skin="vault"] .fc-field {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  max-height: 180px;
+  margin: 0;
+  padding: 8px 10px;
+  resize: none;
+  border: 1px solid var(--fc-line);
+  border-radius: var(--h-radius-s, 7px);
+  outline: none;
+  background: var(--h-bg, #0b0b0c);
+  color: var(--fc-text);
+  font: inherit;
+  font-size: 14px;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.fc[data-skin="vault"] .fc-field:focus,
+.fc[data-skin="vault"] .fc-field:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--fc-text) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--h-hover, rgba(255, 255, 255, 0.055));
+}
+.fc[data-skin="vault"] .fc-field::placeholder {
+  color: var(--fc-faint);
+}
+/* One line: Save on the right, the keys beside it only when they fit whole.
+   Save comes first in a reversed, wrapping row, so the keys are the part
+   that drops to a second, clipped line on a narrow box; they never shrink
+   into an ellipsis. */
+.fc[data-skin="vault"] .fc-foot {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 10px;
+  height: 28px;
+  overflow: hidden;
+  padding-left: 4px;
+  color: var(--fc-faint);
+  font-size: 12px;
+  line-height: 28px;
+}
+.fc[data-skin="vault"] .fc-foot span {
+  flex: none;
+  white-space: nowrap;
+}
+.fc[data-skin="vault"] .fc-save {
+  order: -1;
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--fc-text);
+  border-radius: var(--h-radius-s, 7px);
+  background: var(--fc-text);
+  color: var(--h-bg, #0b0b0c);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s, opacity 0.12s;
+}
+.fc[data-skin="vault"] .fc-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fc-text) 88%, var(--h-bg, #0b0b0c));
+}
+.fc[data-skin="vault"] .fc-save:focus-visible {
+  outline: 2px solid var(--h-accent, #ff7a64);
+  outline-offset: 2px;
+}
+.fc[data-skin="vault"] .fc-save:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .fc[data-skin="world"] {
   --fc-accent: var(--wp-accent, #e3263f);
   --fc-text: var(--wp-ivory, #f2ece1);
   --fc-radius: 2px;
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 360px;
+  color: var(--fc-text);
+  font-family: var(--font-geist-sans, var(--lm-font, system-ui)), system-ui, sans-serif;
+  will-change: transform;
   /* Above the frame open large (z 100). */
   z-index: 120;
 }
-.fc-panel {
+.fc[data-skin="world"] .fc-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -39,29 +209,29 @@
 @keyframes fc-in {
   from { opacity: 0; transform: translateY(6px) scale(0.98); }
 }
-.fc-head,
-.fc-foot,
-.fc-who,
-.fc-more {
+.fc[data-skin="world"] .fc-head,
+.fc[data-skin="world"] .fc-foot,
+.fc[data-skin="world"] .fc-who,
+.fc[data-skin="world"] .fc-more {
   font: 600 9.5px/1 var(--font-geist-mono, ui-monospace, monospace);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--fc-text) 50%, transparent);
 }
-.fc-head {
+.fc[data-skin="world"] .fc-head {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 2px;
 }
-.fc-label {
+.fc[data-skin="world"] .fc-label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   font-weight: 800;
   color: var(--fc-text);
 }
-.fc-label::before {
+.fc[data-skin="world"] .fc-label::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -69,14 +239,14 @@
   background: var(--fc-accent);
   box-shadow: 0 0 10px var(--fc-accent);
 }
-.fc-head kbd {
+.fc[data-skin="world"] .fc-head kbd {
   margin-left: auto;
   padding: 3px 5px 2px;
   border-radius: 3px;
   font: inherit;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fc-text) 22%, transparent);
 }
-.fc-thread {
+.fc[data-skin="world"] .fc-thread {
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -87,17 +257,17 @@
   overscroll-behavior: contain;
   list-style: none;
 }
-.fc-thread li[data-author] {
+.fc[data-skin="world"] .fc-thread li[data-author] {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding-left: 9px;
   border-left: 2px solid var(--fc-accent);
 }
-.fc-thread li[data-author="agent"] {
+.fc[data-skin="world"] .fc-thread li[data-author="agent"] {
   border-left-color: color-mix(in srgb, var(--fc-text) 30%, transparent);
 }
-.fc-said {
+.fc[data-skin="world"] .fc-said {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -108,7 +278,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.fc-field {
+.fc[data-skin="world"] .fc-field {
   display: block;
   width: 100%;
   min-height: 52px;
@@ -125,27 +295,27 @@
   font: 400 14px/1.45 var(--font-geist-sans, var(--lm-font, system-ui)), system-ui, sans-serif;
   transition: box-shadow 0.15s;
 }
-.fc .fc-field:focus,
-.fc .fc-field:focus-visible {
+.fc[data-skin="world"] .fc-field:focus,
+.fc[data-skin="world"] .fc-field:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fc-accent) 70%, transparent);
 }
-.fc-field::placeholder {
+.fc[data-skin="world"] .fc-field::placeholder {
   color: color-mix(in srgb, var(--fc-text) 38%, transparent);
 }
-.fc-foot {
+.fc[data-skin="world"] .fc-foot {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 2px;
 }
-.fc-foot span {
+.fc[data-skin="world"] .fc-foot span {
   margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.fc-save {
+.fc[data-skin="world"] .fc-save {
   height: 24px;
   padding: 0 12px;
   border: 0;
@@ -163,15 +333,15 @@
   border-radius: 2px;
   color: #fff;
 }
-.fc-save:hover { filter: brightness(1.08); }
-.fc-save:disabled {
+.fc[data-skin="world"] .fc-save:hover { filter: brightness(1.08); }
+.fc[data-skin="world"] .fc-save:disabled {
   opacity: 0.35;
   cursor: default;
   filter: none;
 }
 /* The frame being written about keeps a ring while the box is open. */
 [data-fc-frame] {
-  outline: 2px solid var(--lm-coral, #f26157);
+  outline: 2px solid var(--h-text, rgba(237, 237, 239, 0.92));
   outline-offset: -2px;
 }
 .wp [data-fc-frame] { outline-color: var(--wp-accent, #e3263f); }
@@ -180,5 +350,5 @@
 .wpl-media[data-fc-frame],
 [data-review-media][data-fc-frame] { outline: none; }
 @media (prefers-reduced-motion: reduce) {
-  .fc-panel { animation: none; }
+  .fc .fc-panel { animation: none; }
 }

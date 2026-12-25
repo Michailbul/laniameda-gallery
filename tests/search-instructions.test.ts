@@ -27,6 +27,7 @@ describe("a typed line becomes steps", () => {
     expect(splitSearchSteps("interiors without cars", FOLDERS)).toEqual(["interiors", "no cars"]);
     expect(splitSearchSteps("dark street but no people", FOLDERS)).toEqual(["dark street", "no people"]);
     expect(splitSearchSteps("interiors in dear annete", FOLDERS)).toEqual(["in DEAR ANNETE", "interiors"]);
+    expect(splitSearchSteps("only videos foggy forest", FOLDERS)).toEqual(["only videos", "foggy forest"]);
     expect(splitSearchSteps("  ,  ", FOLDERS)).toEqual([]);
   });
 });

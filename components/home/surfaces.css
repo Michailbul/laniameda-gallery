@@ -1,0 +1,430 @@
+/* The small parts that open on or over the new main page: the buttons on a
+   picture, the bars, palettes, menus, dialogs, toasts and the pages reached
+   from the top bar. They are shared with the classic layout and the public
+   pages, so every rule here is scoped to the new page: `.home-root …` inside
+   it, `html[data-home] …` for what is drawn on document.body. Tokens: home.css.
+   The public world page (`.wp`) never matches. */
+
+/* ── 1. Type everywhere on the page ─────────────────────────────────────────
+   The older parts set a typewriter font, capitals with wide spacing and 9 to
+   10px text. Here the mono font is the page's own, capitals are sentence
+   case, spacing is normal and the smallest text is 11px. Code stays mono. */
+html[data-home] body {
+  /* Set again where Geist's variables live (body), so it resolves here too. */
+  --h-font: var(--font-geist-sans), system-ui, sans-serif;
+  --font-geist-mono: var(--font-geist-sans);
+  --font-display: var(--font-geist-sans);
+  --lm-font: var(--h-font);
+  --lm-font-display: var(--h-font);
+  --lm-font-mono: var(--h-font);
+  /* The older views also read these names; point them at the page's greys. */
+  --surface-0: var(--h-bg);
+  --surface-1: var(--h-panel);
+  --surface-2: var(--h-raised);
+  --surface-3: color-mix(in srgb, var(--h-text) 8%, var(--h-bg));
+  --surface-4: color-mix(in srgb, var(--h-text) 13%, var(--h-bg));
+  --paper: var(--h-bg);
+  --paper-muted: var(--h-panel);
+  --text-primary: var(--h-text);
+  --text-secondary: var(--h-muted);
+  --text-tertiary: var(--h-faint);
+  --text-ghost: var(--h-faint);
+  --border: var(--h-line);
+  --border-subtle: var(--h-line);
+  --border-default: var(--h-line);
+  --border-strong: var(--h-line-strong);
+  --border-accent: var(--h-line-strong);
+  --coral: var(--h-text);
+  --coral-hover: var(--h-text);
+  --lm-ember: var(--h-text);
+  --card-hover-ring: rgba(255, 255, 255, 0.28);
+}
+/* Heavy display weights read as shouting here. */
+html[data-home] body :is(.font-black, .font-extrabold):not(.wp, .wp *) { font-weight: 650; }
+/* One focus ring for the whole page: neutral, never coral. */
+html[data-home] body :focus-visible { outline-color: color-mix(in srgb, var(--h-text) 60%, transparent) !important; }
+/* Thin neutral scrollbars in panels and lists. */
+html[data-home] body * { scrollbar-color: var(--h-line-strong) transparent; }
+/* Native checkboxes, radios and range inputs take the page's ink. */
+html[data-home] body :is(input[type="checkbox"], input[type="radio"], input[type="range"], progress) { accent-color: var(--h-text); }
+html[data-home] body select:not(.wp *) { color-scheme: dark; }
+html[data-home][data-theme="light"] body select { color-scheme: light; }
+html[data-home] body :where(pre, code, pre *, code *) {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+html[data-home] body :not(.wp, .wp *, .fc[data-skin="world"] *) {
+  text-transform: none !important;
+}
+html[data-home] body :not(.wp, .wp *, .fc[data-skin="world"] *, [class*="home-"], [class*="v1-"], [class*="v2-"], [class*="v3-"], [class*="tracking-tight"], h1, h2) {
+  letter-spacing: normal !important;
+}
+html[data-home] body :is([class*="text-[8"], [class*="text-[9"], [class*="text-[10"], .text-xxs):not(.wp, .wp *) {
+  font-size: 11.5px !important;
+  line-height: 1.35;
+}
+html[data-home] body .font-mono:not(.wp, .wp *) {
+  font-family: var(--h-font);
+}
+
+/* ── 2. A picture in the grid ───────────────────────────────────────────────
+   Light glass buttons that stay on one line, a quiet ring. */
+.home-root .card-base { background: var(--h-raised); }
+.home-root .card-base:hover::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+.home-root .card-base.card-picked::after,
+.home-root .card-base.card-selected::after { box-shadow: inset 0 0 0 2px #fff; }
+html[data-theme="light"] .home-root .card-base.card-picked::after,
+html[data-theme="light"] .home-root .card-base.card-selected::after { box-shadow: inset 0 0 0 2px #18181a; }
+.home-root .card-base.card-starred::after { box-shadow: none; }
+.home-root .card-toolbar { gap: 4px; }
+.home-root .card-toolbar > div:first-child { flex-wrap: nowrap; overflow: hidden; gap: 4px; }
+.home-root .card-toolbar > div:last-child { gap: 4px; }
+.home-root .card-icon-btn,
+.home-root .card-chip-btn {
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(12, 12, 14, 0.52);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  font: 500 12px/1 var(--h-font);
+}
+.home-root .card-chip-btn { padding: 0 9px; }
+.home-root .card-icon-btn:hover,
+.home-root .card-chip-btn:hover,
+.home-root .card-chip-btn[data-active] { background: rgba(12, 12, 14, 0.82); color: #fff; }
+.home-root .card-icon-btn[data-danger]:hover { background: var(--h-danger); color: #fff; }
+.home-root .card-icon-btn[data-active] { background: #fff; color: #0b0b0c; box-shadow: none; }
+.home-root .card-icon-btn[data-active="star"] { background: #fff; color: #0b0b0c; }
+.home-root .card-check { width: 12px; height: 12px; border-width: 1.5px; border-radius: 3.5px; }
+/* The copy-ID button shows a mark, not the raw code; its title says what it copies. */
+.home-root .card-chip-btn[aria-label^="Copy "][aria-label$=" ID"] {
+  width: 26px;
+  padding: 0;
+  font-size: 0;
+}
+.home-root .card-chip-btn[aria-label^="Copy "][aria-label$=" ID"]::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 9h16M4 15h16M10 3 8 21M16 3l-2 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 9h16M4 15h16M10 3 8 21M16 3l-2 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* A narrow picture keeps one row: copy-ID and download step out first (both
+   stay in the open view), then the prompt chip. */
+@container (max-width: 250px) {
+  .home-root .card-toolbar .card-chip-btn[aria-label^="Copy "][aria-label$=" ID"],
+  .home-root .card-toolbar .card-icon-btn:is([aria-label="Download as JPG"], [aria-label="Download file"]) { display: none; }
+}
+@container (max-width: 190px) {
+  .home-root .card-toolbar .card-chip-btn[aria-label^="Show prompt"] { display: none; }
+}
+/* The prompt that drops from its chip. */
+.home-root [aria-label="Copy prompt to clipboard"] { font: 400 12.5px/1.45 var(--h-font) !important; }
+
+/* Marks along the lower edge. */
+.home-root .lm-chips { font-size: 12px; }
+.home-root .lm-chips .t svg, .home-root .lm-chips button.t svg { color: rgba(255, 255, 255, 0.6); }
+.home-root .lm-chips button.t:hover { color: #fff; }
+.home-root .lm-chips .nt { color: #fff; box-shadow: none; }
+.home-root .lm-chips .sl::before { display: none; }
+.home-root .pack-deck-counter { font: 500 11px/1 var(--h-font); letter-spacing: 0; }
+
+/* Archived: one calm chip with its Restore. Hero: a plain mark. */
+.home-root .asset-review-chip,
+html[data-home] .asset-review-chip {
+  height: 28px;
+  gap: 8px;
+  padding: 0 3px 0 10px;
+  border-radius: 8px;
+  background: rgba(12, 12, 14, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 12px/1 var(--h-font);
+}
+.home-root .asset-review-chip button,
+html[data-home] .asset-review-chip button {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: #fff;
+  color: #0b0b0c;
+  font: 500 12px/1 var(--h-font);
+}
+.home-root .asset-review-hero-chip {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(12, 12, 14, 0.72);
+  box-shadow: none;
+  color: #fff;
+  font: 500 11.5px/1 var(--h-font);
+}
+
+/* The frame a note is being written about. */
+.home-root [data-fc-frame] { outline-color: rgba(255, 255, 255, 0.9); }
+
+/* ── 3. The bar that appears when pictures are selected ───────────────────── */
+html[data-home] [aria-label="Bulk curation toolbar"] { bottom: 72px !important; left: 16px !important; right: 16px !important; }
+html[data-home] [aria-label="Bulk curation toolbar"] > div {
+  gap: 6px !important;
+  padding: 6px !important;
+  max-width: min(1480px, calc(100vw - 32px)) !important;
+  border: 1px solid var(--h-line-strong) !important;
+  border-radius: 12px !important;
+  background: var(--h-raised) !important;
+  box-shadow: var(--h-shadow) !important;
+  color: var(--h-text);
+  font: 400 13px/1.3 var(--h-font);
+}
+html[data-home] [aria-label="Bulk curation toolbar"] > div > div { gap: 2px !important; }
+/* "2 selected": plain words, first. */
+html[data-home] [aria-label="Bulk curation toolbar"] > div > div > span:first-child {
+  height: 30px;
+  padding: 0 10px 0 8px !important;
+  border-radius: 0 !important;
+  background: none !important;
+  color: var(--h-text) !important;
+  font: 600 13px/1 var(--h-font) !important;
+  font-variant-numeric: tabular-nums;
+}
+html[data-home] [aria-label="Bulk curation toolbar"] > div > div > span:nth-child(2) { display: none !important; }
+html[data-home] [aria-label="Bulk curation toolbar"] button {
+  height: 30px;
+  gap: 7px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: var(--h-radius-s) !important;
+  background: none !important;
+  box-shadow: none !important;
+  color: var(--h-text) !important;
+  font: 500 13px/1 var(--h-font) !important;
+  transform: none !important;
+}
+html[data-home] [aria-label="Bulk curation toolbar"] button:hover:not(:disabled) { background: var(--h-hover) !important; }
+html[data-home] [aria-label="Bulk curation toolbar"] button svg { width: 15px; height: 15px; color: var(--h-muted); }
+html[data-home] [aria-label="Bulk curation toolbar"] button[aria-label="Delete selected assets"],
+html[data-home] [aria-label="Bulk curation toolbar"] button[aria-label="Delete selected assets"] svg { color: var(--h-danger) !important; }
+html[data-home] [aria-label="Bulk curation toolbar"] button[aria-label="Clear selection"] { color: var(--h-muted) !important; }
+html[data-home] [aria-label="Bulk curation toolbar"] p {
+  padding: 0 8px 4px;
+  color: var(--h-muted) !important;
+  font: 400 12.5px/1.35 var(--h-font) !important;
+}
+html[data-home] [aria-label="Bulk curation toolbar"] p[role="alert"] { color: var(--h-danger) !important; }
+
+/* ── 4. Toasts ───────────────────────────────────────────────────────────── */
+html[data-home] .lm-toasts { bottom: 72px !important; }
+html[data-home] .lm-toast {
+  gap: 9px !important;
+  padding: 7px 14px 7px 8px !important;
+  border: 1px solid var(--h-line-strong) !important;
+  border-radius: var(--h-radius) !important;
+  background: var(--h-raised) !important;
+  box-shadow: var(--h-shadow) !important;
+  font-family: var(--h-font);
+}
+html[data-home] .lm-toast svg { color: var(--h-text) !important; }
+html[data-home] .lm-toast[data-type="warning"] > div:first-child > svg:last-child { color: var(--h-danger) !important; }
+html[data-home] .lm-toast-ring circle:first-child { stroke: var(--h-line-strong); }
+html[data-home] .lm-toast-ring circle + circle { stroke: var(--h-muted); }
+html[data-home] .lm-toast-title { color: var(--h-text) !important; font-size: 13px !important; font-weight: 500 !important; }
+html[data-home] .lm-toast-message { color: var(--h-muted) !important; font-size: 13px !important; font-weight: 400 !important; }
+
+/* ── 5. Promote to the Director review (R) ───────────────────────────────── */
+html[data-home] .rvp-backdrop { background: rgba(0, 0, 0, 0.5); }
+html[data-home] .rvp-palette,
+html[data-home] .rvp-toast {
+  --rvp-ink: var(--h-text);
+  --rvp-ink-2: var(--h-muted);
+  --rvp-ink-3: var(--h-faint);
+  --rvp-line: var(--h-line-strong);
+  --rvp-coral: var(--h-text);
+  --rvp-teal: #7fc79a;
+  font-family: var(--h-font);
+}
+html[data-home] .rvp-palette {
+  border: 1px solid var(--h-line-strong);
+  border-radius: 12px;
+  background: var(--h-raised);
+  box-shadow: var(--h-shadow);
+}
+html[data-home] .rvp-head h2 { font-size: 15px; font-weight: 600; }
+html[data-home] :is(.rvp-badge, .rvp-tag, .rvp-frame-mark, .rvp-label, .rvp-section, .rvp-area, .rvp-keys, .rvp-status, .rvp-more) {
+  font-family: var(--h-font);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-home] .rvp-section { color: var(--h-faint); font-weight: 500; }
+html[data-home] .rvp-area { color: var(--h-faint); font-weight: 400; }
+html[data-home] .rvp-badge { padding: 3px 7px; border-radius: 6px; background: var(--h-hover); color: var(--h-muted); }
+html[data-home] .rvp-frame { background: var(--h-panel); border-radius: 6px; }
+html[data-home] .rvp-frame-mark { background: rgba(12, 12, 14, 0.8); font-size: 11px; }
+html[data-home] .rvp-close:hover { background: var(--h-hover); }
+html[data-home] .rvp-chip {
+  height: 28px;
+  border: 1px solid var(--h-line);
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--h-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+html[data-home] .rvp-chip:hover { border-color: var(--h-line-strong); color: var(--h-text); background: none; }
+html[data-home] .rvp-chip-more { border-color: transparent; color: var(--h-text); }
+html[data-home] .rvp-chips { max-height: 220px; overflow-y: auto; }
+html[data-home] .rvp-chip[aria-checked="true"] { border-color: var(--h-text); background: var(--h-text); color: var(--h-bg); font-weight: 500; }
+html[data-home] .rvp-input {
+  height: 36px;
+  border: 1px solid var(--h-line-strong);
+  border-radius: var(--h-radius-s);
+  background: var(--h-bg);
+  box-shadow: none;
+  color: var(--h-text);
+  font: 400 14px/1 var(--h-font);
+}
+html[data-home] .rvp-input::placeholder { color: var(--h-faint); }
+html[data-home] .rvp-input:focus { border-color: color-mix(in srgb, var(--h-text) 45%, transparent); box-shadow: 0 0 0 3px var(--h-hover); outline: none; }
+html[data-home] .rvp-option { border-radius: 6px; color: var(--h-text); font-weight: 400; }
+html[data-home] .rvp-option:hover { background: var(--h-hover); }
+html[data-home] .rvp-option[data-active] { background: var(--h-press); color: var(--h-text); font-weight: 500; }
+html[data-home] .rvp-tag { background: var(--h-hover); color: var(--h-muted); }
+html[data-home] .rvp-foot { border-top-color: var(--h-line); }
+html[data-home] .rvp-keys { color: var(--h-faint); font-weight: 400; }
+html[data-home] .rvp-keys kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--h-line);
+  border-radius: 5px;
+  background: var(--h-hover);
+  color: var(--h-muted);
+  font: 500 11px/1 var(--h-font);
+}
+html[data-home] .rvp-error { color: var(--h-danger); }
+html[data-home] .rvp-go {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--h-radius-s);
+  background: var(--h-text);
+  color: var(--h-bg);
+  font: 500 13px/1 var(--h-font);
+}
+html[data-home] .rvp-go:hover:not(:disabled) { background: color-mix(in srgb, var(--h-text) 88%, var(--h-bg)); }
+html[data-home] .rvp-toast { border: 1px solid var(--h-line-strong); border-radius: var(--h-radius); background: var(--h-raised); box-shadow: var(--h-shadow); color: var(--h-text); }
+html[data-home] .rvp-toast-line strong { font-weight: 600; }
+html[data-home] .rvp-toast-link { border-radius: 6px; background: var(--h-text); color: var(--h-bg); font: 500 12px/1 var(--h-font); }
+html[data-home] .rvp-toast-link:hover { background: color-mix(in srgb, var(--h-text) 88%, var(--h-bg)); }
+
+/* ── 6. The opened piece ────────────────────────────────────────────────────
+   Its many coral marks (the open tab, picked model, the source link, the
+   action words) read in full-strength text instead; the page keeps one accent. */
+html[data-home] [data-review-detail] {
+  --lm-coral: var(--h-text);
+  --lm-accent: var(--h-text);
+  --lm-ember: var(--h-text);
+  font-family: var(--h-font) !important;
+}
+html[data-home] .asset-review-header-keys { gap: 14px; color: var(--h-faint); font: 400 12.5px/1 var(--h-font); }
+html[data-home] .asset-review-header-keys > span { gap: 6px; }
+html[data-home] :is(.asset-review-dock, .asset-review-header-keys) kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--h-line);
+  border-radius: 5px;
+  background: var(--h-hover);
+  color: var(--h-muted);
+  font: 500 11px/1 var(--h-font);
+}
+/* Edit in place, in the side panel */
+html[data-home] .lm-edit { --lm-font: var(--h-font); }
+html[data-home] .lm-edit :is(.lm-edit-title, .lm-edit-label) { color: var(--h-muted); font: 500 12.5px/1.3 var(--h-font); }
+html[data-home] .lm-edit-kbd { border: 1px solid var(--h-line); border-radius: 5px; background: var(--h-hover); color: var(--h-muted); font: 500 11px/1 var(--h-font); }
+html[data-home] .lm-edit-prompt { border: 1px solid var(--h-line-strong); border-radius: var(--h-radius-s); background: var(--h-bg); color: var(--h-text); font: 400 13px/1.45 var(--h-font); }
+html[data-home] .lm-edit-prompt:focus { border-color: color-mix(in srgb, var(--h-text) 45%, transparent); outline: none; }
+html[data-home] .lm-edit-model { border: 1px solid var(--h-line); border-radius: 8px; background: none; color: var(--h-text); font: 500 12.5px/1.25 var(--h-font); }
+html[data-home] .lm-edit-model small, html[data-home] .lm-edit-model span + span { color: var(--h-faint); font-size: 11.5px; font-weight: 400; }
+html[data-home] .lm-edit-model:hover { border-color: var(--h-line-strong); background: var(--h-hover); }
+html[data-home] .lm-edit-model.on { border-color: var(--h-text); background: var(--h-press); box-shadow: none; }
+html[data-home] .lm-edit-takes { height: 32px; border: 1px solid var(--h-line-strong); border-radius: var(--h-radius-s); background: var(--h-raised); color: var(--h-text); font: 400 13px/1 var(--h-font); }
+html[data-home] .lm-edit-go { height: 32px; padding: 0 14px; border: 0; border-radius: var(--h-radius-s); background: var(--h-text); color: var(--h-bg); font: 500 13px/1 var(--h-font); box-shadow: none; }
+html[data-home] .lm-edit-go:disabled { opacity: 0.35; }
+html[data-home] .lm-edit-id { color: var(--h-muted); }
+
+/* ── 7. Key hints and the archive tray ───────────────────────────────────── */
+html[data-home] .asset-review-dock { border-left-color: var(--h-line); color: var(--h-faint); font: 400 12.5px/1 var(--h-font); }
+html[data-home] .asset-review-dock-archive { border-radius: var(--h-radius-s); color: var(--h-muted); }
+html[data-home] .asset-review-dock-archive:hover,
+html[data-home] .asset-review-dock-archive[data-open] { background: var(--h-hover); color: var(--h-text); }
+html[data-home] .asset-review-dock-archive span { background: var(--h-press); }
+html[data-home] .asset-review-tray {
+  border: 1px solid var(--h-line-strong);
+  border-radius: 12px;
+  background: var(--h-raised);
+  box-shadow: var(--h-shadow);
+  color: var(--h-text);
+  font: 400 13px/1.45 var(--h-font);
+}
+html[data-home] .asset-review-tray p { color: var(--h-muted); opacity: 1; font-size: 13px; }
+html[data-home] .asset-review-show-archived { color: var(--h-muted); opacity: 1; font: 400 13px/1.3 var(--h-font); }
+html[data-home] .asset-review-show-archived input { accent-color: var(--h-text); }
+html[data-home] .asset-review-archive-item { color: var(--h-muted); font: 400 12px/1.35 var(--h-font); }
+html[data-home] .asset-review-archive-image { border-radius: 6px; overflow: hidden; background: var(--h-panel); }
+html[data-home] body .asset-review-tray :is(button, a):not(header *):not(.asset-review-archive-item *) { margin-bottom: 8px; }
+html[data-home] .asset-review-restore { color: var(--h-text); font-weight: 500; }
+/* "29M AGO" is written in capitals; here it reads "29m ago". */
+html[data-home] body [data-review-detail] [data-relative-date][data-relative-date] { text-transform: lowercase !important; font-size: 12px !important; }
+
+/* ── 8. Loading, empty and the older library pages ───────────────────────── */
+html[data-home] .animate-coral-shimmer { background-image: linear-gradient(90deg, transparent, var(--h-press), transparent) !important; opacity: 0.6 !important; }
+/* A row of filter chips (Moodboards' worlds) stays one line that scrolls. */
+.home-root [data-chip-row] { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.home-root [data-chip-row]::-webkit-scrollbar { display: none; }
+/* Page titles of the older views: the size of the page's own titles. */
+.home-root #gallery-main-content :is([class*="text-6xl"], [class*="text-5xl"], [class*="text-4xl"]) { font-size: 28px !important; line-height: 1.15 !important; letter-spacing: -0.01em !important; }
+.home-root #gallery-main-content [class*="text-3xl"] { font-size: 24px !important; line-height: 1.2 !important; }
+/* The older chip and pill controls. */
+html[data-home] body .lm-chip { height: 28px; padding: 0 10px; border: 1px solid var(--h-line); border-radius: 999px !important; background: none; color: var(--h-muted); font: 400 13px/26px var(--h-font); }
+html[data-home] body .lm-chip:hover { border-color: var(--h-line-strong); color: var(--h-text); }
+html[data-home] body .lm-chip:is([aria-pressed="true"], [data-active="true"], [data-state="on"], .active, [aria-selected="true"]) { border-color: var(--h-text); background: var(--h-text); color: var(--h-bg); }
+html[data-home] body .lm-btn-ghost { font: 500 13px/1 var(--h-font); color: var(--h-muted); border-radius: var(--h-radius-s); }
+html[data-home] body .lm-btn-ghost:hover { color: var(--h-text); background: var(--h-hover); border-color: transparent; }
+html[data-home] body .lm-btn-brutal { font: 500 13px/1 var(--h-font); border: 1px solid var(--h-line-strong); border-radius: var(--h-radius-s); background: var(--h-raised); color: var(--h-text); box-shadow: none; transform: none; }
+
+/* ── 9. Upload and the other dialogs ─────────────────────────────────────── */
+html[data-home] [data-upload-hairline] { display: none; }
+/* The display face was a serif set in italics; here it is the page's sans, upright. */
+html[data-home] body .font-display:not(.wp *) { font-style: normal; font-size: 16px; }
+html[data-home] body :is([role="dialog"], [role="menu"], [role="listbox"]):not(.wp *):not([class*="home-"]) { font-family: var(--h-font); }
+/* A fill that was coral is now ink: its words take the page colour. */
+html[data-home] body [class*="bg-[var(--lm-coral)]"]:not(.wp *),
+html[data-home] body [class*="bg-[var(--lm-accent)]"]:not(.wp *) { color: var(--h-bg) !important; }
+html[data-home] body [class*="bg-[var(--lm-coral)]"]:not(.wp *) svg { color: var(--h-bg) !important; }
+/* The tray's title is written "ARCHIVE"; here it reads "Archive". */
+html[data-home] body .asset-review-tray.asset-review-tray > header > strong { display: inline-block; font-weight: 600; text-transform: lowercase !important; }
+html[data-home] body .asset-review-tray > header > strong::first-letter { text-transform: uppercase; }
+
+/* ── 10. Feedback sheet (opened from the top bar or the corner pill) ─────── */
+html[data-home] .lmf-sheet {
+  gap: 12px;
+  border: 1px solid var(--h-line-strong);
+  border-radius: var(--h-radius);
+  background: var(--h-raised);
+  box-shadow: var(--h-shadow);
+  color: var(--h-text);
+  font-family: var(--h-font);
+}
+html[data-home] .lmf-title { font: 600 14px/1.2 var(--h-font); }
+html[data-home] .lmf-where { font: 400 12.5px/1.2 var(--h-font); color: var(--h-faint); }
+html[data-home] .lmf-x { border: 0; border-radius: var(--h-radius-s); color: var(--h-muted); }
+html[data-home] .lmf-x:hover { background: var(--h-hover); color: var(--h-text); }
+html[data-home] .lmf-sheet textarea { border: 1px solid var(--h-line-strong); border-radius: var(--h-radius-s); background: var(--h-bg); color: var(--h-text); font: 400 14px/1.45 var(--h-font); }
+html[data-home] .lmf-sheet textarea:focus { border-color: color-mix(in srgb, var(--h-text) 45%, transparent); box-shadow: 0 0 0 3px var(--h-hover); }
+html[data-home] :is(.lmf-ctx, .lmf-hint) { font: 400 12px/1.3 var(--h-font); color: var(--h-faint); }
+html[data-home] .lmf-err { font: 400 12.5px/1.4 var(--h-font); color: var(--h-danger); }
+html[data-home] .lmf-send { height: 30px; padding: 0 14px; border: 0; border-radius: var(--h-radius-s); background: var(--h-text); color: var(--h-bg); font: 500 13px/1 var(--h-font); }
+html[data-home] .lmf-sent { font: 500 13px/1.4 var(--h-font); color: var(--h-text); }

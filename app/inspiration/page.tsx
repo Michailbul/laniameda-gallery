@@ -1,9 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { InboxGate } from "@/components/inbox/inbox-ui";
-import { InspirationLibrary } from "@/components/inspiration/inspiration-library";
-
-/** /inspiration: the owner's library of saved references and their project takes. */
+/** Inspiration is one filter of the one gallery, not a gallery of its own. */
 export default function InspirationPage() {
-  return <InboxGate title="Inspiration" prompt="Sign in to see your references">{(ownerUserId) => <InspirationLibrary ownerUserId={ownerUserId} />}</InboxGate>;
+  redirect("/pieces?show=inspirations");
 }

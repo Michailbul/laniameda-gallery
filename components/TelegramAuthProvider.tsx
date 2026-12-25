@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { AppUser, AuthMeResponse } from "@/lib/auth-types";
 import { requestJson } from "@/lib/app-api";
-import { describeAuthBackendError } from "@/lib/auth-errors";
+import { describeAuthBackendError, isConvexPlanLimitError } from "@/lib/auth-errors";
 
 interface TelegramAuthContextValue {
   user: AppUser | null;
@@ -36,6 +36,9 @@ const TelegramAuthContext = createContext<TelegramAuthContextValue>({
   pendingLoginLink: null,
   loginError: null,
 });
+
+/** Waits before the second, third and fourth try at reading the session. */
+const SESSION_RETRY_MS = [250, 800, 2000];
 
 const LOGIN_POLL_MS = 2000;
 const LOGIN_WAIT_MS = 10 * 60 * 1000;
@@ -63,18 +66,27 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const fetchMe = useCallback(async (): Promise<FetchMeResult> => {
-    try {
-      const data = await requestJson<AuthMeResponse>("/api/auth/me", {
-        cache: "no-store",
-      });
-      setAuthError(null);
-      setUser(data.user);
-      return { ok: true, user: data.user };
-    } catch (error) {
-      // Never treat a server/database error or transient blip as signed out:
-      // keep any existing signed-in user and surface the error instead.
-      setAuthError(describeAuthBackendError(error, "session"));
-      return { ok: false };
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const data = await requestJson<AuthMeResponse>("/api/auth/me", {
+          cache: "no-store",
+        });
+        setAuthError(null);
+        setUser(data.user);
+        return { ok: true, user: data.user };
+      } catch (error) {
+        // One slow connection from the server to the database is common and
+        // over in a moment: ask again before saying the gallery is down.
+        const wait = isConvexPlanLimitError(error) ? undefined : SESSION_RETRY_MS[attempt];
+        if (wait !== undefined) {
+          await new Promise((resolve) => window.setTimeout(resolve, wait));
+          continue;
+        }
+        // Never treat a server/database error or transient blip as signed out:
+        // keep any existing signed-in user and surface the error instead.
+        setAuthError(describeAuthBackendError(error, "session"));
+        return { ok: false };
+      }
     }
   }, []);
 

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { mintConvexActorToken, resolveConvexAuthPrivateKey } from "@/lib/convex-auth";
 import { getAppUser } from "@/lib/server/app-user";
 import { mintServerActorToken } from "@/lib/server/convex";
+import { failedOnTheWay } from "@/lib/server/retry-read";
 
 // Director review sign-in. A reviewer signs in with Google on the review page
 // (Google Identity Services gives the page an ID token; no client secret).
@@ -143,8 +144,10 @@ export async function resolveReviewViewer(): Promise<ReviewViewerAuth | null> {
   try {
     const owner = await getAppUser();
     if (owner) return { kind: "owner", ownerUserId: owner.ownerUserId, name: owner.name };
-  } catch {
-    // No usable gallery session; fall through to the review session.
+  } catch (error) {
+    // There is a gallery session but the database did not answer. That is not
+    // "signed out": without a review session to use instead, say so.
+    if (!review && failedOnTheWay(error)) throw error;
   }
   if (review) return { kind: "reviewer", email: review.email, name: review.name, picture: review.picture };
   return null;

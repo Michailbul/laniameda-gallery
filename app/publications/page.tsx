@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "@/app/tokens.css";
 import { PublicationsPage } from "@/components/publications/publications-page";
+import { OwnerPage } from "@/components/home/owner-page";
 
 export const metadata: Metadata = {
   title: "Publications · Laniameda",
@@ -12,5 +13,5 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 // /publications[?pub=<id>]: every planned social post across platforms
 // (components/publications/publications-page). ?pub opens one in the panel.
 export default function Page() {
-  return <PublicationsPage />;
+  return <OwnerPage><PublicationsPage /></OwnerPage>;
 }

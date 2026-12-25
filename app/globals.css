@@ -1619,18 +1619,6 @@
       transform var(--duration-normal) var(--ease-out),
       opacity var(--duration-normal);
   }
-  /* The spine: the one mark that says "skill" from across the grid. */
-  .skill-card::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    z-index: 6;
-    background: linear-gradient(180deg, var(--coral), color-mix(in srgb, var(--coral) 55%, #ff8c42));
-    pointer-events: none;
-  }
   .skill-card:hover {
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--coral) 60%, transparent),
@@ -2497,8 +2485,8 @@
 .skill-doc-note {
   margin-top: 2.5rem;
   padding: 1rem 1.2rem;
-  border-left: 3px solid var(--coral);
-  border-radius: 0 10px 10px 0;
+  border: 1px solid color-mix(in srgb, var(--coral) 28%, transparent);
+  border-radius: 10px;
   background: color-mix(in srgb, var(--coral) 6%, transparent);
 }
 .skill-doc-note .skill-md { margin-top: 0.5rem; }

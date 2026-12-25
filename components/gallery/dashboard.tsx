@@ -13,6 +13,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,13 +23,13 @@ import {
   useConvex,
   useConvexAuth,
   useMutation,
-  usePaginatedQuery,
   useQuery,
 } from "convex/react";
-import { usePaginatedQuery as useStreamPaginatedQuery } from "convex-helpers/react";
+// Kept for two minutes after their last use: going back to a place shows it at once.
+import { usePaginatedQuery, useQuery as useCachedQuery } from "convex-helpers/react/cache";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { BookOpen, BookOpenText, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Heart, HeartOff, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Plus, Projector, Search as SearchIcon, Send, Share2, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, Youtube } from "lucide-react";
+import { BookOpen, BookOpenText, Bookmark, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Globe, Heart, HeartOff, Images, KeyRound, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Orbit, Plus, Projector, Search as SearchIcon, Send, Share2, Shuffle, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, Youtube } from "lucide-react";
 import { deleteAssetSelection } from "@/lib/bulk-delete";
 import { MAIN_DIRECTOR_REVIEW, directorReviewPath } from "@/components/review-promote/promote-model";
 import { setAssetSelectionLiked } from "@/lib/bulk-like";
@@ -67,7 +68,7 @@ import {
 import { MasonryGrid } from "@/components/masonry-grid";
 import { indexEntriesWithStackMembers, selectionIdsOf } from "@/lib/gallery-selection";
 import { AssetReviewControls, ReviewDockHints } from "./asset-review-controls";
-import { useSavedViews } from "./filter-presets";
+import { useSavedViews, type ViewsPanelProps } from "./filter-presets";
 import type { PrivateCountArgs, PublishAllOutcome } from "./publish-all-dialog";
 import {
   readShelfCache,
@@ -130,8 +131,17 @@ import {
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { MobileBrowseSheet, type BrowseSheetSection } from "./mobile-browse-sheet";
 import { CopyLinkButton } from "@/components/youtube/copy-link-button";
+import { CoverWallSkeleton } from "@/components/home/cover-wall";
+import { HomeEmpty } from "@/components/home/empty";
+import { HomeShell } from "@/components/home/home-shell";
+import { FEW_PIECES, FoldersBeside } from "@/components/home/world-wall";
+import { MorePanel } from "@/components/home/more-panel";
+import { SEARCH_PAGE_SIZE, WORD_HITS_AT_ONCE, rememberedSearch, searchPageArgs } from "@/components/home/search-page";
+import { collectionActions, groupsOf, useHomeCollections, type FolderRow } from "@/components/home/use-home-model";
+import type { HomeCollection, HomeModel, HomePlace, HomeStyles, HomeTab } from "@/components/home/types";
 import {
   collectionRoute,
+  filterSlug,
   galleryRoutePath,
   galleryRouteTitle,
   parseGalleryRoute,
@@ -261,10 +271,11 @@ type SemanticPageArgs = {
   similarToAssetId?: Id<"assets">;
 };
 const NO_SEMANTIC_HITS: SemanticRankedHit[] = [];
-const SEARCH_PAGE_SIZE = 60;
 const SEARCH_HISTORY_KEY = "laniameda-search-history";
 const HIDDEN_COLLECTIONS_KEY = "laniameda-hidden-collections";
 const SEARCH_HISTORY_MAX = 12;
+const foldersBeside = (space: { width: number; height: number }) => <FoldersBeside {...space} />;
+
 const readSearchHistory = (): string[][] => {
   try {
     const stored = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) ?? "[]") as unknown;
@@ -448,6 +459,16 @@ export function GalleryDashboard({
   const [galleryScope, setGalleryScope] = useState<GalleryScope>(
     canAccessMyGallery ? "mine" : "public",
   );
+
+  // The owner's gallery is drawn by components/home. Visitors, the community
+  // gallery and admin mode keep the chrome below.
+  const shellOn = canAccessMyGallery && galleryScope === "mine" && !adminMode;
+  // /pieces: the grid without the walls of worlds above it.
+  const [piecesView, setPiecesView] = useState(false);
+  // False until the address has been read and its place is on screen. The new
+  // page asks for no pieces before that: a link to a world used to load the
+  // whole gallery's first page only to throw it away.
+  const [arrived, setArrived] = useState(false);
 
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   // Menu-filter ids the user pushed to the NEGATIVE side (minus on the pill).
@@ -892,7 +913,7 @@ export function GalleryDashboard({
   const { isAuthenticated: convexSignedIn } = useConvexAuth();
   const inboxWorlds = useQuery(
     api.inbox.listInboxWorlds,
-    canAccessMyGallery && convexSignedIn && supportQueriesOn ? { ownerUserId } : "skip",
+    !shellOn && canAccessMyGallery && convexSignedIn && supportQueriesOn ? { ownerUserId } : "skip",
   );
   const inboxCountByWorld = useMemo(
     () => new Map((inboxWorlds ?? []).map((row) => [row.worldFolderId as string, row.openCards])),
@@ -903,7 +924,7 @@ export function GalleryDashboard({
   // Tasks link. Blocked ones need Michael; the /tasks page shows them first.
   const taskCounts = useQuery(
     api.tasks.countOpenTasks,
-    canAccessMyGallery && convexSignedIn && supportQueriesOn ? { ownerUserId } : "skip",
+    !shellOn && canAccessMyGallery && convexSignedIn && supportQueriesOn ? { ownerUserId } : "skip",
   );
   const tasksOpenCount = (taskCounts ?? []).reduce((sum, row) => sum + row.open + row.claimed + row.blocked, 0);
 
@@ -1431,14 +1452,14 @@ export function GalleryDashboard({
   // Image navigation
   // The vocabulary also feeds two grid filters (Bookmarks only, Skills off):
   // with either on, the grid needs it first.
-  const tags = useQuery(
+  const tags = useCachedQuery(
     api.tags.listTagVocabulary,
     supportQueriesOn || bookmarksOnly || pinterestOnly || !includeSkills ? {} : "skip",
   );
   // Curated filter pills (admin-managed) — the only tag UI on the main menu.
   // Counts come from the backend using the same predicates the grid filter
   // applies, so pill numbers always match what a click shows.
-  const menuFilters = useQuery(
+  const menuFilters = useCachedQuery(
     api.menuFilters.listMenuFilters,
     ownerUserId
       ? galleryScope === "public"
@@ -1448,10 +1469,10 @@ export function GalleryDashboard({
           : "skip"
       : "skip",
   );
-  const folders = useQuery(
+  const folders = useCachedQuery(
     api.folders.listFolders,
     // A hidden collection needs its shelves known before the first grid page.
-    canAccessMyGallery && (supportQueriesOn || !startsOnHome || hiddenCollectionIds.length > 0)
+    canAccessMyGallery && (shellOn || supportQueriesOn || !startsOnHome || hiddenCollectionIds.length > 0)
       ? { ownerUserId }
       : "skip",
   );
@@ -1636,10 +1657,12 @@ export function GalleryDashboard({
   // open, merged with the live counts the dashboard already subscribes to.
   // Also fetched for the Add-to drawer's folder view, which shows the same
   // cover thumbnails as drop targets.
-  const collectionSummaries = useQuery(
+  const collectionSummaries = useCachedQuery(
     api.folders.listCollectionSummaries,
     (viewMode === "collections" ||
       addToPanelOpen ||
+      // The new page opens on the walls and shows covers everywhere.
+      shellOn ||
       // The home page opens on the worlds shelf; it subscribes after the
       // grid's first page so the first frame stays the grid's.
       (viewMode === "grid" && !selectedFolderId && supportQueriesOn)) &&
@@ -1812,7 +1835,7 @@ export function GalleryDashboard({
 
   const storybooks = useQuery(
     api.storybooks.listStorybooks,
-    canAccessMyGallery && galleryScope === "mine" ? { ownerUserId } : "skip",
+    canAccessMyGallery && galleryScope === "mine" && (!shellOn || storybooksView) ? { ownerUserId } : "skip",
   );
   // A storybook can be a child of its world (group "Storybooks"). The child
   // lists the backend returns hold plain collections only, so the world's
@@ -2031,8 +2054,11 @@ export function GalleryDashboard({
     }
   }, [worldStyleScope]);
   // A style branch shows the world's shelves, each holding only its pieces.
+  // On the new page a style with few pieces shows the pieces themselves: one
+  // picture behind a folder of its own is a click for nothing.
   const styleBranchWithShelves = Boolean(
-    worldStyleScope?.atStyleBranch && worldStyleScope.shelves.length > 0,
+    worldStyleScope?.atStyleBranch && worldStyleScope.shelves.length > 0 &&
+      !(shellOn && (scopeFolders.find((folder) => folder._id === effectiveSelectedFolderId)?.count ?? Infinity) <= FEW_PIECES),
   );
   // On a shelf, the remembered style narrows the shelf to that style.
   const styleShelfFilterId =
@@ -2346,7 +2372,9 @@ export function GalleryDashboard({
   const collectionAssetsExpanded =
     (browsingWorldFolder || styleBranchWithShelves) &&
     !activeSmartCollectionFilter &&
-    (flattenStacks || expandedCollectionId === effectiveSelectedFolderId);
+    // In the new page Folders and Pieces are the world's own two tabs, so the
+    // "open up stacks" switch is about prompt packs only.
+    ((flattenStacks && !shellOn) || expandedCollectionId === effectiveSelectedFolderId);
   const collectionStackViewAvailable =
     !srefsCollectionView &&
     Boolean(effectiveSelectedFolderId) &&
@@ -2360,9 +2388,15 @@ export function GalleryDashboard({
     !semanticMode &&
     !searchThreadText;
 
+  // The Folders tab of the new page shows a world's folders as covers and, under
+  // them, only what is filed in the world itself: that collection's own page,
+  // not the whole world read through to find the few loose pieces.
+  const looseWorldPieces = shellOn && browsingWorldFolder && collectionStackViewAvailable && !collectionAssetsExpanded;
+  const pagingWorldFolder = browsingWorldFolder && !looseWorldPieces;
+
   const folderPaginationActive =
     !srefsCollectionView &&
-    !browsingWorldFolder &&
+    !pagingWorldFolder &&
     galleryScope === "mine" &&
     canAccessMyGallery &&
     Boolean(effectiveSelectedFolderId) &&
@@ -2371,7 +2405,9 @@ export function GalleryDashboard({
     !menuFilterActive && !selectedModelName && !mediaKind && !likedOnly;
   const paginationActive = !srefsCollectionView && sortOrder === "newest" && !folderPaginationActive;
 
-  const minePageArgs = paginationActive && galleryScope === "mine" && canAccessMyGallery
+  // The home page draws its walls first; the pieces under them follow.
+  const gridHeld = shellOn && (!arrived || (startsOnHome && !supportQueriesOn && !(folders && collectionSummaries)));
+  const minePageArgs = !gridHeld && paginationActive && galleryScope === "mine" && canAccessMyGallery
       ? {
           ownerUserId,
           modelName: selectedModelName ?? undefined,
@@ -2382,10 +2418,12 @@ export function GalleryDashboard({
           excludeFolderIds: excludedFolderIds,
           folderId: effectiveSelectedFolderId && !activeSmartCollectionFilter
             ? effectiveSelectedFolderId as Id<"folders"> : undefined,
-          includeDescendants: browsingWorldFolder || undefined,
+          includeDescendants: pagingWorldFolder || undefined,
           mergeOwners: menuFilterActive || Boolean(effectiveSelectedFolderId) || undefined,
           skipHiddenCollections: !effectiveSelectedFolderId || undefined,
-          slim: !searchThreadText,
+          // The new page's search answers with its own rows: the grid's pages
+          // stay as they are instead of loading again with full prompts.
+          slim: shellOn || !searchThreadText,
         }
       : "skip" as const;
   const minePagedAssets = usePaginatedQuery(
@@ -2395,10 +2433,10 @@ export function GalleryDashboard({
   );
   // This helper hook supplies endCursor as pages load, keeping the merged
   // chronological stream contiguous through reactive inserts and deletions.
-  const mineCreatedPagedAssets = useStreamPaginatedQuery(
+  const mineCreatedPagedAssets = usePaginatedQuery(
     api.assets.listGalleryAssetsPage,
     minePageArgs !== "skip" && minePageArgs.mergeOwners ? minePageArgs : "skip",
-    { initialNumItems: 60 },
+    { initialNumItems: 60, customPagination: true },
   );
   const publicPagedAssets = usePaginatedQuery(
     api.assets.listPublicGalleryAssetsPage,
@@ -2417,7 +2455,7 @@ export function GalleryDashboard({
   );
   const folderPagedAssets = usePaginatedQuery(
     api.assets.listFolderAssetsPage,
-    folderPaginationActive && effectiveSelectedFolderId
+    !gridHeld && folderPaginationActive && effectiveSelectedFolderId
       ? {
           ownerUserId,
           folderId: effectiveSelectedFolderId as Id<"folders">,
@@ -2427,7 +2465,9 @@ export function GalleryDashboard({
           modelName: selectedModelName ?? undefined,
           kind: mediaKind ?? undefined,
           onlyLiked: likedOnly || undefined,
-          slim: !searchThreadText,
+          // The new page's search answers with its own rows: the grid's pages
+          // stay as they are instead of loading again with full prompts.
+          slim: shellOn || !searchThreadText,
         }
       : "skip",
     { initialNumItems: 60 },
@@ -2464,7 +2504,8 @@ export function GalleryDashboard({
 
   const mineGalleryAssets = useQuery(
     api.assets.listGalleryAssets,
-    !srefsCollectionView &&
+    !gridHeld &&
+      !srefsCollectionView &&
       !paginationActive &&
       !folderPaginationActive &&
       galleryScope === "mine" &&
@@ -2478,7 +2519,7 @@ export function GalleryDashboard({
             effectiveSelectedFolderId && !activeSmartCollectionFilter
               ? (effectiveSelectedFolderId as Id<"folders">)
               : undefined,
-          includeDescendants: browsingWorldFolder || undefined,
+          includeDescendants: pagingWorldFolder || undefined,
           // The unscoped grid leaves hidden collections out; a folder view
           // (the backend ignores this there) always shows its members.
           skipHiddenCollections: !effectiveSelectedFolderId || undefined,
@@ -2524,6 +2565,7 @@ export function GalleryDashboard({
     api.folders.listChildCollectionEntries,
     effectiveSelectedFolderId &&
       showChildCollectionStacks &&
+      !shellOn &&
       !styleBranchWithShelves &&
       canAccessMyGallery
       ? {
@@ -2617,6 +2659,21 @@ export function GalleryDashboard({
     [styleShelfFilterId, unscopedGalleryAssets],
   );
   const isSimilarMode = semanticMode?.kind === "similar";
+  // Where a search stays while a collection is open: that collection and, for a
+  // world, every folder in it. (Until 24 Dec 2026 a search inside a world found
+  // only the few pieces filed in the world itself.)
+  const searchScopeFolderIds = useMemo(
+    () =>
+      galleryScope === "mine" && effectiveSelectedFolderId && !activeSmartCollectionFilter
+        ? [
+            effectiveSelectedFolderId,
+            ...(folders ?? []).filter((folder) => folder.parentFolderId === effectiveSelectedFolderId).map((folder) => String(folder._id)),
+          ]
+        : undefined,
+    [activeSmartCollectionFilter, effectiveSelectedFolderId, folders, galleryScope],
+  );
+  // The folder rows re-emit on every count change; the scope only moves when its ids do.
+  const searchScopeKey = searchScopeFolderIds?.join(",") ?? "";
 
   useEffect(() => {
     if (isSimilarMode) {
@@ -2638,19 +2695,17 @@ export function GalleryDashboard({
     setSemanticLoading(true);
     setSemanticError(undefined);
     setSemanticNote(undefined);
+    // The last search's pieces are no answer to this one.
+    if (shellOn) setSemanticResults(null);
 
+    const scopeIds = searchScopeKey ? searchScopeKey.split(",") : undefined;
     const pageArgs: SemanticPageArgs = {
       ownerUserId: galleryScope === "mine" ? ownerUserId : undefined,
       scope: galleryScope,
-      folderId:
-        galleryScope === "mine" &&
-        effectiveSelectedFolderId &&
-        !activeSmartCollectionFilter
-          ? (effectiveSelectedFolderId as Id<"folders">)
-          : undefined,
+      // A world named in the words wins over the one that is open.
       folderIds:
-        galleryScope === "mine" && request.folderIds
-          ? (request.folderIds as Id<"folders">[])
+        galleryScope === "mine"
+          ? ((request.folderIds ?? scopeIds) as Id<"folders">[] | undefined)
           : undefined,
       modelName: selectedModelName ?? undefined,
       kind: request.kind,
@@ -2660,13 +2715,19 @@ export function GalleryDashboard({
       exclude: request.exclude.length > 0 ? request.exclude : undefined,
       excludeTagNames: request.excludeTags,
     };
-    void searchAssetsPageAction({
-      ...pageArgs,
-      query: request.phrasings[0],
-      alternatives: request.phrasings.length > 1 ? request.phrasings.slice(1) : undefined,
-      textHint: request.folderName,
-      pageSize: SEARCH_PAGE_SIZE,
-    })
+    void (galleryScope === "mine"
+      // The palette may have asked this already, a moment ago.
+      ? rememberedSearch(
+          searchPageArgs({ ownerUserId, request, folderIds: request.folderIds ?? scopeIds, modelName: selectedModelName ?? undefined }),
+          searchAssetsPageAction,
+        )
+      : searchAssetsPageAction({
+          ...pageArgs,
+          query: request.phrasings[0],
+          alternatives: request.phrasings.length > 1 ? request.phrasings.slice(1) : undefined,
+          textHint: request.folderName,
+          pageSize: SEARCH_PAGE_SIZE,
+        }))
       .then(({ results, remaining, note }) => {
         if (semanticRequestIdRef.current !== requestId) {
           return;
@@ -2674,7 +2735,10 @@ export function GalleryDashboard({
 
         setSemanticLoading(false);
         setSemanticNote(note);
-        if (results.length === 0) {
+        // The old page looks for the words itself when the server finds none.
+        // The new one takes "nothing" as the answer: reading the whole gallery
+        // for a word nobody wrote was minutes of grey tiles.
+        if (results.length === 0 && !shellOn) {
           setSemanticMode(null);
           setSemanticResults(null);
           return;
@@ -2702,14 +2766,14 @@ export function GalleryDashboard({
         );
       });
   }, [
-    activeSmartCollectionFilter,
-    effectiveSelectedFolderId,
     galleryScope,
     isSimilarMode,
     ownerUserId,
     searchKey,
+    searchScopeKey,
     selectedModelName,
     searchAssetsPageAction,
+    shellOn,
   ]);
 
   // The search streams like the browse grid: 60 ranked pieces, then the next
@@ -2919,11 +2983,11 @@ export function GalleryDashboard({
 
     return semanticResults.filter((asset) => {
       if (
-        galleryScope === "mine" &&
-        effectiveSelectedFolderId &&
-        !activeSmartCollectionFilter &&
+        searchScopeFolderIds &&
+        // The search itself already stayed inside a world its words name.
+        !searchInstructions.folderIds &&
         !(asset.folderIds ?? (asset.folderId ? [asset.folderId] : []))
-          .includes(effectiveSelectedFolderId as Id<"folders">)
+          .some((folderId: string) => searchScopeFolderIds.includes(folderId))
       ) {
         return false;
       }
@@ -2969,12 +3033,11 @@ export function GalleryDashboard({
       return true;
     });
   }, [
-    activeSmartCollectionFilter,
-    effectiveSelectedFolderId,
     excludedFolderIds,
     excludedTagIds,
-    galleryScope,
     mediaKind,
+    searchInstructions.folderIds,
+    searchScopeFolderIds,
     selectedModelName,
     selectedTagIdGroups,
     semanticResults,
@@ -2984,10 +3047,26 @@ export function GalleryDashboard({
   // Once every ranked hit is on screen, a search by words carries on with the
   // pieces that contain those words, read from the rest of the gallery as the
   // scroll continues. Ranking reaches 256 pieces a lane; the vault is bigger.
+  // The new page stops where the server has already read every match: with
+  // nothing found, or with fewer hits than its word index hands over at once.
+  // Reading on meant minutes of grey tiles for a word nobody ever wrote.
+  const searchFoundAll =
+    shellOn &&
+    semanticResults !== null &&
+    (semanticResults.length === 0 ||
+      (semanticResults.length < WORD_HITS_AT_ONCE &&
+        !searchScopeKey &&
+        !searchInstructions.folderIds &&
+        !searchInstructions.kind &&
+        !searchInstructions.onlyLiked &&
+        !searchInstructions.pieceType &&
+        !searchInstructions.medium &&
+        searchInstructions.exclude.length === 0));
   const semanticTailActive =
     semanticMode?.kind === "query" &&
     filteredSemanticResults !== null &&
-    semanticRemaining.length === 0;
+    semanticRemaining.length === 0 &&
+    !searchFoundAll;
   const displayGalleryAssets = useMemo(() => {
     if (filteredSemanticResults === null) return lexicalFilteredAssets;
     if (!semanticTailActive) return filteredSemanticResults;
@@ -3073,6 +3152,9 @@ export function GalleryDashboard({
   // stays the place to browse them all. Storybooks never join the grid; they
   // live in the Storybooks tab.
   const showSkillCards =
+    // The new page keeps Skills in their own place: their slow list held
+    // back the first pictures of the whole grid.
+    !shellOn &&
     includeSkills &&
     galleryScope === "mine" &&
     viewMode === "grid" &&
@@ -3297,15 +3379,18 @@ export function GalleryDashboard({
             styleBranchStacksActive && worldStyleScope
               ? worldStyleScope.shelves.map((shelf) => shelf._id)
               : [
-                  ...(childCollectionStacks ?? []).map((collection) =>
-                    String(collection._id),
-                  ),
+                  ...(shellOn
+                    ? (folders ?? []).filter((folder) => folder.parentFolderId === effectiveSelectedFolderId).map((folder) => String(folder._id))
+                    : (childCollectionStacks ?? []).map((collection) => String(collection._id))),
                   ...storybookChildStacks.map((book) => book._id),
                 ],
           )
         : null,
     [
       childCollectionStacks,
+      effectiveSelectedFolderId,
+      folders,
+      shellOn,
       storybookChildStacks,
       showChildCollectionStacks,
       styleBranchStacksActive,
@@ -3314,7 +3399,8 @@ export function GalleryDashboard({
   );
 
   const gridEntries = useMemo(() => {
-    const childCollections = showChildCollectionStacks
+    // The new page draws the folders itself, as a wall above the grid.
+    const childCollections = showChildCollectionStacks && !shellOn
       ? childCollectionEntries
       : [];
     const assetTiles = baseImages.filter((image) => {
@@ -3362,6 +3448,7 @@ export function GalleryDashboard({
   }, [
     baseImages,
     featuredFirst,
+    shellOn,
     showSkillCards,
     showFolderSkillCards,
     skillEntries,
@@ -3377,7 +3464,8 @@ export function GalleryDashboard({
 
   const gridInsertsLoading =
     (showSkillCards && gridSkills === undefined) ||
-    (showFolderSkillCards && folderSkills === undefined);
+    // The new page shows a collection's pieces as soon as they are in.
+    (!shellOn && showFolderSkillCards && folderSkills === undefined);
   const images = useGalleryStream(
     gridEntries,
     anyPaginationActive && filteredSemanticResults === null && !gridInsertsLoading
@@ -5106,7 +5194,9 @@ export function GalleryDashboard({
               ? activeWorldPanel
               : moodboardsViewActive
                 ? ("moodboards" as const)
-                : undefined;
+                : browsingWorldFolder && expandedCollectionId === effectiveSelectedFolderId && activeCollectionFolder._id === root._id
+                  ? ("pieces" as const)
+                  : undefined;
       // A shelf has one address; a world tab opened from a shelf links to the
       // world's own tab, which shows the same documents.
       if (activeCollectionFolder._id !== root._id && !tab) {
@@ -5115,13 +5205,31 @@ export function GalleryDashboard({
       return tab ? { kind: "world", world, tab } : { kind: "world", world };
     }
     if (viewMode === "collections") return { kind: "collections" };
-    return { kind: "home" };
+    return piecesView ? { kind: "pieces" } : { kind: "home" };
   }, [
     activeCollectionFolder, activeMoodboardsTab, activeStoriesView, activeWorldPanel, activeWorldRoot,
-    bookmarksView, cinematographyView, galleryScope, moodboardsTabBoardId, moodboardsViewActive, motionView,
-    openStorybookId, selectedSkillId, storiesOpenId, storybooksView, viewMode,
+    bookmarksView, browsingWorldFolder, cinematographyView, effectiveSelectedFolderId, expandedCollectionId,
+    galleryScope, moodboardsTabBoardId, moodboardsViewActive, motionView,
+    openStorybookId, piecesView, selectedSkillId, storiesOpenId, storybooksView, viewMode,
   ]);
-  const currentPath = galleryRoutePath(currentRoute, currentAssetId);
+  // The search and the filters are part of the address of a grid, so back
+  // undoes them, a reload keeps them and a link carries them.
+  const narrowsGrid = currentRoute.kind === "home" || currentRoute.kind === "pieces" || currentRoute.kind === "world";
+  const showSlugs = useMemo(() => {
+    const slugOf = (id: string) => {
+      const entry = menuFilterEntries.find((candidate) => candidate._id === id);
+      return entry ? filterSlug(entry.label) : null;
+    };
+    return [
+      ...selectedTags.map(slugOf),
+      ...excludedFilters.map((id) => { const slug = slugOf(id); return slug && `not-${slug}`; }),
+      mediaKindPicked === "image" ? "images" : mediaKindPicked === "video" ? "videos" : null,
+      likedOnlyPicked ? "liked" : null,
+      pinterestOnly ? "pinterest" : null,
+      bookmarksOnly ? "posts" : null,
+    ].filter((slug): slug is string => Boolean(slug));
+  }, [bookmarksOnly, excludedFilters, likedOnlyPicked, mediaKindPicked, menuFilterEntries, pinterestOnly, selectedTags]);
+  const currentPath = galleryRoutePath(currentRoute, currentAssetId, shellOn && narrowsGrid ? { q: searchSteps, show: showSlugs } : {});
 
   // A location read from the address and not yet shown: undefined before the
   // first read, null when there is nothing to apply. While one waits (a
@@ -5130,11 +5238,17 @@ export function GalleryDashboard({
   // True while the view is being set from the address: the write-back then
   // corrects the address in place instead of adding a history entry.
   const applyingLocationRef = useRef(false);
+  // True while the open piece is the latest history entry, pushed by a click.
+  const pieceOpenedHereRef = useRef(false);
 
-  useEffect(() => {
+  // Before the first paint: a link to a world never flashes the home page.
+  useLayoutEffect(() => {
     const read = () => parseGalleryRoute(window.location.pathname, window.location.search) ?? { route: { kind: "home" } as GalleryRoute };
     setPendingLocation(read());
-    const onPopState = () => setPendingLocation(read());
+    const onPopState = () => {
+      pieceOpenedHereRef.current = false;
+      setPendingLocation(read());
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -5158,17 +5272,43 @@ export function GalleryDashboard({
   // corrects the URL in place; from a click it pushes a history entry.
   const applyLocation = useCallback(
     (location: GalleryLocation, source: "address" | "click" = "address") => {
-      const { route, asset } = location;
+      const { route, asset, q = [], show = [] } = location;
       applyingLocationRef.current = source === "address";
       leaveEveryView();
+      if (shellOn) {
+        // A place opens as its address says: its own search and filters, none
+        // left over from the last one.
+        const same = (left: string[], right: string[]) => left.length === right.length && left.every((entry, index) => entry === right[index]);
+        const keep = (next: string[]) => (current: string[]) => (same(current, next) ? current : next);
+        const idsOf = (slugs: string[]) => slugs.flatMap((slug) => menuFilterEntries.find((entry) => filterSlug(entry.label) === slug)?._id ?? []);
+        const own = new Set(["images", "videos", "liked", "pinterest", "posts"]);
+        const named = show.filter((slug) => !own.has(slug));
+        const left = named.filter((slug) => slug.startsWith("not-") && idsOf([slug]).length === 0);
+        setSelectedTags(keep(idsOf(named.filter((slug) => !left.includes(slug)))));
+        setExcludedFilters(keep(idsOf(left.map((slug) => slug.slice(4)))));
+        setMediaKind(show.includes("videos") ? "video" : show.includes("images") ? "image" : null);
+        setLikedOnly(show.includes("liked"));
+        setPinterestOnly(show.includes("pinterest"));
+        setBookmarksOnly(show.includes("posts"));
+        setSelectedModelName(null);
+        setSearchSteps(keep(q));
+        setAssetSearchQuery("");
+        setDebouncedAssetSearchQuery("");
+        setSemanticError(undefined);
+        setSemanticMode((mode) => (mode?.kind === "similar" || q.length === 0 ? null : mode));
+        if (q.length === 0 || semanticMode?.kind === "similar") setSemanticResults(null);
+      }
+      setPiecesView(route.kind === "pieces");
       switch (route.kind) {
         case "home":
+        case "pieces":
           setSelectedFolderId(null);
           setViewModeRaw("grid");
           break;
         case "collections":
           setSelectedFolderId(null);
-          setViewModeRaw("collections");
+          // The new page's home is the collections.
+          setViewModeRaw(shellOn ? "grid" : "collections");
           break;
         case "world": {
           const all = folders ?? [];
@@ -5194,7 +5334,9 @@ export function GalleryDashboard({
           }
           const target = String((child ?? root)._id);
           setSelectedFolderId(target);
-          setViewModeRaw(route.tab === "folders" ? "collections" : "grid");
+          // The new page's Folders tab is the world itself.
+          setViewModeRaw(route.tab === "folders" && !shellOn ? "collections" : "grid");
+          setExpandedCollectionId((current) => (route.tab === "pieces" || (child && current === target) ? target : null));
           if (route.tab === "instructions" || route.tab === "journal" || route.tab === "tasks" || route.tab === "queue") {
             setWorldPanel({ collectionId: target, tab: route.tab === "instructions" ? "docs" : route.tab });
           }
@@ -5259,7 +5401,7 @@ export function GalleryDashboard({
           setMoodboardNotice({ title: "Piece not found", message: `asset:${asset} is not in your gallery any more.`, type: "warning", at: Date.now() });
         });
     },
-    [convex, currentAssetId, folders, handleImageSelect, leaveEveryView, ownerUserId],
+    [convex, currentAssetId, folders, handleImageSelect, leaveEveryView, menuFilterEntries, ownerUserId, semanticMode, shellOn],
   );
 
   const openStorybookAsset = useCallback(
@@ -5272,9 +5414,12 @@ export function GalleryDashboard({
   useEffect(() => {
     if (!pendingLocation) return;
     if (pendingLocation.route.kind === "world" && folders === undefined) return;
+    // A filter in the address is a name; the chips say which one it is.
+    if (shellOn && pendingLocation.show && menuFilters === undefined) return;
     applyLocation(pendingLocation);
     setPendingLocation(null);
-  }, [applyLocation, folders, pendingLocation]);
+    setArrived(true);
+  }, [applyLocation, folders, menuFilters, pendingLocation, shellOn]);
 
   // Write the view to the address. A change the user made pushes a history
   // entry; one that came from the address corrects it in place.
@@ -5284,15 +5429,37 @@ export function GalleryDashboard({
     const next = new URL(currentPath, here.origin);
     // Unrelated parameters (a login error, a preview flag) ride along.
     for (const [key, value] of here.searchParams) {
-      if (key !== "asset" && !next.searchParams.has(key)) next.searchParams.append(key, value);
+      if (key === "asset" || (shellOn && (key === "q" || key === "show"))) continue;
+      if (!next.searchParams.has(key)) next.searchParams.append(key, value);
     }
     const unchanged = next.pathname === here.pathname && next.search === here.search;
     if (!unchanged) {
-      if (applyingLocationRef.current) window.history.replaceState(null, "", next.toString());
-      else window.history.pushState(null, "", next.toString());
+      const [from, to] = [here, next].map((url) => {
+        const place = new URLSearchParams(url.search);
+        const asset = place.get("asset");
+        place.delete("asset");
+        return { asset, place: `${url.pathname}?${place}` };
+      });
+      const samePlace = from!.place === to!.place;
+      if (!applyingLocationRef.current && samePlace && from!.asset && !to!.asset && pieceOpenedHereRef.current) {
+        // Closing a piece undoes opening it: back never opens it again.
+        pieceOpenedHereRef.current = false;
+        window.history.back();
+      } else if (applyingLocationRef.current || (samePlace && from!.asset)) {
+        // The address is corrected, or the next piece took this one's place.
+        window.history.replaceState(null, "", next.toString());
+      } else {
+        pieceOpenedHereRef.current = samePlace && Boolean(to!.asset);
+        window.history.pushState(null, "", next.toString());
+      }
     }
     applyingLocationRef.current = false;
-  }, [currentPath, pendingLocation]);
+  }, [currentPath, pendingLocation, shellOn]);
+
+  // Flipping to the new page from a view it folded into another one.
+  useEffect(() => {
+    if (shellOn && viewMode === "collections") setViewModeRaw("grid");
+  }, [shellOn, viewMode]);
 
   // The tab reads as the place, not the showcase the route's metadata names.
   const worldNameForTitle = activeWorldRoot?.name ?? activeCollectionFolder?.name;
@@ -5741,7 +5908,10 @@ export function GalleryDashboard({
   const isLoading =
     gridInsertsLoading ||
     searchFrontierEmpty ||
-    (showChildCollectionStacks && !styleBranchWithShelves &&
+    // A search shows its ranked pieces or that it is looking, never a first
+    // guess that jumps when the answer lands.
+    (shellOn && semanticLoading && semanticResults === null && searchSteps.length > 0) ||
+    (showChildCollectionStacks && !shellOn && !styleBranchWithShelves &&
       childCollectionStacks === undefined)
       ? true
       : anyPaginationActive
@@ -5757,6 +5927,9 @@ export function GalleryDashboard({
     excludedFilters.length > 0 ||
     hiddenScopeFolderIds.length > 0 ||
     likedOnly ||
+    mediaKind !== null ||
+    bookmarksOnly ||
+    pinterestOnly ||
     effectiveSelectedFolderId !== null ||
     selectedModelName !== null ||
     searchThreadText.length > 0 ||
@@ -5765,7 +5938,7 @@ export function GalleryDashboard({
   // Grouped child collections render under their group headings above the
   // grid, so a world whose children are all grouped is not "empty".
   const showGroupedChildStacks =
-    showChildCollectionStacks && groupedChildSections.length > 0;
+    showChildCollectionStacks && !shellOn && groupedChildSections.length > 0;
   const isNoMatches =
     !isLoading && !hasImages && !showGroupedChildStacks && hasFilters;
 
@@ -6299,6 +6472,282 @@ export function GalleryDashboard({
       : undefined,
   };
 
+  /* ── The new main page (components/home) ─────────────────────────────────
+     The dashboard keeps the data and the handlers; the page only draws them. */
+  const homeFolders = folders as FolderRow[] | undefined;
+  const walls = useHomeCollections({ enabled: shellOn, ownerUserId, folders: homeFolders, summaries: collectionSummaries });
+  const homeRoot = shellOn && activeWorldRoot ? (walls.all.find((entry) => entry.id === String(activeWorldRoot._id)) ?? null) : null;
+  const homeFolder =
+    homeRoot && activeCollectionFolder && String(activeCollectionFolder._id) !== homeRoot.id
+      ? (walls.all.find((entry) => entry.id === String(activeCollectionFolder._id)) ?? null)
+      : null;
+  const homeRootGroups = useMemo(
+    () => (homeRoot && homeFolders ? groupsOf(walls.all.filter((entry) => entry.parentId === homeRoot.id), homeFolders) : []),
+    [homeFolders, homeRoot, walls.all],
+  );
+  // A style's page shows the world's folders, each holding only that style.
+  const homeStyleGroups = useMemo(() => {
+    if (!shellOn || !styleShelfStacks || !homeFolders) return null;
+    const byId = new Map(walls.all.map((entry) => [entry.id, entry]));
+    return groupsOf(
+      styleShelfStacks.flatMap((stack): HomeCollection[] => {
+        const entry = byId.get(String(stack._id));
+        if (!entry || stack.count === 0) return [];
+        const covers = stack.previewAssets.flatMap((preview) => {
+          const src = preview.thumbUrl ?? (preview.kind === "image" ? preview.url : undefined);
+          return src ? [{ src, width: preview.width ?? preview.thumbWidth, height: preview.height ?? preview.thumbHeight }] : [];
+        });
+        return [{ ...entry, count: stack.count, covers: covers.length > 0 ? covers : entry.covers }];
+      }),
+      homeFolders,
+    );
+  }, [homeFolders, shellOn, styleShelfStacks, walls.all]);
+  const homeGroups = homeStyleGroups ?? (homeFolder ? [] : homeRootGroups);
+  const homeStyles = useMemo<HomeStyles | null>(() => {
+    if (!homeFolder || !worldStyleScope || worldStyleScope.atWorldRoot || worldStyleScope.styles.length < 2) return null;
+    const byId = new Map(walls.all.map((entry) => [entry.id, entry]));
+    return {
+      items: worldStyleScope.styles.flatMap((style) => byId.get(style._id) ?? []),
+      activeId: worldStyleScope.activeStyleId,
+      opens: worldStyleScope.atStyleBranch,
+      select: selectStyleScope,
+    };
+  }, [homeFolder, selectStyleScope, walls.all, worldStyleScope]);
+  const homeShowGroups = shellOn && showChildCollectionStacks && homeGroups.length > 0;
+
+  const galleryViews: ViewsPanelProps = {
+                        ownerUserId,
+                        presets: savedViews,
+                        includeSkills,
+                        onIncludeSkillsChange: setIncludeSkills,
+                        validFilterIds: validViewFilterIds,
+                        validFolderIds: validViewFolderIds,
+                        current: {
+                          selectedFilterIds: selectedTags as Id<"menuFilters">[],
+                          excludedFilterIds: excludedFilters as Id<"menuFilters">[],
+                          folderId: (effectiveSelectedFolderId || undefined) as Id<"folders"> | undefined,
+                          mediaKind: mediaKindPicked || undefined,
+                          onlyLiked: likedOnlyPicked,
+                          includeSkills,
+                          flattenStacks,
+                          sortOrder,
+                        },
+                        onApply: (filters) => {
+                          setSelectedTags(filters.selectedFilterIds); setExcludedFilters(filters.excludedFilterIds);
+                          setSelectedFolderId(filters.folderId ?? null); setMediaKind(filters.mediaKind ?? null);
+                          setLikedOnly(filters.onlyLiked); setIncludeSkills(filters.includeSkills);
+                          setFlattenStacks(filters.flattenStacks); changeSortOrder(filters.sortOrder);
+                          setSelectedModelName(null); setSearchSteps([]); setAssetSearchQuery(""); setSemanticMode(null);
+                        },
+                      };
+
+  const moodboardPickBar = moodboardPick && ownerUserId ? (
+          <MoodboardPickBar
+            ownerUserId={ownerUserId}
+            boardId={moodboardPick.board.id}
+            boardName={moodboardPick.board.name}
+            selectedIds={pickSelectedIds}
+            onBoardCount={moodboardPickDetail ? pickOnBoardIds.size : undefined}
+            selectableCount={pickSelectableIds.length}
+            onSelectAllVisible={() =>
+              setSelectedAssetIds((current) => new Set([...current, ...pickSelectableIds]))
+            }
+            onClearSelection={clearAssetSelection}
+            onAdded={finishMoodboardPick}
+            onCancel={finishMoodboardPick}
+          />
+        ) : null;
+
+  // The address names a place whose rows are still on their way.
+  const homeOpening = shellOn && pendingLocation ? pendingLocation.route : null;
+  const homeOpeningWorld =
+    homeOpening?.kind === "world"
+      ? (walls.all.find((entry) => entry.id === (homeOpening.shelf ?? homeOpening.world) || entry.href === galleryRoutePath({ kind: "world", world: homeOpening.world })) ?? null)
+      : null;
+
+  const renderHome = (content: React.ReactNode) => {
+    const go: HomeModel["go"] = (route, narrowing) => {
+      setSelectedImage(null);
+      applyLocation({ route, ...narrowing }, "click");
+    };
+    const open = (id: string) => {
+      const folder = (folders ?? []).find((entry) => String(entry._id) === id);
+      if (folder) go(collectionRoute(folders ?? [], folder));
+      // From the remembered wall, before the folder list has landed.
+      else go({ kind: "world", world: id });
+    };
+    const placeView = storybooksView || bookmarksView || extraTabView || viewMode === "skills";
+    const searching = searchSteps.length > 0;
+    const similar = semanticMode?.kind === "similar";
+    const narrowed = searching || similar || showSlugs.length > 0 || Boolean(selectedModelName);
+    const view: HomeModel["view"] = homeOpening
+      ? (homeOpening.kind === "world" ? "collection" : homeOpening.kind === "pieces" || pendingLocation?.q || pendingLocation?.show ? "pieces" : homeOpening.kind === "home" || homeOpening.kind === "collections" ? "home" : "place")
+      : placeView ? "place" : homeRoot || effectiveSelectedFolderId ? "collection" : piecesView || narrowed ? "pieces" : "home";
+    const worldTab = view === "collection" ? (activeWorldPanel ?? (moodboardsViewActive ? "moodboards" : null)) : null;
+    const showGroups = view === "collection" && !worldTab && homeShowGroups;
+    const showFilters = !homeOpening && (view === "pieces" || (view === "collection" && !worldTab && !showGroups)) && !srefsCollectionView;
+
+    const inspiration = menuFilterEntries.find((entry) => /^inspirations?$/i.test(entry.label.trim()));
+    const inspirationSlug = inspiration ? filterSlug(inspiration.label) : "inspirations";
+    const onlyInspiration = view === "pieces" && !searching && showSlugs.length === 1 && showSlugs[0] === inspirationSlug;
+    const main: HomePlace[] = [
+      { key: "home", label: "Worlds", icon: Orbit, active: view === "home", onOpen: () => go({ kind: "home" }) },
+      { key: "pieces", label: "All pieces", icon: Images, active: view === "pieces" && !onlyInspiration && !searching, onOpen: () => go({ kind: "pieces" }) },
+      { key: "inspiration", label: "Inspiration", icon: Lightbulb, active: onlyInspiration, onOpen: () => go({ kind: "pieces" }, { show: [inspirationSlug] }) },
+    ];
+    const library: HomePlace[] = [
+      { key: "moodboards", label: "Moodboards", icon: LayoutGrid, active: activeMoodboardsTab, onOpen: () => go({ kind: "moodboards" }) },
+      { key: "bookmarks", label: "Bookmarks", icon: Bookmark, active: bookmarksView, onOpen: () => go({ kind: "bookmarks" }) },
+      { key: "skills", label: "Skills", icon: Sparkles, active: viewMode === "skills" && placeView && !storybooksView && !bookmarksView && !extraTabView, onOpen: () => go({ kind: "skills" }) },
+      { key: "stories", label: "Stories", icon: BookOpenText, active: activeStoriesView, onOpen: () => go({ kind: "stories" }) },
+      { key: "motion", label: "Motion", icon: Clapperboard, active: motionView, onOpen: () => go({ kind: "motion" }) },
+      { key: "cinematography", label: "Cinematography", icon: Camera, active: cinematographyView, onOpen: () => go({ kind: "cinematography" }) },
+    ];
+    const tools: HomePlace[] = [
+      { key: "mj-queue", label: "Midjourney queue", icon: Send, href: "/queue" },
+      { key: "swipe", label: "Swipe", icon: Shuffle, href: "/swipe" },
+      { key: "director-review", label: "Director review", icon: Projector, href: MAIN_DIRECTOR_REVIEW },
+      { key: "publications", label: "Publications", icon: Share2, href: "/publications" },
+    ];
+    const account: HomePlace[] = [
+      { key: "settings", label: "Settings", icon: SlidersHorizontal, href: "/settings" },
+      { key: "agents", label: "Agent keys", icon: KeyRound, href: "/agents" },
+      { key: "featured", label: "Featured pieces", icon: Star, onOpen: () => setFeaturedPanelOpen(true) },
+      { key: "public", label: "Public page", icon: Globe, onOpen: () => window.open(PUBLIC_WORLDS_PATH, "_blank", "noopener") },
+    ];
+
+    const archivedPages: HomePlace[] = [
+      { key: "tasks", label: "Tasks", icon: ListChecks, href: "/tasks" },
+      { key: "decisions", label: "Decisions", icon: Layers, href: "/inbox" },
+      { key: "newspaper", label: "Newspaper", icon: Newspaper, href: "/newspaper" },
+      { key: "storybooks", label: "Storybooks", icon: BookOpen, onOpen: () => go({ kind: "storybooks" }) },
+      { key: "youtube", label: "YouTube", icon: Youtube, href: "/youtube" },
+      { key: "takes", label: "Reference takes", icon: Lightbulb, href: "/inspiration/takes" },
+    ];
+
+    const openTab = (tab: "docs" | "journal" | "queue" | "moodboards" | "folders" | "pieces") => () => {
+      const world = homeRoot && activeWorldRoot ? worldSegment(activeWorldRoot) : null;
+      if (!world) return;
+      go({ kind: "world", world, ...(tab === "folders" ? {} : { tab: tab === "docs" ? ("instructions" as const) : tab }) });
+    };
+    const inWorld = Boolean(homeRoot && activeWorldKey);
+    const gridOpen = view === "collection" && !worldTab;
+    const hasFolders = Boolean(homeRoot && homeRootGroups.length > 0);
+    const tab = (key: string, label: string, active: boolean, target: { href?: string; onOpen?: () => void }): HomeTab => ({ key, label, active, ...target });
+    const tabs: HomeTab[] = view !== "collection" || !homeRoot ? [] : [
+      ...(hasFolders ? [tab("folders", "Folders", gridOpen && (showGroups || Boolean(homeFolder)), { onOpen: openTab("folders") })] : []),
+      tab("pieces", hasFolders ? "All pieces" : "Pieces", gridOpen && !showGroups && !homeFolder, { onOpen: openTab(hasFolders ? "pieces" : "folders") }),
+      ...(inWorld || hasFolders || worldTab === "moodboards" ? [tab("moodboards", "Moodboards", worldTab === "moodboards", { onOpen: openTab("moodboards") })] : []),
+      ...(activeWorldKey ? [tab("styles", "Styles", false, { href: worldStylesPath(activeWorldKey) })] : []),
+    ];
+    const review = directorReviewPath(activeWorldKey);
+    const moreTabs: HomeTab[] = view !== "collection" || !inWorld ? [] : [
+      tab("docs", "Instructions", worldTab === "docs", { onOpen: openTab("docs") }),
+      tab("journal", "Journal", worldTab === "journal", { onOpen: openTab("journal") }),
+      tab("queue", "Midjourney queue", worldTab === "queue", { onOpen: openTab("queue") }),
+      ...(activeWorldKey && activeWorldRoot?.project ? [tab("project", "Project room", false, { href: `/w/${encodeURIComponent(activeWorldKey)}/project` })] : []),
+      ...(review ? [tab("review", "Director review", false, { href: review })] : []),
+    ];
+
+    const oneFilter = showSlugs.length === 1 && selectedTags.length === 1 ? menuFilterEntries.find((entry) => entry._id === selectedTags[0])?.label : undefined;
+    const title =
+      homeOpening && view === "pieces" ? (pendingLocation?.q ? "Search" : pendingLocation?.show?.join() === "inspirations" ? "Inspiration" : "All pieces")
+      : homeOpening && view !== "home" ? (homeOpeningWorld?.name ?? "")
+      : view === "place" ? ([...library].find((place) => place.active)?.label ?? (storybooksView ? "Storybooks" : "Library"))
+      : view === "collection" ? (homeFolder ?? homeRoot)?.name ?? activeCollectionFolder?.name ?? ""
+      : view === "home" ? "Worlds"
+      : searching ? "Search" : similar ? "Similar pieces" : onlyInspiration ? "Inspiration" : oneFilter ?? "All pieces";
+
+    const userName = user?.firstName ?? user?.username ?? user?.email ?? "You";
+    const folderById = new Map((homeFolders ?? []).map((folder) => [folder._id, folder]));
+    const model: HomeModel = {
+      view, title,
+      user: user ? { name: userName, handle: user.username ? `@${user.username}` : undefined, photoUrl: user.photoUrl, initial: userName.charAt(0).toUpperCase() } : null,
+      ready: walls.ready, worlds: walls.worlds, collections: walls.collections, rest: walls.rest, all: walls.all,
+      root: homeOpening ? homeOpeningWorld : homeRoot, folder: homeFolder, groups: homeGroups, rootGroups: homeRootGroups, tabs, moreTabs, showGroups, styles: homeStyles, showFilters,
+      extras: activeWorldRoot && homeRoot && !homeFolder ? (
+        <>
+          {!activeWorldRoot.kind && (activeWorldKey || (activeWorldRoot.slug && activeWorldRoot.showcased)) && (
+            <WorldSoundtrack key={activeWorldRoot._id} ownerUserId={ownerUserId} folderId={activeWorldRoot._id as Id<"folders">} hasPitch={Boolean(activeWorldRoot.slug && activeWorldRoot.showcased)} />
+          )}
+        </>
+      ) : null,
+      go, open, goHome: () => go({ kind: "home" }), goPieces: () => go({ kind: "pieces" }),
+      main, library, tools, account, archivedPages, signOut: onSignOut,
+      addPieces: openAddModal,
+      createCollection: createFolder, createFolder: createSubCollection, rename: handleRenameFolder, remove: handleDeleteFolder,
+      actionsFor: (collection) =>
+        collectionActions(
+          folderById.get(collection.id),
+          String(activeCollectionFolder?._id ?? "") === collection.id,
+          Boolean(collection.parentId && folderById.get(collection.parentId)?.hiddenFromGallery),
+          {
+            toggleWorld: (id, next) => void handleToggleWorld(id, next), toggleHidden: toggleFolderHidden, toggleShowcase: toggleFolderShowcase,
+            toggleFeatured: toggleFolderFeatured, toggleTaste: toggleFolderTaste, togglePublic: canCuratePublic ? toggleFolderPublic : undefined,
+            uploadCover: () => collectionCoverInputRef.current?.click(),
+            publicPath: activeWorldRoot?.slug && activeWorldRoot.showcased ? `/w/${encodeURIComponent(activeWorldRoot.slug)}` : undefined,
+          },
+        ),
+      dropPieces: (id, assetIds) => void handleAssetsDropOnFolder(id, assetIds),
+      search: {
+        steps: searchSteps, readings: searchStepReadings, loading: semanticLoading, error: semanticError, note: semanticNote, history: searchHistory, folders: searchFolders,
+        scope: view === "collection" && searchScopeFolderIds && activeCollectionFolder && !srefsCollectionView ? { id: String(activeCollectionFolder._id), name: activeCollectionFolder.name, folderIds: searchScopeFolderIds } : null,
+        run: (steps, options) => {
+          const thread = steps.flatMap((step) => splitSearchSteps(step, searchFolders));
+          rememberSearch(thread);
+          const stay = view === "collection" && !options?.everywhere && searchScopeFolderIds && (currentRoute.kind === "world");
+          go(stay ? (currentRoute.tab ? { ...currentRoute, tab: undefined } : currentRoute) : { kind: "pieces" }, { q: thread, show: view === "pieces" || stay ? showSlugs : [] });
+        },
+        removeStep: (index) => go(currentRoute, { q: searchSteps.filter((_, at) => at !== index), show: showSlugs }),
+        clear: () => go(currentRoute, { show: showSlugs }),
+      },
+      filters: {
+        items: menuFilterEntries, selected: selectedTags, excluded: excludedFilters, toggle: handleTagToggle, exclude: handleFilterExcludeToggle,
+        mediaKind: mediaKindPicked, setMediaKind, likedOnly: likedOnlyPicked, setLikedOnly,
+        sortOrder, setSortOrder: changeSortOrder, zoom: gridZoom, setZoom: setGridZoom,
+        activeCount: showSlugs.length,
+        clear: () => { setSelectedTags([]); setExcludedFilters([]); setMediaKind(null); setLikedOnly(false); setPinterestOnly(false); setBookmarksOnly(false); },
+        more: (
+          <MorePanel
+            switches={[
+              { key: "similar", label: "Group look-alikes", hint: "Near copies side by side", on: groupSimilar, set: setGroupSimilar },
+              { key: "packs", label: "Open up packs", hint: "Every picture of a pack on its own", on: flattenStacks, set: setFlattenStacks },
+              { key: "pinterest", label: "Only Pinterest saves", hint: "Key P", on: pinterestOnly, set: setPinterestOnly },
+              { key: "posts", label: "Only saved posts", hint: "Pictures that came with a post", on: bookmarksOnly, set: setBookmarksOnly },
+            ]}
+            similarity={groupSimilar ? { value: similarity, set: setSimilarity } : undefined}
+            views={galleryViews}
+            leaveOut={effectiveSelectedFolderId ? undefined : { items: hideableCollections, out: hiddenCollectionIds, toggle: toggleHiddenCollection }}
+            admin={{ ownerUserId, menuFilters: menuFilterEntries }}
+            onPublishAll={privateCountArgs ? () => { setPublishAllNotice(null); setPublishAllOpen(true); } : undefined}
+          />
+        ),
+      },
+      notices: (
+        <>
+          {publishAllNotice ? <p className="home-notice" role={publishAllNotice.error ? "alert" : "status"}>{publishAllNotice.text}<button type="button" className="home-button" data-quiet onClick={() => setPublishAllNotice(null)}>OK</button></p> : null}
+          {semanticMode?.kind === "similar" ? <p className="home-notice" role="status">Pieces that look like the one you picked<button type="button" className="home-button" data-quiet onClick={clearSemanticMode}>Clear</button></p> : null}
+        </>
+      ),
+      picking: moodboardPickBar,
+    };
+    return (
+      <HomeShell
+        model={model}
+        ownerUserId={ownerUserId}
+        phone={breakpoint === "phone"}
+        place={galleryRoutePath(currentRoute, null, narrowsGrid ? { q: searchSteps, show: showSlugs } : {})}
+        blocked={Boolean(selectedImage)}
+        onOpenPiece={(asset) => applyLocation({ route: currentRoute, asset, ...(narrowsGrid ? { q: searchSteps, show: showSlugs } : {}) }, "click")}
+      >
+        {homeOpening && view !== "home"
+          ? <div className="home-opening"><CoverWallSkeleton rows={3} /></div>
+          // The pieces wait for the walls above them, or they would jump down.
+          : view === "home" && !walls.ready ? null : content}
+      </HomeShell>
+    );
+  };
+
   const openFromBoard =
     selectedImage && moodboardOpenFrame?.assetId === selectedImage.id ? moodboardOpenFrame : null;
   const moodboardOpenAttrs = openFromBoard
@@ -6311,14 +6760,676 @@ export function GalleryDashboard({
       }
     : {};
 
+  const mainContent = (
+    <main
+      id="gallery-main-content"
+      className="relative min-w-0"
+    >
+      {!shellOn && !storybooksView && !bookmarksView && !extraTabView && breadcrumbSegments.length > 0 && (
+        <BrowseBreadcrumb
+          segments={breadcrumbSegments}
+          after={
+            // A world with a public page: the signed-in owner's /w/<slug> is this vault.
+            canManageFoldersInCurrentView && activeWorldRoot ? (
+              <>
+                {activeWorldRoot.slug && activeWorldRoot.showcased && (
+                  <WorldPitchLink path={`/w/${encodeURIComponent(activeWorldRoot.slug)}`} />
+                )}
+                {!activeWorldRoot.kind && (activeWorldKey || (activeWorldRoot.slug && activeWorldRoot.showcased)) && (
+                  <WorldSoundtrack
+                    key={activeWorldRoot._id}
+                    ownerUserId={ownerUserId}
+                    folderId={activeWorldRoot._id as Id<"folders">}
+                    hasPitch={Boolean(activeWorldRoot.slug && activeWorldRoot.showcased)}
+                  />
+                )}
+              </>
+            ) : null
+          }
+          trailing={
+            activeCollectionFolder ? (
+              <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                <CopyLinkButton
+                  path={() => currentPath}
+                  label="Copy link"
+                  className="lm-quiet-action inline-flex items-center gap-1 border-none bg-transparent p-0"
+                  style={quietActionStyle}
+                />
+                {viewMode === "grid" && !activeSmartCollectionFilter && (!activeCollectionFolder.parentFolderId || styleBranchWithShelves) && !moodboardsViewActive && !activeWorldPanel && (
+                  <CollectionViewActions
+                    key={activeCollectionFolder._id}
+                    collectionName={activeCollectionFolder.name}
+                    childCount={
+                      collectionStackViewAvailable && !flattenStacks
+                        ? styleBranchWithShelves
+                          ? (styleShelfStacks?.length ?? 0)
+                          : activeChildCollectionCount
+                        : 0
+                    }
+                    expanded={collectionAssetsExpanded}
+                    // Collections are one level deep: a style branch
+                    // borrows its world's shelves and holds none.
+                    canCreateFolder={canManageFoldersInCurrentView && !styleBranchWithShelves}
+                    onExpandedChange={(expanded) =>
+                      setExpandedCollectionId(
+                        expanded ? activeCollectionFolder._id : null,
+                      )
+                    }
+                    onCreateFolder={createFolderInActiveCollection}
+                  />
+                )}
+                {viewMode === "grid" && !activeSmartCollectionFilter && canManageFoldersInCurrentView && !moodboardsViewActive && !activeWorldPanel && (
+                  <>
+                    <input
+                      ref={collectionCoverInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void uploadCollectionCover(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        collectionCoverInputRef.current?.click()
+                      }
+                      disabled={collectionCoverBusy}
+                      title="Upload an image to use as this collection's thumbnail"
+                      className="lm-quiet-action border-none bg-transparent p-0"
+                      style={{
+                        ...quietActionStyle,
+                        cursor: collectionCoverBusy ? "default" : "pointer",
+                      }}
+                    >
+                      {collectionCoverBusy
+                        ? "Uploading…"
+                        : activeCollectionFolder.coverAssetId
+                          ? "Replace thumbnail"
+                          : "Upload thumbnail"}
+                    </button>
+                  </>
+                )}
+              </span>
+            ) : undefined
+          }
+        />
+      )}
+      {!shellOn && !storybooksView && !bookmarksView && !extraTabView &&
+        galleryScope === "mine" && canManageFoldersInCurrentView &&
+        ownerUserId && activeCollectionFolder && !srefsCollectionView &&
+        (viewMode === "grid" || viewMode === "collections") && (
+        <CollectionTabs
+          key={`tabs-${activeCollectionFolder._id}`}
+          ownerUserId={ownerUserId}
+          collectionId={String(activeCollectionFolder._id)}
+          includeChildren={!activeCollectionFolder.parentFolderId}
+          showFolders={Boolean(foldersViewWorldId)}
+          showWorldTabs={Boolean(activeWorldKey)}
+          worldFolderId={activeWorldRoot ? String(activeWorldRoot._id) : undefined}
+          stylesHref={activeWorldKey ? worldStylesPath(activeWorldKey) : undefined}
+          reviewHref={directorReviewPath(activeWorldKey)}
+          projectHref={activeWorldKey && activeWorldRoot?.project ? `/w/${encodeURIComponent(activeWorldKey)}/project` : undefined}
+          always={browsingWorldFolder || Boolean(worldStyleScope?.atStyleBranch)}
+          active={
+            viewMode === "collections"
+              ? "folders"
+              : activeWorldPanel
+                ? activeWorldPanel
+                : moodboardsViewActive
+                  ? "moodboards"
+                  : "pieces"
+          }
+          onSelect={(tab) => {
+            // The panel opens on its list; a half-done pick ends.
+            setCollectionBoardToOpen(null);
+            if (tab === "moodboards" && moodboardPick) {
+              setMoodboardPick(null);
+              clearAssetSelection();
+            }
+            setViewMode(tab === "folders" ? "collections" : "grid");
+            setMoodboardsCollectionId(
+              tab === "moodboards" ? activeCollectionFolder._id : null,
+            );
+            setWorldPanel(
+              tab === "docs" || tab === "journal" || tab === "tasks" || tab === "queue"
+                ? { collectionId: activeCollectionFolder._id, tab }
+                : null,
+            );
+          }}
+        />
+      )}
+      {!storybooksView && !bookmarksView && !extraTabView &&
+        !shellOn && worldRootStripShown && supportQueriesOn && ownerUserId && activeWorldKey &&
+        viewMode === "grid" && !moodboardsViewActive && !activeWorldPanel && (
+        <WorldStylesStrip key={`styles-${activeWorldKey}`} ownerUserId={ownerUserId} worldKey={activeWorldKey} />
+      )}
+      {!storybooksView && !bookmarksView && !extraTabView &&
+        // The new page picks a style from its own filter row.
+        !shellOn &&
+        viewMode === "grid" && !moodboardsViewActive && !activeWorldPanel &&
+        // At a world root the styles strip above stands for it.
+        !worldRootStripShown &&
+        worldStyleScope && worldStyleScope.styles.length > 1 && (
+        <StyleScopeSwitcher
+          styles={worldStyleScope.styles}
+          activeStyleId={worldStyleScope.activeStyleId}
+          onSelect={selectStyleScope}
+        />
+      )}
+      {activeMoodboardsTab && ownerUserId ? (
+        <MoodboardsTab
+          ownerUserId={ownerUserId}
+          folders={moodboardTabFolders}
+          openBoardId={moodboardsTabBoardId}
+          onOpenBoardChange={setMoodboardsTabBoardId}
+          onOpenAsset={openMoodboardAsset}
+          onChooseFromGallery={(board) => startMoodboardPick(board, null)}
+        />
+      ) : activeStoriesView && ownerUserId ? (
+        <StoriesView key={storyToOpen?._id ?? "stories"} ownerUserId={ownerUserId} initialStory={storyToOpen ?? undefined} openStoryId={storiesOpenId} onOpenStoryChange={setStoriesOpenId} collections={(folders ?? []).map((folder) => ({ _id: String(folder._id), name: folder.name, parentFolderId: folder.parentFolderId ? String(folder.parentFolderId) : undefined, kind: folder.kind }))} />
+      ) : motionView && ownerUserId ? (
+        <MotionView ownerUserId={ownerUserId} />
+      ) : cinematographyView && ownerUserId ? (
+        <SkillsView
+          key="cinematography"
+          section="cinematography"
+          ownerUserId={ownerUserId}
+          collections={(folders ?? []).map((folder) => ({
+            _id: String(folder._id),
+            name: folder.name,
+            parentFolderId: folder.parentFolderId
+              ? String(folder.parentFolderId)
+              : undefined,
+          }))}
+          onSkillOpen={setSelectedSkillId}
+          selectedSkillId={selectedSkillId}
+          onImageLoad={markImageLoaded}
+        />
+      ) : bookmarksView ? (
+        <BookmarksView
+          ownerUserId={ownerUserId ?? undefined}
+          folders={(folders ?? []).map((folder) => ({
+            _id: folder._id,
+            name: folder.name,
+            parentFolderId: folder.parentFolderId,
+          }))}
+          resolveEntryBadges={resolveEntryBadges}
+          onImageSelect={handleImageSelect}
+          selectedImageId={selectedImage?.id}
+          onImageLoad={markImageLoaded}
+        />
+      ) : activeWorldPanel && activeWorldKey && ownerUserId && activeCollectionFolder ? (
+        activeWorldPanel === "docs" ? (
+          <WorldInstructionsPanel
+            key={`docs-${activeWorldKey}`}
+            ownerUserId={ownerUserId}
+            worldKey={activeWorldKey}
+            worldName={activeWorldRoot?.name ?? activeCollectionFolder.name}
+            onOpenRef={(ref) => void openWorldRef(ref)}
+            onJump={(tab) => {
+              setMoodboardsCollectionId(
+                tab === "moodboards" ? activeCollectionFolder._id : null,
+              );
+              setWorldPanel(
+                tab === "journal"
+                  ? { collectionId: activeCollectionFolder._id, tab }
+                  : null,
+              );
+            }}
+          />
+        ) : activeWorldPanel === "queue" && activeWorldRoot ? (
+          <WorldQueueTab
+            key={`queue-${activeWorldKey}`}
+            ownerUserId={ownerUserId}
+            worldKey={activeWorldKey}
+            worldName={activeWorldRoot.name}
+          />
+        ) : activeWorldPanel === "tasks" && activeWorldRoot ? (
+          <WorldTasksTab
+            key={`tasks-${activeWorldKey}`}
+            ownerUserId={ownerUserId}
+            worldFolderId={activeWorldRoot._id as Id<"folders">}
+            worldKey={activeWorldKey}
+            worldName={activeWorldRoot.name}
+          />
+        ) : (
+          <WorldJournalTab
+            key={`journal-${activeWorldKey}`}
+            ownerUserId={ownerUserId}
+            worldKey={activeWorldKey}
+            worldName={activeWorldRoot?.name ?? activeCollectionFolder.name}
+          />
+        )
+      ) : moodboardsViewActive && ownerUserId && activeCollectionFolder ? (
+        <MoodboardsView
+          key={`${activeCollectionFolder._id}-${collectionBoardToOpen ?? "list"}`}
+          initialBoardId={collectionBoardToOpen ?? undefined}
+          onChooseFromGallery={(board) =>
+            startMoodboardPick(board, String(activeCollectionFolder._id))
+          }
+          ownerUserId={ownerUserId}
+          collection={{
+            _id: String(activeCollectionFolder._id),
+            name: activeCollectionFolder.name,
+            parentFolderId: activeCollectionFolder.parentFolderId
+              ? String(activeCollectionFolder.parentFolderId)
+              : undefined,
+            group: activeCollectionFolder.group,
+          }}
+          collections={moodboardWorldCollections}
+          onBack={() => {
+            setCollectionBoardToOpen(null);
+            setMoodboardsCollectionId(null);
+          }}
+          onOpenAsset={openMoodboardAsset}
+        />
+      ) : srefsCollectionView && ownerUserId && activeCollectionFolder ? (
+        <MidjourneySrefsView key={activeCollectionFolder._id} ownerUserId={ownerUserId} folderId={activeCollectionFolder._id as Id<"folders">} />
+      ) : storybooksView ? (
+        <StorybooksView
+          ownerUserId={ownerUserId}
+          books={shelfBooks}
+          selectedId={openStorybookId}
+          onSelect={setOpenStorybookId}
+          onCreate={createStorybook}
+          onDropAssets={handleAssetsDropOnStorybook}
+          // A frame opens the detail panel over the book, through the
+          // address (/storybooks/<id>?asset=<id>).
+          onOpenAsset={openStorybookAsset}
+          suspended={Boolean(selectedImage)}
+        />
+      ) : viewMode === "collections" ? (
+        galleryScope === "mine" && canAccessMyGallery ? (
+          <CollectionsGrid
+            collections={
+              foldersViewWorldId
+                ? [
+                    ...collectionCards.filter(
+                      (card) => card.parentFolderId === foldersViewWorldId,
+                    ),
+                    // The world's storybooks, under their own group.
+                    ...(storybookChildrenByWorld.get(foldersViewWorldId) ?? []),
+                  ]
+                : collectionCards
+            }
+            grouped={Boolean(foldersViewWorldId)}
+            onOpenCollection={openCollectionFromCard}
+            onRenameCollection={
+              canManageFoldersInCurrentView
+                ? handleRenameFolder
+                : undefined
+            }
+            loading={collectionSummaries === undefined}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
+            <p
+              style={{
+                fontFamily: "var(--lm-font)",
+                fontSize: "11px",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.12em",
+                color: "var(--lm-text-tertiary)",
+              }}
+            >
+              SWITCH TO MY GALLERY TO BROWSE COLLECTIONS.
+            </p>
+          </div>
+        )
+      ) : viewMode === "skills" ? (
+        galleryScope === "mine" && canAccessMyGallery ? (
+          <SkillsView
+            key="skills"
+            ownerUserId={ownerUserId}
+            collections={(folders ?? []).map((folder) => ({
+              _id: String(folder._id),
+              name: folder.name,
+              parentFolderId: folder.parentFolderId
+                ? String(folder.parentFolderId)
+                : undefined,
+            }))}
+            onSkillOpen={setSelectedSkillId}
+            selectedSkillId={selectedSkillId}
+            onImageLoad={markImageLoaded}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
+            <p
+              style={{
+                fontFamily: "var(--lm-font)",
+                fontSize: "11px",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.12em",
+                color: "var(--lm-text-tertiary)",
+              }}
+            >
+              SWITCH TO MY GALLERY TO BROWSE SKILLS.
+            </p>
+          </div>
+        )
+      ) : isLoading && homeShowGroups ? (
+        // The folders are up. Pieces outside them follow when they are found;
+        // most worlds have none, so no grey tiles promise any.
+        null
+      ) : isLoading ? (
+        <MasonryGrid
+          images={[]}
+          loading
+          compactColumns={false}
+          onImageSelect={handleImageSelect}
+          onImageLoad={markImageLoaded}
+        />
+      ) : hasImages || showGroupedChildStacks ? (
+        <>
+          {showGroupedChildStacks && (
+            <CollectionStackGroups
+              sections={groupedChildSections}
+              separated={hasImages}
+              renderGrid={(entries) => (
+                <MasonryGrid
+                  images={entries}
+                  compactColumns={false}
+                  onImageSelect={handleImageSelect}
+                  onImageLoad={markImageLoaded}
+                  onCollectionOpen={handleCardCollectionOpen}
+                  onStorybookOpen={openStorybook}
+                  zoom={gridZoom}
+                  selectedCollectionIds={selectedShelfIds}
+                  onReplaceCollectionSelection={
+                    canDeleteInCurrentView ? replaceShelfSelection : undefined
+                  }
+                />
+              )}
+            />
+          )}
+          {hasImages && homeShowGroups ? <h2 className="home-loose" data-grid>Other pieces</h2> : null}
+          {hasImages && (() => {
+          const renderMainGrid = (entries: typeof images, last = true) => (
+          <MasonryGrid
+            images={entries}
+            // The desktop expanded view is a full-screen opaque
+            // overlay, so nothing behind it is visible — re-flowing
+            // the grid into compact columns (and dimming every card)
+            // would relayout + repaint the whole mounted list for
+            // pixels no one sees, on the exact frame the overlay is
+            // trying to fade in.
+            compactColumns={false}
+            onImageSelect={handleImageSelect}
+            onImageLoad={markImageLoaded}
+            canDelete={canDeleteInCurrentView}
+            deletingImageId={deletingAssetId}
+            exitingImageIds={exitingAssetIds}
+            onDeleteImage={handleCardDelete}
+            selectable={canCuratePublic || canManageFoldersInCurrentView}
+            selectedAssetIds={selectedAssetIds}
+            onToggleAssetSelect={toggleAssetSelection}
+            onReplaceSelection={replaceAssetSelection}
+            selectedCollectionIds={selectedShelfIds}
+            onReplaceCollectionSelection={
+              canDeleteInCurrentView ? replaceShelfSelection : undefined
+            }
+            starrable={canManageFoldersInCurrentView}
+            onToggleStar={handleCardToggleStar}
+            draggableAssets={canManageFoldersInCurrentView}
+            onAssetDragStart={handleAssetDragStart}
+            collections={
+              canManageFoldersInCurrentView ? cardCollections : undefined
+            }
+            onMoveAssetToCollection={
+              canManageFoldersInCurrentView ? moveAssetToFolder : undefined
+            }
+            onCopyAssetToCollection={
+              canManageFoldersInCurrentView ? copyAssetToFolder : undefined
+            }
+            onRemoveAssetFromCollection={
+              canManageFoldersInCurrentView
+                ? removeAssetFromFolder
+                : undefined
+            }
+            onCreateCollection={
+              canManageFoldersInCurrentView ? createFolder : undefined
+            }
+            onRenameCollection={
+              canManageFoldersInCurrentView
+                ? handleRenameFolder
+                : undefined
+            }
+            // Owner-only: tag chips on card hover, click to remove.
+            onRemoveAssetTag={
+              canManageFoldersInCurrentView
+                ? handleCardRemoveTag
+                : undefined
+            }
+            // One click on hover drops the piece from whatever the
+            // grid is scoped to — "not relevant here".
+            onExcludeAssetFromView={
+              excludeScope ? excludeAssetFromCurrentView : undefined
+            }
+            excludeLabel={excludeScope?.label}
+            excludeFolderId={excludeScope?.folderId}
+            onStorybookOpen={openStorybook}
+            onCollectionOpen={handleCardCollectionOpen}
+            onAddAssetToMoodboard={
+              canManageFoldersInCurrentView ? addAssetToMoodboard : undefined
+            }
+            markedAssetIds={moodboardPick ? pickOnBoardIds : undefined}
+            markedLabel="On board"
+            showPublicBadge={galleryScope === "mine"}
+            eagerFirstRow={!shellOn || piecesView || Boolean(effectiveSelectedFolderId)}
+            beside={shellOn && breakpoint !== "phone" && activeCollectionFolder ? foldersBeside : undefined}
+            cleanCollection={Boolean(activeCollectionFolder)}
+            onEndReached={last ? loadNextGridPage : undefined}
+            zoom={gridZoom}
+          />
+          );
+          return similarView ? (
+            <SimilarGroups
+              ownerUserId={ownerUserId}
+              images={images}
+              clusters={similarView.clusters}
+              hashedCount={similarView.hashedCount}
+              world={similarWorld}
+              renderGrid={renderMainGrid}
+              onSelect={canManageFoldersInCurrentView ? replaceAssetSelection : undefined}
+            />
+          ) : renderMainGrid(images);
+          })()}
+        </>
+      ) : shellOn ? (
+        homeShowGroups ? null : (
+          <HomeEmpty
+            kind={searchSteps.length > 0 ? "search" : showSlugs.length > 0 || semanticMode?.kind === "similar" ? "filters" : effectiveSelectedFolderId ? "folder" : "gallery"}
+            search={searchSteps.join(", ")}
+            onClear={() => applyLocation({ route: currentRoute, ...(searchSteps.length > 0 ? { show: showSlugs } : {}) }, "click")}
+            onAdd={openAddModal}
+          />
+        )
+      ) : isNoMatches ? (
+        <div
+          className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in"
+          aria-live="polite"
+        >
+          <div
+            className="flex items-center justify-center mb-5"
+            style={{
+              width: "52px",
+              height: "52px",
+              border: "3px solid var(--lm-ink)",
+              backgroundColor:
+                "var(--lm-accent-dim)",
+              boxShadow: "0 0 16px rgba(255, 122, 100, 0.15)",
+              borderRadius: "12px",
+            }}
+          >
+            <SearchIcon
+              className="h-5 w-5"
+              style={{
+                color: "var(--lm-coral)",
+              }}
+            />
+          </div>
+          <h2
+            style={{
+              fontFamily: "var(--lm-font)",
+              fontSize: "16px",
+              fontWeight: 900,
+              textTransform: "uppercase",
+              letterSpacing: "0.18em",
+              color: "var(--lm-text-primary)",
+            }}
+          >
+            NO MATCHES FOUND
+          </h2>
+          <p
+            className="mt-2"
+            style={{
+              fontFamily: "var(--lm-font)",
+              fontSize: "11px",
+              textTransform: "uppercase",
+              letterSpacing: "0.10em",
+              color: "var(--lm-text-tertiary)",
+              maxWidth: "320px",
+              fontWeight: 500,
+            }}
+          >
+            ADJUST FILTERS OR SEARCH TERMS TO FIND
+            WHAT YOU ARE LOOKING FOR.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+            {effectiveSelectedFolderId && (
+              <span
+                className="lm-chip"
+                style={{ borderRadius: "12px" }}
+              >
+                {folderNameById.get(
+                  effectiveSelectedFolderId,
+                ) ?? "FOLDER"}
+              </span>
+            )}
+            {selectedModelName && (
+              <span
+                className="lm-chip"
+                style={{ borderRadius: "12px" }}
+              >
+                {selectedModelName}
+              </span>
+            )}
+            {selectedTags.length > 0 && (
+              <span
+                className="lm-chip"
+                style={{ borderRadius: "12px" }}
+              >
+                {selectedTags.length} TAG
+                {selectedTags.length > 1
+                  ? "S"
+                  : ""}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleClearFilters}
+            className="lm-btn-brutal mt-6"
+            style={{ borderRadius: "12px" }}
+          >
+            CLEAR ALL FILTERS
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
+          {/* Stacked frames with softer radius */}
+          <div className="relative mb-6 h-20 w-20">
+            <div
+              className="absolute inset-2 rotate-[-6deg]"
+              style={{
+                border: "2px solid var(--lm-border-strong)",
+                backgroundColor:
+                  "var(--lm-surface-1)",
+                borderRadius: "12px",
+              }}
+            />
+            <div
+              className="absolute inset-1 rotate-[3deg]"
+              style={{
+                border: "2px solid var(--lm-border-strong)",
+                backgroundColor:
+                  "var(--lm-surface-2)",
+                borderRadius: "12px",
+              }}
+            />
+            <div
+              className="absolute inset-0 flex items-center justify-center"
+              style={{
+                border: "3px solid var(--lm-ink)",
+                backgroundColor:
+                  "var(--lm-surface-3)",
+                boxShadow: "0 0 16px rgba(255, 122, 100, 0.15)",
+                borderRadius: "12px",
+              }}
+            >
+              <Plus
+                className="h-5 w-5"
+                style={{
+                  color: "var(--lm-coral)",
+                }}
+              />
+            </div>
+          </div>
+          <h2
+            style={{
+              fontFamily: "var(--lm-font)",
+              fontSize: "18px",
+              fontWeight: 900,
+              textTransform: "uppercase",
+              letterSpacing: "0.18em",
+              color: "var(--lm-text-primary)",
+            }}
+          >
+            START YOUR COLLECTION
+          </h2>
+          <p
+            className="mt-2"
+            style={{
+              fontFamily: "var(--lm-font)",
+              fontSize: "11px",
+              textTransform: "uppercase",
+              letterSpacing: "0.10em",
+              color: "var(--lm-text-tertiary)",
+              maxWidth: "360px",
+              fontWeight: 500,
+            }}
+          >
+            ADD YOUR FIRST REFERENCE IMAGE TO BEGIN
+            BUILDING YOUR CREATIVE LIBRARY.
+          </p>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="lm-btn-brutal mt-6"
+            style={{ borderRadius: "12px" }}
+          >
+            <Plus className="h-4 w-4" />
+            ADD IMAGE
+          </button>
+        </div>
+      )}
+    </main>
+  );
+
   return (
     <CoralToastProvider
-      contentLeft={sidebarCollapsed ? "var(--lm-sidebar-collapsed)" : "var(--lm-sidebar-width)"}
+      contentLeft={shellOn ? "var(--home-left, 0px)" : sidebarCollapsed ? "var(--lm-sidebar-collapsed)" : "var(--lm-sidebar-width)"}
       contentRight="0"
     >
     <AssetReviewControls
       ownerUserId={ownerUserId}
       enabled={canManageFoldersInCurrentView}
+      archiveReady={supportQueriesOn}
       selectedAssetIds={selectedAssetIdList}
       collectionDrop={
         excludeScope
@@ -6350,9 +7461,9 @@ export function GalleryDashboard({
       />
     )}
     <div
-      className="lm-brutal lm-grid-bg h-[100dvh] overflow-hidden"
-      data-pillar="creators"
-      style={{ backgroundColor: "var(--lm-surface-0)" }}
+      className={shellOn ? "home home-root" : "lm-brutal lm-grid-bg h-[100dvh] overflow-hidden"}
+      data-pillar={shellOn ? undefined : "creators"}
+      style={shellOn ? undefined : { backgroundColor: "var(--lm-surface-0)" }}
       onDragEnter={handleShellDragEnter}
       onDragOver={handleShellDragOver}
       onDragLeave={handleShellDragLeave}
@@ -6555,8 +7666,25 @@ export function GalleryDashboard({
         Skip to gallery
       </a>
 
+      {/* The new main page, or the page as it was. */}
+      {shellOn ? renderHome(mainContent) : null}
+      {shellOn ? (
+        <input
+          ref={collectionCoverInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          aria-label="Cover picture"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void uploadCollectionCover(file);
+          }}
+        />
+      ) : null}
+
       {/* Sidebar (desktop only) */}
-      {mountDesktop && (
+      {!shellOn && mountDesktop && (
       <div className="hidden md:block">
         <GallerySidebar
           collapsed={sidebarCollapsed}
@@ -6697,6 +7825,7 @@ export function GalleryDashboard({
       )}
 
       {/* Main content area (offset by sidebar) */}
+      {!shellOn && (
       <div
         className="flex h-full min-h-0 flex-col md-sidebar-offset"
         style={{
@@ -6704,22 +7833,7 @@ export function GalleryDashboard({
           transition: `margin-left var(--lm-duration-normal) ease-out`,
         }}
       >
-        {moodboardPick && ownerUserId && (
-          <MoodboardPickBar
-            ownerUserId={ownerUserId}
-            boardId={moodboardPick.board.id}
-            boardName={moodboardPick.board.name}
-            selectedIds={pickSelectedIds}
-            onBoardCount={moodboardPickDetail ? pickOnBoardIds.size : undefined}
-            selectableCount={pickSelectableIds.length}
-            onSelectAllVisible={() =>
-              setSelectedAssetIds((current) => new Set([...current, ...pickSelectableIds]))
-            }
-            onClearSelection={clearAssetSelection}
-            onAdded={finishMoodboardPick}
-            onCancel={finishMoodboardPick}
-          />
-        )}
+        {moodboardPickBar}
         <div className="flex min-h-0 flex-1">
           <div
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
@@ -6780,35 +7894,7 @@ export function GalleryDashboard({
                 onSimilarityChange={setSimilarity}
                 flattenStacks={flattenStacks}
                 onFlattenStacksChange={setFlattenStacks}
-                views={
-                  viewMode === "grid" && canManageFoldersInCurrentView
-                    ? {
-                        ownerUserId,
-                        presets: savedViews,
-                        includeSkills,
-                        onIncludeSkillsChange: setIncludeSkills,
-                        validFilterIds: validViewFilterIds,
-                        validFolderIds: validViewFolderIds,
-                        current: {
-                          selectedFilterIds: selectedTags as Id<"menuFilters">[],
-                          excludedFilterIds: excludedFilters as Id<"menuFilters">[],
-                          folderId: (effectiveSelectedFolderId || undefined) as Id<"folders"> | undefined,
-                          mediaKind: mediaKindPicked || undefined,
-                          onlyLiked: likedOnlyPicked,
-                          includeSkills,
-                          flattenStacks,
-                          sortOrder,
-                        },
-                        onApply: (filters) => {
-                          setSelectedTags(filters.selectedFilterIds); setExcludedFilters(filters.excludedFilterIds);
-                          setSelectedFolderId(filters.folderId ?? null); setMediaKind(filters.mediaKind ?? null);
-                          setLikedOnly(filters.onlyLiked); setIncludeSkills(filters.includeSkills);
-                          setFlattenStacks(filters.flattenStacks); changeSortOrder(filters.sortOrder);
-                          setSelectedModelName(null); setSearchSteps([]); setAssetSearchQuery(""); setSemanticMode(null);
-                        },
-                      }
-                    : undefined
-                }
+                views={viewMode === "grid" && canManageFoldersInCurrentView ? galleryViews : undefined}
                 onPublishAll={
                   viewMode !== "skills" && privateCountArgs
                     ? () => {
@@ -6968,650 +8054,12 @@ export function GalleryDashboard({
               </div>
             )}
 
-            <main
-              id="gallery-main-content"
-              className="relative min-w-0"
-            >
-              {!storybooksView && !bookmarksView && !extraTabView && breadcrumbSegments.length > 0 && (
-                <BrowseBreadcrumb
-                  segments={breadcrumbSegments}
-                  after={
-                    // A world with a public page: the signed-in owner's /w/<slug> is this vault.
-                    canManageFoldersInCurrentView && activeWorldRoot ? (
-                      <>
-                        {activeWorldRoot.slug && activeWorldRoot.showcased && (
-                          <WorldPitchLink path={`/w/${encodeURIComponent(activeWorldRoot.slug)}`} />
-                        )}
-                        {!activeWorldRoot.kind && (activeWorldKey || (activeWorldRoot.slug && activeWorldRoot.showcased)) && (
-                          <WorldSoundtrack
-                            key={activeWorldRoot._id}
-                            ownerUserId={ownerUserId}
-                            folderId={activeWorldRoot._id as Id<"folders">}
-                            hasPitch={Boolean(activeWorldRoot.slug && activeWorldRoot.showcased)}
-                          />
-                        )}
-                      </>
-                    ) : null
-                  }
-                  trailing={
-                    activeCollectionFolder ? (
-                      <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-                        <CopyLinkButton
-                          path={() => currentPath}
-                          label="Copy link"
-                          className="lm-quiet-action inline-flex items-center gap-1 border-none bg-transparent p-0"
-                          style={quietActionStyle}
-                        />
-                        {viewMode === "grid" && !activeSmartCollectionFilter && (!activeCollectionFolder.parentFolderId || styleBranchWithShelves) && !moodboardsViewActive && !activeWorldPanel && (
-                          <CollectionViewActions
-                            key={activeCollectionFolder._id}
-                            collectionName={activeCollectionFolder.name}
-                            childCount={
-                              collectionStackViewAvailable && !flattenStacks
-                                ? styleBranchWithShelves
-                                  ? (styleShelfStacks?.length ?? 0)
-                                  : activeChildCollectionCount
-                                : 0
-                            }
-                            expanded={collectionAssetsExpanded}
-                            // Collections are one level deep: a style branch
-                            // borrows its world's shelves and holds none.
-                            canCreateFolder={canManageFoldersInCurrentView && !styleBranchWithShelves}
-                            onExpandedChange={(expanded) =>
-                              setExpandedCollectionId(
-                                expanded ? activeCollectionFolder._id : null,
-                              )
-                            }
-                            onCreateFolder={createFolderInActiveCollection}
-                          />
-                        )}
-                        {viewMode === "grid" && !activeSmartCollectionFilter && canManageFoldersInCurrentView && !moodboardsViewActive && !activeWorldPanel && (
-                          <>
-                            <input
-                              ref={collectionCoverInputRef}
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                event.target.value = "";
-                                if (file) void uploadCollectionCover(file);
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                collectionCoverInputRef.current?.click()
-                              }
-                              disabled={collectionCoverBusy}
-                              title="Upload an image to use as this collection's thumbnail"
-                              className="lm-quiet-action border-none bg-transparent p-0"
-                              style={{
-                                ...quietActionStyle,
-                                cursor: collectionCoverBusy ? "default" : "pointer",
-                              }}
-                            >
-                              {collectionCoverBusy
-                                ? "Uploading…"
-                                : activeCollectionFolder.coverAssetId
-                                  ? "Replace thumbnail"
-                                  : "Upload thumbnail"}
-                            </button>
-                          </>
-                        )}
-                      </span>
-                    ) : undefined
-                  }
-                />
-              )}
-              {!storybooksView && !bookmarksView && !extraTabView &&
-                galleryScope === "mine" && canManageFoldersInCurrentView &&
-                ownerUserId && activeCollectionFolder && !srefsCollectionView &&
-                (viewMode === "grid" || viewMode === "collections") && (
-                <CollectionTabs
-                  key={`tabs-${activeCollectionFolder._id}`}
-                  ownerUserId={ownerUserId}
-                  collectionId={String(activeCollectionFolder._id)}
-                  includeChildren={!activeCollectionFolder.parentFolderId}
-                  showFolders={Boolean(foldersViewWorldId)}
-                  showWorldTabs={Boolean(activeWorldKey)}
-                  worldFolderId={activeWorldRoot ? String(activeWorldRoot._id) : undefined}
-                  stylesHref={activeWorldKey ? worldStylesPath(activeWorldKey) : undefined}
-                  reviewHref={directorReviewPath(activeWorldKey)}
-                  projectHref={activeWorldKey && activeWorldRoot?.project ? `/w/${encodeURIComponent(activeWorldKey)}/project` : undefined}
-                  always={browsingWorldFolder || Boolean(worldStyleScope?.atStyleBranch)}
-                  active={
-                    viewMode === "collections"
-                      ? "folders"
-                      : activeWorldPanel
-                        ? activeWorldPanel
-                        : moodboardsViewActive
-                          ? "moodboards"
-                          : "pieces"
-                  }
-                  onSelect={(tab) => {
-                    // The panel opens on its list; a half-done pick ends.
-                    setCollectionBoardToOpen(null);
-                    if (tab === "moodboards" && moodboardPick) {
-                      setMoodboardPick(null);
-                      clearAssetSelection();
-                    }
-                    setViewMode(tab === "folders" ? "collections" : "grid");
-                    setMoodboardsCollectionId(
-                      tab === "moodboards" ? activeCollectionFolder._id : null,
-                    );
-                    setWorldPanel(
-                      tab === "docs" || tab === "journal" || tab === "tasks" || tab === "queue"
-                        ? { collectionId: activeCollectionFolder._id, tab }
-                        : null,
-                    );
-                  }}
-                />
-              )}
-              {!storybooksView && !bookmarksView && !extraTabView &&
-                worldRootStripShown && supportQueriesOn && ownerUserId && activeWorldKey &&
-                viewMode === "grid" && !moodboardsViewActive && !activeWorldPanel && (
-                <WorldStylesStrip key={`styles-${activeWorldKey}`} ownerUserId={ownerUserId} worldKey={activeWorldKey} />
-              )}
-              {!storybooksView && !bookmarksView && !extraTabView &&
-                viewMode === "grid" && !moodboardsViewActive && !activeWorldPanel &&
-                // At a world root the styles strip above stands for it.
-                !worldRootStripShown &&
-                worldStyleScope && worldStyleScope.styles.length > 1 && (
-                <StyleScopeSwitcher
-                  styles={worldStyleScope.styles}
-                  activeStyleId={worldStyleScope.activeStyleId}
-                  onSelect={selectStyleScope}
-                />
-              )}
-              {activeMoodboardsTab && ownerUserId ? (
-                <MoodboardsTab
-                  ownerUserId={ownerUserId}
-                  folders={moodboardTabFolders}
-                  openBoardId={moodboardsTabBoardId}
-                  onOpenBoardChange={setMoodboardsTabBoardId}
-                  onOpenAsset={openMoodboardAsset}
-                  onChooseFromGallery={(board) => startMoodboardPick(board, null)}
-                />
-              ) : activeStoriesView && ownerUserId ? (
-                <StoriesView key={storyToOpen?._id ?? "stories"} ownerUserId={ownerUserId} initialStory={storyToOpen ?? undefined} openStoryId={storiesOpenId} onOpenStoryChange={setStoriesOpenId} collections={(folders ?? []).map((folder) => ({ _id: String(folder._id), name: folder.name, parentFolderId: folder.parentFolderId ? String(folder.parentFolderId) : undefined, kind: folder.kind }))} />
-              ) : motionView && ownerUserId ? (
-                <MotionView ownerUserId={ownerUserId} />
-              ) : cinematographyView && ownerUserId ? (
-                <SkillsView
-                  key="cinematography"
-                  section="cinematography"
-                  ownerUserId={ownerUserId}
-                  collections={(folders ?? []).map((folder) => ({
-                    _id: String(folder._id),
-                    name: folder.name,
-                    parentFolderId: folder.parentFolderId
-                      ? String(folder.parentFolderId)
-                      : undefined,
-                  }))}
-                  onSkillOpen={setSelectedSkillId}
-                  selectedSkillId={selectedSkillId}
-                  onImageLoad={markImageLoaded}
-                />
-              ) : bookmarksView ? (
-                <BookmarksView
-                  ownerUserId={ownerUserId ?? undefined}
-                  folders={(folders ?? []).map((folder) => ({
-                    _id: folder._id,
-                    name: folder.name,
-                    parentFolderId: folder.parentFolderId,
-                  }))}
-                  resolveEntryBadges={resolveEntryBadges}
-                  onImageSelect={handleImageSelect}
-                  selectedImageId={selectedImage?.id}
-                  onImageLoad={markImageLoaded}
-                />
-              ) : activeWorldPanel && activeWorldKey && ownerUserId && activeCollectionFolder ? (
-                activeWorldPanel === "docs" ? (
-                  <WorldInstructionsPanel
-                    key={`docs-${activeWorldKey}`}
-                    ownerUserId={ownerUserId}
-                    worldKey={activeWorldKey}
-                    worldName={activeWorldRoot?.name ?? activeCollectionFolder.name}
-                    onOpenRef={(ref) => void openWorldRef(ref)}
-                    onJump={(tab) => {
-                      setMoodboardsCollectionId(
-                        tab === "moodboards" ? activeCollectionFolder._id : null,
-                      );
-                      setWorldPanel(
-                        tab === "journal"
-                          ? { collectionId: activeCollectionFolder._id, tab }
-                          : null,
-                      );
-                    }}
-                  />
-                ) : activeWorldPanel === "queue" && activeWorldRoot ? (
-                  <WorldQueueTab
-                    key={`queue-${activeWorldKey}`}
-                    ownerUserId={ownerUserId}
-                    worldKey={activeWorldKey}
-                    worldName={activeWorldRoot.name}
-                  />
-                ) : activeWorldPanel === "tasks" && activeWorldRoot ? (
-                  <WorldTasksTab
-                    key={`tasks-${activeWorldKey}`}
-                    ownerUserId={ownerUserId}
-                    worldFolderId={activeWorldRoot._id as Id<"folders">}
-                    worldKey={activeWorldKey}
-                    worldName={activeWorldRoot.name}
-                  />
-                ) : (
-                  <WorldJournalTab
-                    key={`journal-${activeWorldKey}`}
-                    ownerUserId={ownerUserId}
-                    worldKey={activeWorldKey}
-                    worldName={activeWorldRoot?.name ?? activeCollectionFolder.name}
-                  />
-                )
-              ) : moodboardsViewActive && ownerUserId && activeCollectionFolder ? (
-                <MoodboardsView
-                  key={`${activeCollectionFolder._id}-${collectionBoardToOpen ?? "list"}`}
-                  initialBoardId={collectionBoardToOpen ?? undefined}
-                  onChooseFromGallery={(board) =>
-                    startMoodboardPick(board, String(activeCollectionFolder._id))
-                  }
-                  ownerUserId={ownerUserId}
-                  collection={{
-                    _id: String(activeCollectionFolder._id),
-                    name: activeCollectionFolder.name,
-                    parentFolderId: activeCollectionFolder.parentFolderId
-                      ? String(activeCollectionFolder.parentFolderId)
-                      : undefined,
-                    group: activeCollectionFolder.group,
-                  }}
-                  collections={moodboardWorldCollections}
-                  onBack={() => {
-                    setCollectionBoardToOpen(null);
-                    setMoodboardsCollectionId(null);
-                  }}
-                  onOpenAsset={openMoodboardAsset}
-                />
-              ) : srefsCollectionView && ownerUserId && activeCollectionFolder ? (
-                <MidjourneySrefsView key={activeCollectionFolder._id} ownerUserId={ownerUserId} folderId={activeCollectionFolder._id as Id<"folders">} />
-              ) : storybooksView ? (
-                <StorybooksView
-                  ownerUserId={ownerUserId}
-                  books={shelfBooks}
-                  selectedId={openStorybookId}
-                  onSelect={setOpenStorybookId}
-                  onCreate={createStorybook}
-                  onDropAssets={handleAssetsDropOnStorybook}
-                  // A frame opens the detail panel over the book, through the
-                  // address (/storybooks/<id>?asset=<id>).
-                  onOpenAsset={openStorybookAsset}
-                  suspended={Boolean(selectedImage)}
-                />
-              ) : viewMode === "collections" ? (
-                galleryScope === "mine" && canAccessMyGallery ? (
-                  <CollectionsGrid
-                    collections={
-                      foldersViewWorldId
-                        ? [
-                            ...collectionCards.filter(
-                              (card) => card.parentFolderId === foldersViewWorldId,
-                            ),
-                            // The world's storybooks, under their own group.
-                            ...(storybookChildrenByWorld.get(foldersViewWorldId) ?? []),
-                          ]
-                        : collectionCards
-                    }
-                    grouped={Boolean(foldersViewWorldId)}
-                    onOpenCollection={openCollectionFromCard}
-                    onRenameCollection={
-                      canManageFoldersInCurrentView
-                        ? handleRenameFolder
-                        : undefined
-                    }
-                    loading={collectionSummaries === undefined}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
-                    <p
-                      style={{
-                        fontFamily: "var(--lm-font)",
-                        fontSize: "11px",
-                        fontWeight: 600,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.12em",
-                        color: "var(--lm-text-tertiary)",
-                      }}
-                    >
-                      SWITCH TO MY GALLERY TO BROWSE COLLECTIONS.
-                    </p>
-                  </div>
-                )
-              ) : viewMode === "skills" ? (
-                galleryScope === "mine" && canAccessMyGallery ? (
-                  <SkillsView
-                    key="skills"
-                    ownerUserId={ownerUserId}
-                    collections={(folders ?? []).map((folder) => ({
-                      _id: String(folder._id),
-                      name: folder.name,
-                      parentFolderId: folder.parentFolderId
-                        ? String(folder.parentFolderId)
-                        : undefined,
-                    }))}
-                    onSkillOpen={setSelectedSkillId}
-                    selectedSkillId={selectedSkillId}
-                    onImageLoad={markImageLoaded}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
-                    <p
-                      style={{
-                        fontFamily: "var(--lm-font)",
-                        fontSize: "11px",
-                        fontWeight: 600,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.12em",
-                        color: "var(--lm-text-tertiary)",
-                      }}
-                    >
-                      SWITCH TO MY GALLERY TO BROWSE SKILLS.
-                    </p>
-                  </div>
-                )
-              ) : isLoading ? (
-                <MasonryGrid
-                  images={[]}
-                  loading
-                  compactColumns={false}
-                  onImageSelect={handleImageSelect}
-                  onImageLoad={markImageLoaded}
-                />
-              ) : hasImages || showGroupedChildStacks ? (
-                <>
-                  {showGroupedChildStacks && (
-                    <CollectionStackGroups
-                      sections={groupedChildSections}
-                      separated={hasImages}
-                      renderGrid={(entries) => (
-                        <MasonryGrid
-                          images={entries}
-                          compactColumns={false}
-                          onImageSelect={handleImageSelect}
-                          onImageLoad={markImageLoaded}
-                          onCollectionOpen={handleCardCollectionOpen}
-                          onStorybookOpen={openStorybook}
-                          zoom={gridZoom}
-                          selectedCollectionIds={selectedShelfIds}
-                          onReplaceCollectionSelection={
-                            canDeleteInCurrentView ? replaceShelfSelection : undefined
-                          }
-                        />
-                      )}
-                    />
-                  )}
-                  {hasImages && (() => {
-                  const renderMainGrid = (entries: typeof images, last = true) => (
-                  <MasonryGrid
-                    images={entries}
-                    // The desktop expanded view is a full-screen opaque
-                    // overlay, so nothing behind it is visible — re-flowing
-                    // the grid into compact columns (and dimming every card)
-                    // would relayout + repaint the whole mounted list for
-                    // pixels no one sees, on the exact frame the overlay is
-                    // trying to fade in.
-                    compactColumns={false}
-                    onImageSelect={handleImageSelect}
-                    onImageLoad={markImageLoaded}
-                    canDelete={canDeleteInCurrentView}
-                    deletingImageId={deletingAssetId}
-                    exitingImageIds={exitingAssetIds}
-                    onDeleteImage={handleCardDelete}
-                    selectable={canCuratePublic || canManageFoldersInCurrentView}
-                    selectedAssetIds={selectedAssetIds}
-                    onToggleAssetSelect={toggleAssetSelection}
-                    onReplaceSelection={replaceAssetSelection}
-                    selectedCollectionIds={selectedShelfIds}
-                    onReplaceCollectionSelection={
-                      canDeleteInCurrentView ? replaceShelfSelection : undefined
-                    }
-                    starrable={canManageFoldersInCurrentView}
-                    onToggleStar={handleCardToggleStar}
-                    draggableAssets={canManageFoldersInCurrentView}
-                    onAssetDragStart={handleAssetDragStart}
-                    collections={
-                      canManageFoldersInCurrentView ? cardCollections : undefined
-                    }
-                    onMoveAssetToCollection={
-                      canManageFoldersInCurrentView ? moveAssetToFolder : undefined
-                    }
-                    onCopyAssetToCollection={
-                      canManageFoldersInCurrentView ? copyAssetToFolder : undefined
-                    }
-                    onRemoveAssetFromCollection={
-                      canManageFoldersInCurrentView
-                        ? removeAssetFromFolder
-                        : undefined
-                    }
-                    onCreateCollection={
-                      canManageFoldersInCurrentView ? createFolder : undefined
-                    }
-                    onRenameCollection={
-                      canManageFoldersInCurrentView
-                        ? handleRenameFolder
-                        : undefined
-                    }
-                    // Owner-only: tag chips on card hover, click to remove.
-                    onRemoveAssetTag={
-                      canManageFoldersInCurrentView
-                        ? handleCardRemoveTag
-                        : undefined
-                    }
-                    // One click on hover drops the piece from whatever the
-                    // grid is scoped to — "not relevant here".
-                    onExcludeAssetFromView={
-                      excludeScope ? excludeAssetFromCurrentView : undefined
-                    }
-                    excludeLabel={excludeScope?.label}
-                    excludeFolderId={excludeScope?.folderId}
-                    onStorybookOpen={openStorybook}
-                    onCollectionOpen={handleCardCollectionOpen}
-                    onAddAssetToMoodboard={
-                      canManageFoldersInCurrentView ? addAssetToMoodboard : undefined
-                    }
-                    markedAssetIds={moodboardPick ? pickOnBoardIds : undefined}
-                    markedLabel="On board"
-                    showPublicBadge={galleryScope === "mine"}
-                    cleanCollection={Boolean(activeCollectionFolder)}
-                    onEndReached={last ? loadNextGridPage : undefined}
-                    zoom={gridZoom}
-                  />
-                  );
-                  return similarView ? (
-                    <SimilarGroups
-                      ownerUserId={ownerUserId}
-                      images={images}
-                      clusters={similarView.clusters}
-                      hashedCount={similarView.hashedCount}
-                      world={similarWorld}
-                      renderGrid={renderMainGrid}
-                      onSelect={canManageFoldersInCurrentView ? replaceAssetSelection : undefined}
-                    />
-                  ) : renderMainGrid(images);
-                  })()}
-                </>
-              ) : isNoMatches ? (
-                <div
-                  className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in"
-                  aria-live="polite"
-                >
-                  <div
-                    className="flex items-center justify-center mb-5"
-                    style={{
-                      width: "52px",
-                      height: "52px",
-                      border: "3px solid var(--lm-ink)",
-                      backgroundColor:
-                        "var(--lm-accent-dim)",
-                      boxShadow: "0 0 16px rgba(255, 122, 100, 0.15)",
-                      borderRadius: "12px",
-                    }}
-                  >
-                    <SearchIcon
-                      className="h-5 w-5"
-                      style={{
-                        color: "var(--lm-coral)",
-                      }}
-                    />
-                  </div>
-                  <h2
-                    style={{
-                      fontFamily: "var(--lm-font)",
-                      fontSize: "16px",
-                      fontWeight: 900,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.18em",
-                      color: "var(--lm-text-primary)",
-                    }}
-                  >
-                    NO MATCHES FOUND
-                  </h2>
-                  <p
-                    className="mt-2"
-                    style={{
-                      fontFamily: "var(--lm-font)",
-                      fontSize: "11px",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.10em",
-                      color: "var(--lm-text-tertiary)",
-                      maxWidth: "320px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    ADJUST FILTERS OR SEARCH TERMS TO FIND
-                    WHAT YOU ARE LOOKING FOR.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-                    {effectiveSelectedFolderId && (
-                      <span
-                        className="lm-chip"
-                        style={{ borderRadius: "12px" }}
-                      >
-                        {folderNameById.get(
-                          effectiveSelectedFolderId,
-                        ) ?? "FOLDER"}
-                      </span>
-                    )}
-                    {selectedModelName && (
-                      <span
-                        className="lm-chip"
-                        style={{ borderRadius: "12px" }}
-                      >
-                        {selectedModelName}
-                      </span>
-                    )}
-                    {selectedTags.length > 0 && (
-                      <span
-                        className="lm-chip"
-                        style={{ borderRadius: "12px" }}
-                      >
-                        {selectedTags.length} TAG
-                        {selectedTags.length > 1
-                          ? "S"
-                          : ""}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="lm-btn-brutal mt-6"
-                    style={{ borderRadius: "12px" }}
-                  >
-                    CLEAR ALL FILTERS
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center min-h-[50vh] px-8 py-12 text-center lm-animate-fade-in">
-                  {/* Stacked frames with softer radius */}
-                  <div className="relative mb-6 h-20 w-20">
-                    <div
-                      className="absolute inset-2 rotate-[-6deg]"
-                      style={{
-                        border: "2px solid var(--lm-border-strong)",
-                        backgroundColor:
-                          "var(--lm-surface-1)",
-                        borderRadius: "12px",
-                      }}
-                    />
-                    <div
-                      className="absolute inset-1 rotate-[3deg]"
-                      style={{
-                        border: "2px solid var(--lm-border-strong)",
-                        backgroundColor:
-                          "var(--lm-surface-2)",
-                        borderRadius: "12px",
-                      }}
-                    />
-                    <div
-                      className="absolute inset-0 flex items-center justify-center"
-                      style={{
-                        border: "3px solid var(--lm-ink)",
-                        backgroundColor:
-                          "var(--lm-surface-3)",
-                        boxShadow: "0 0 16px rgba(255, 122, 100, 0.15)",
-                        borderRadius: "12px",
-                      }}
-                    >
-                      <Plus
-                        className="h-5 w-5"
-                        style={{
-                          color: "var(--lm-coral)",
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <h2
-                    style={{
-                      fontFamily: "var(--lm-font)",
-                      fontSize: "18px",
-                      fontWeight: 900,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.18em",
-                      color: "var(--lm-text-primary)",
-                    }}
-                  >
-                    START YOUR COLLECTION
-                  </h2>
-                  <p
-                    className="mt-2"
-                    style={{
-                      fontFamily: "var(--lm-font)",
-                      fontSize: "11px",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.10em",
-                      color: "var(--lm-text-tertiary)",
-                      maxWidth: "360px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    ADD YOUR FIRST REFERENCE IMAGE TO BEGIN
-                    BUILDING YOUR CREATIVE LIBRARY.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openAddModal}
-                    className="lm-btn-brutal mt-6"
-                    style={{ borderRadius: "12px" }}
-                  >
-                    <Plus className="h-4 w-4" />
-                    ADD IMAGE
-                  </button>
-                </div>
-              )}
-            </main>
+            {mainContent}
           </div>
 
         </div>
       </div>
+      )}
 
       {/* Desktop expanded view — cardless: the image + details float directly
           on the dark canvas, no modal window. */}
@@ -7712,7 +8160,7 @@ export function GalleryDashboard({
       )}
 
       {/* Mobile bottom nav */}
-      {!selectedImage && mountPhone && (
+      {!shellOn && !selectedImage && mountPhone && (
         <MobileBottomNav
           onAddClick={openAddModal}
           onSearchClick={() => setBrowseSheetOpen(true)}
@@ -7728,7 +8176,7 @@ export function GalleryDashboard({
 
       {/* Phone: the browse sheet behind the Search tab. Rows go through the
           same routes the sidebar and the address bar use. */}
-      {mountPhone && canAccessMyGallery && galleryScope === "mine" && (
+      {!shellOn && mountPhone && canAccessMyGallery && galleryScope === "mine" && (
         <MobileBrowseSheet
           open={browseSheetOpen}
           onClose={() => setBrowseSheetOpen(false)}
@@ -7944,7 +8392,7 @@ export function GalleryDashboard({
                 title="Copy the selected IDs, one per line, to paste to an agent (⌘C)"
               >
                 {idsCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {idsCopied ? "COPIED" : "COPY IDS"}
+                {idsCopied ? "Copied" : "Copy IDs"}
               </button>
               {selectedAssetIds.size < allVisibleAssetIds.length && (
                 <button
@@ -7966,7 +8414,7 @@ export function GalleryDashboard({
                   }}
                   aria-label={`Select all ${allVisibleAssetIds.length} visible assets`}
                 >
-                  SELECT ALL ({allVisibleAssetIds.length})
+                  Select all ({allVisibleAssetIds.length})
                 </button>
               )}
               <button
@@ -7994,7 +8442,7 @@ export function GalleryDashboard({
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}
-                DOWNLOAD
+                Download
               </button>
               {canManageFoldersInCurrentView && (
                 <button
@@ -8034,7 +8482,7 @@ export function GalleryDashboard({
                   ) : (
                     <FolderPlus className="h-3.5 w-3.5" />
                   )}
-                  MOVE TO
+                  Move to
                 </button>
               )}
               {canManageFoldersInCurrentView && (
@@ -8064,7 +8512,7 @@ export function GalleryDashboard({
                   title="Add the selection to a moodboard"
                 >
                   <LayoutGrid className="h-3.5 w-3.5" />
-                  ADD TO MOODBOARD
+                  Add to moodboard
                 </button>
               )}
               {canManageFoldersInCurrentView && ([true, false] as const).map((isLiked) => (
@@ -8078,7 +8526,7 @@ export function GalleryDashboard({
                   aria-label={isLiked ? "Like selected assets" : "Unlike selected assets"}
                 >
                   {bulkLikeState === isLiked ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isLiked ? <Heart className="h-3.5 w-3.5" /> : <HeartOff className="h-3.5 w-3.5" />}
-                  {isLiked ? "LIKE SELECTED" : "UNLIKE SELECTED"}
+                  {isLiked ? "Like selected" : "Unlike selected"}
                 </button>
               ))}
               {canDeleteInCurrentView && (
@@ -8097,7 +8545,7 @@ export function GalleryDashboard({
                   aria-label="Delete selected assets"
                 >
                   {bulkDeleteProgress ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                  {bulkDeleteProgress ? `DELETING ${bulkDeleteProgress.completed}/${bulkDeleteProgress.total}` : "DELETE SELECTED"}
+                  {bulkDeleteProgress ? `Deleting ${bulkDeleteProgress.completed}/${bulkDeleteProgress.total}` : "Delete selected"}
                 </button>
               )}
               {canCuratePublic && (
@@ -8124,7 +8572,7 @@ export function GalleryDashboard({
                 ) : (
                   <Star className="h-3.5 w-3.5" />
                 )}
-                FEATURE
+                Feature
               </button>
               <button
                 type="button"
@@ -8147,7 +8595,7 @@ export function GalleryDashboard({
                 ) : (
                   <Eye className="h-3.5 w-3.5" />
                 )}
-                MAKE PUBLIC
+                Make public
               </button>
               <button
                 type="button"
@@ -8171,7 +8619,7 @@ export function GalleryDashboard({
                 ) : (
                   <EyeOff className="h-3.5 w-3.5" />
                 )}
-                MAKE PRIVATE
+                Make private
               </button>
               </>
               )}
@@ -8195,7 +8643,7 @@ export function GalleryDashboard({
                 aria-label="Clear selection"
               >
                 <X className="h-3.5 w-3.5" />
-                CLEAR
+                Clear
               </button>
             </div>
             {(bulkCurationError || bulkCurationStatus) && (
@@ -8221,7 +8669,7 @@ export function GalleryDashboard({
       )}
 
       {/* Desktop bottom dock — centered to content area */}
-      {mountDesktop && (
+      {!shellOn && mountDesktop && (
       <div
         // Below 1700px the bar centres in the room left of the Feedback pill
         // (bottom right, 152px with its margin), so the two never overlap.

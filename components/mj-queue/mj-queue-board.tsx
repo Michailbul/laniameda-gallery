@@ -473,6 +473,16 @@ function refTiles(item: Item) {
   return tiles;
 }
 
+/** A reference picture. Midjourney refuses some pictures outside its own site; those become a quiet tile, not a broken image. */
+function RefPicture({ sources, alt, code }: { sources: (string | null | undefined)[]; alt: string; code?: string | null }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const all = sources.filter((source): source is string => Boolean(source));
+  const src = all.find((source) => !failed.includes(source));
+  if (!src) return <span className="mjq-ref-code">{all.length ? "No preview" : code}</span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img key={src} src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed((was) => [...was, src])} />;
+}
+
 function PromptRow({ ownerUserId, item, index, run, copied, onCopy, onClearProfiles }: {
   ownerUserId: string; item: Item; index: number; run?: number; copied: boolean; onCopy: () => void;
   onClearProfiles?: () => void;
@@ -503,10 +513,7 @@ function PromptRow({ ownerUserId, item, index, run, copied, onCopy, onClearProfi
   return <li className={`mjq-item${done ? " is-done" : ""}`}>
     <div className="mjq-refs">
       {tiles.length ? tiles.map(({ ref, kind }, at) => <figure key={at} className="mjq-ref" title={ref.label ? `${kind}: ${ref.label}` : kind}>
-        {ref.thumbUrl || ref.url
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={ref.thumbUrl || ref.url} alt={ref.label ?? `${kind} reference`} loading="lazy" decoding="async" />
-          : <span className="mjq-ref-code">{ref.code}</span>}
+        <RefPicture sources={[ref.thumbUrl, ref.url]} alt={ref.label ?? `${kind} reference`} code={ref.code} />
         <figcaption>{kind}</figcaption>
       </figure>) : <div className="mjq-ref is-none">Words only</div>}
     </div>

@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   KIND_LABEL, LIST_COLORS, LIST_KEYS, SECTION_LABEL, ago, copyText, plural, reviewBase, shortDate,
-  type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewStyle, type ReviewVersion,
+  type ListKey, type Lists, type ReviewFeedback, type ReviewFolder, type ReviewVersion,
 } from "@/lib/review-client";
 import { Floating, usePopover } from "./Floating";
 import { Avatar, type Person } from "./people";
@@ -38,12 +38,26 @@ type StripProps = {
   onFilter: (filter: "approved" | "waiting" | "archived") => void;
   /** Who gets the round email, by first name. */
   recipients?: string[];
+  /** Counts up when "Throw away the next round" is picked in the round menu. */
+  discardSignal?: number;
 };
 
 const names = (list: string[]) =>
   list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 
-export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRound, onToast, hiddenStyles = [], saving, activeFilter, onFilter, recipients = [] }: StripProps) {
+/** Escape closes an open dialog, wherever the focus is. */
+function useEscape(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+}
+
+export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRound, onToast, hiddenStyles = [], saving, activeFilter, onFilter, recipients = [], discardSignal = 0 }: StripProps) {
   const publish = useMutation(api.review.publishDraft);
   const discard = useMutation(api.review.discardDraft);
   const makeCurrent = useMutation(api.review.setCurrentVersion);
@@ -55,6 +69,14 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
   const [notify, setNotify] = useState(true);
   // Update the round they see now, or send the draft as a new round.
   const [target, setTarget] = useState<"current" | "new">("new");
+  // The round menu asks for the throw-away dialog.
+  const [discardSeen, setDiscardSeen] = useState(discardSignal);
+  if (discardSignal !== discardSeen) {
+    setDiscardSeen(discardSignal);
+    if (shown?.isDraft) setDialog("discard");
+  }
+
+  useEscape(dialog !== null && !busy, () => setDialog(null));
 
   if (!shown || (shown.isCurrent && !shown.isDraft)) return null;
 
@@ -79,15 +101,13 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
     <>
       {shown.isDraft ? (
         <div className="rv-strip">
-          <span className="k">Next round · {shown.label}</span>
           <span className="rv-strip-sum">
             <button type="button" aria-pressed={activeFilter === "approved"} onClick={() => onFilter("approved")}>{sending} promoted</button>
             <button type="button" aria-pressed={activeFilter === "waiting"} onClick={() => onFilter("waiting")}>{waiting} private</button>
             <button type="button" aria-pressed={activeFilter === "archived"} onClick={() => onFilter("archived")}>Archive ({discarded})</button>
-            <span className="q">{saving ? "Saving…" : "1 Promote · 2 Drop"}</span>
+            {saving ? <span className="q">Saving…</span> : null}
           </span>
           <span className="acts">
-            <button type="button" className="rv-btn ghost" disabled={busy} onClick={() => setDialog("discard")}>Throw away</button>
             <button
               type="button"
               className="rv-btn accent"
@@ -105,8 +125,7 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
         </div>
       ) : (
         <div className="rv-strip">
-          <span className="k">Earlier round · {shown.label}</span>
-          <span>
+          <span className="rv-strip-sum">
             From {shown.publishedAt ? shortDate(shown.publishedAt) : "before"}. {sees(audience)} {current?.label ?? "another round"} now.
           </span>
           <span className="acts">
@@ -123,7 +142,7 @@ export function OwnerStrip({ slug, shown, current, audience, itemCount, onShowRo
       )}
 
       {dialog ? (
-        <div className="rv-dialog-back" onPointerDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
+        <div className="rv-dialog-back" onPointerDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
           <div className="rv-pop rv-dialog" role="dialog" aria-modal="true" style={{ position: "static" }}>
             {dialog === "send" ? (
               <>
@@ -232,7 +251,7 @@ type PanelProps = {
   people: Person[];
   reviewers: ReviewFeedback["reviewers"];
   audience: Audience;
-  stats: { likes: number; dislikes: number; commented: number; fresh: number; styleLikes: number; styleDislikes: number };
+  stats: { likes: number; dislikes: number; commented: number; fresh: number; };
   onlyTheirs: boolean;
   onOnlyTheirs: () => void;
   onMarkRead: () => void;
@@ -318,8 +337,7 @@ export function FeedbackPanel({ slug, people, reviewers, audience, stats, onlyTh
     window.location.assign(url.toString());
   };
 
-  const nothing = stats.likes + stats.dislikes + stats.commented + stats.styleLikes + stats.styleDislikes === 0;
-  const styleVotes = stats.styleLikes + stats.styleDislikes > 0;
+  const nothing = stats.likes + stats.dislikes + stats.commented === 0;
 
   return (
     <div className="rv-fbk">
@@ -341,11 +359,6 @@ export function FeedbackPanel({ slug, people, reviewers, audience, stats, onlyTh
           ) : (
             <>
               <b>{stats.likes}</b> {stats.likes === 1 ? "like" : "likes"} · <b>{stats.dislikes}</b> {stats.dislikes === 1 ? "dislike" : "dislikes"} · comments on <b>{stats.commented}</b> {stats.commented === 1 ? "frame" : "frames"}
-              {styleVotes ? (
-                <span className="sty">
-                  Styles: <b>{stats.styleLikes}</b> liked · <b>{stats.styleDislikes}</b> disliked
-                </span>
-              ) : null}
             </>
           )}
         </div>
@@ -424,7 +437,6 @@ type BulkProps = {
   itemIds: Id<"reviewItems">[];
   codes: string[];
   folders: ReviewFolder[];
-  styles: ReviewStyle[];
   shown?: ReviewVersion;
   current?: ReviewVersion;
   audience: Audience;
@@ -432,24 +444,22 @@ type BulkProps = {
   onToast: (text: string, error?: boolean) => void;
 };
 
-export function BulkOwnerTools({ slug, itemIds, codes, folders, styles, shown, current, audience, onDone, onToast }: BulkProps) {
+export function BulkOwnerTools({ slug, itemIds, codes, folders, shown, current, audience, onDone, onToast }: BulkProps) {
   const update = useMutation(api.review.updateItems);
   const remove = useMutation(api.review.removeItems);
   const [folderOpen, setFolderOpen, folderRef, folderPop] = usePopover();
-  const [styleOpen, setStyleOpen, styleRef, stylePop] = usePopover();
   const [kindOpen, setKindOpen, kindRef, kindPop] = usePopover();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const inDraft = Boolean(shown?.isDraft);
   const later = inDraft ? "" : ` ${sees(audience)} ${current?.label ?? "the current round"} unchanged until you send the next round.`;
 
-  const apply = async (patch: { folderId?: Id<"reviewFolders">; styleId?: Id<"worldStyles"> | null; stage?: "concept" | "final" | null }, label: string) => {
+  const apply = async (patch: { folderId?: Id<"reviewFolders">; stage?: "concept" | "final" | null }, label: string) => {
     setBusy(true);
     try {
       const result = await update({ slug, itemIds, ...patch });
       onToast(`${plural(result.changed, "frame")} ${label} in the next round (${result.draftLabel}).${later}`);
       setFolderOpen(false);
-      setStyleOpen(false);
       setKindOpen(false);
       onDone();
     } catch (error) {
@@ -492,21 +502,6 @@ export function BulkOwnerTools({ slug, itemIds, codes, folders, styles, shown, c
                   </button>
                 ))}
               </div>
-            ))}
-          </div>
-        </Floating>
-      ) : null}
-      <button type="button" ref={styleRef} className="rv-btn" onClick={() => setStyleOpen(!styleOpen)} aria-expanded={styleOpen}>
-        Change style
-      </button>
-      {styleOpen ? (
-        <Floating anchorRef={styleRef} popRef={stylePop} placement="top-center">
-          <div style={{ width: 260 }}>
-            <div className="rv-pop-h">Style</div>
-            {styles.map((row) => (
-              <button key={row.id} type="button" className="rv-opt" disabled={busy} onClick={() => void apply({ styleId: row.id }, `set to ${row.label}`)}>
-                {row.label}
-              </button>
             ))}
           </div>
         </Floating>
@@ -567,6 +562,7 @@ export function RemoveStyleDialog({ slug, style, shown, current, audience, onClo
   const removeStyle = useMutation(api.review.removeStyle);
   const [busy, setBusy] = useState(false);
   const inDraft = Boolean(shown?.isDraft);
+  useEscape(!busy, onClose);
   const run = async () => {
     setBusy(true);
     try {
@@ -589,7 +585,6 @@ export function RemoveStyleDialog({ slug, style, shown, current, audience, onClo
         aria-modal="true"
         aria-label={`Remove ${style.label}`}
         style={{ position: "static" }}
-        onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}
       >
         <h4>Remove {style.label}?</h4>
         <p>
