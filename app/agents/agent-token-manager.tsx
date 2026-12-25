@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowLeft,
   Check,
   Copy,
   KeyRound,
@@ -229,7 +231,11 @@ export function AgentTokenManager() {
   }
 
   return (
-    <main className="min-h-screen bg-[var(--paper)] px-4 py-6 text-[var(--text)] md:px-8">
+    <main className="lm-agents min-h-screen bg-[var(--paper)] px-4 py-6 text-[var(--text)] md:px-8">
+      {/* The new main page's top bar with the way back; hidden with the classic page. */}
+      <nav className="lm-agents-bar hidden" aria-label="Back">
+        <Link href="/" className="lm-agents-back"><ArrowLeft className="h-[15px] w-[15px]" aria-hidden />Gallery</Link>
+      </nav>
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
         <header className="flex flex-col gap-3 border-b border-[var(--line)] pb-4 md:flex-row md:items-end md:justify-between">
           <div>

@@ -229,6 +229,21 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
             )}
           </p>
           <div className="order-last flex w-full items-center gap-2 md:order-none md:ml-auto md:w-auto">
+            <span className="lpb-filter shrink-0">
+              <select aria-label="Status" value={status} data-set={status !== "active" || undefined}
+                onChange={(event) => setStatus(event.target.value as StatusFilter)}>
+                {STATUS_FILTERS.map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.label}{list ? ` (${statusCount(entry.id)})` : ""}</option>
+                ))}
+              </select>
+              <select aria-label="Platform" value={platform} data-set={platform !== "all" || undefined}
+                onChange={(event) => setPlatform(event.target.value as PlatformFilter)}>
+                {PLATFORM_FILTERS.map((entry) => {
+                  const count = entry.id === "all" ? platformAll : platformCounts[entry.id] ?? 0;
+                  return <option key={entry.id} value={entry.id}>{entry.id === "all" ? "All platforms" : entry.label}{list ? ` (${count})` : ""}</option>;
+                })}
+              </select>
+            </span>
             <label className="lpb-search min-w-0 flex-1 md:w-[320px] md:flex-none">
               <Search size={14} aria-hidden style={{ color: "var(--lm-text-tertiary)", flexShrink: 0 }} />
               <input ref={search} value={query} onChange={(event) => setQuery(event.target.value)}
@@ -244,35 +259,6 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
           </div>
         </div>
       </header>
-
-      <div className="px-3 pt-4 md:px-6">
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-4">
-          <nav aria-label="Status" className="lpb-scroll min-w-0">
-            <div className="lpb-seg">
-              {STATUS_FILTERS.map((entry) => (
-                <button key={entry.id} type="button" data-on={status === entry.id || undefined} aria-pressed={status === entry.id}
-                  onClick={() => setStatus(entry.id)}>
-                  {entry.id !== "active" ? <span className="lpb-state" data-s={entry.id} aria-hidden /> : null}
-                  {entry.label}<span className="lpb-n">{list ? statusCount(entry.id) : "–"}</span>
-                </button>
-              ))}
-            </div>
-          </nav>
-          <span className="lpb-rule hidden lg:block" aria-hidden />
-          <nav aria-label="Platform" className="lpb-scroll min-w-0 flex-1">
-            {PLATFORM_FILTERS.map((entry) => {
-              const count = entry.id === "all" ? platformAll : platformCounts[entry.id] ?? 0;
-              return (
-                <button key={entry.id} type="button" className="lpb-pill" data-on={platform === entry.id || undefined}
-                  data-zero={(list && !count) || undefined} aria-pressed={platform === entry.id}
-                  onClick={() => setPlatform(platform === entry.id && entry.id !== "all" ? "all" : entry.id)}>
-                  {entry.label}<span className="lpb-n">{list ? count : "–"}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </div>
 
       <section className="px-3 pt-6 md:px-6">
         {list === undefined ? <Skeleton /> : shown.length === 0 ? (

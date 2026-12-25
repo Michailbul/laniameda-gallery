@@ -40,6 +40,11 @@ const usableWidth = (width: number | undefined): width is number =>
  *  next rendition up costs twice the bytes and twice the decoded memory. */
 export const GRID_MAX_DENSITY = 2;
 
+/** A thumb this close to the pixels a tile needs stands in for the original: a
+ *  538 px portrait thumb on a 290 px tile at 2x is 72 KB and 7% soft, its
+ *  original 7 MB. Without this the browser takes the original. */
+const THUMB_COVERS = 0.6;
+
 /** The screen's pixel density, or 1 where there is no screen (server, tests). */
 const screenDensity = (): number => {
   if (typeof window === "undefined") return 1;
@@ -86,7 +91,13 @@ export const buildGridImageAttrs = (
   };
   for (const variant of source.variants ?? []) push(variant.url, variant.width);
   push(source.thumbSrc, source.thumbWidth);
-  push(source.fullSrc, source.fullWidth);
+  const needed = usableWidth(tileWidth)
+    ? tileWidth * Math.min(density ?? screenDensity(), GRID_MAX_DENSITY)
+    : undefined;
+  const widest = Math.max(0, ...candidates.map((candidate) => candidate.width));
+  const thumbStandsIn = kind === "image" && needed !== undefined && widest < needed && widest >= needed * THUMB_COVERS;
+  if (thumbStandsIn && candidates.length === 1) return { src: candidates[0]!.url, sizes };
+  if (!thumbStandsIn) push(source.fullSrc, source.fullWidth);
   if (candidates.length < 2) {
     return { src: source.src, sizes };
   }

@@ -22,7 +22,6 @@ type Props = {
   mediaBase: string;
   people: Map<string, Person>;
   onFrame: (assetId: string, comment: boolean, version?: string) => void;
-  onStyle: (styleId: string) => void;
   onRound: (versionId: string) => void;
 };
 
@@ -43,7 +42,7 @@ const lineOf = (note: Note) => {
   }
 };
 
-export function Bell({ slug, mediaBase, people, onFrame, onStyle, onRound }: Props) {
+export function Bell({ slug, mediaBase, people, onFrame, onRound }: Props) {
   const data = useQuery(api.review.notifications, { slug });
   const markSeen = useMutation(api.review.markNotificationsSeen);
   const [open, setOpen, anchorRef, popRef] = usePopover();
@@ -79,8 +78,6 @@ export function Bell({ slug, mediaBase, people, onFrame, onStyle, onRound }: Pro
     if (note.type === "comment" || note.type === "verdict") {
       const first = note.frames[0];
       if (first) onFrame(first.assetId, note.type === "comment", note.version);
-    } else if (note.type === "style_verdict" && note.styleId) {
-      onStyle(note.styleId);
     } else if (note.type === "round" && note.versionId) {
       onRound(note.versionId);
     }
@@ -113,7 +110,7 @@ export function Bell({ slug, mediaBase, people, onFrame, onStyle, onRound }: Pro
           {items.map((note) => {
             const person = personOf(people, note.who);
             const fresh = note.at > litSince;
-            const clickable = note.type !== "visit";
+            const clickable = note.type !== "visit" && note.type !== "style_verdict";
             const Row = clickable ? "button" : "div";
             return (
               <Row

@@ -5,16 +5,20 @@
  * that state is written to the address bar and read from it again, so a view
  * can be refreshed, linked, pasted by an agent and walked with back/forward.
  *
- *   /                                   Everything
+ *   /                                   Home: the worlds and collections, then the newest pieces
+ *   /pieces                             every piece, no walls above the grid
  *   /collections                        the Collections landing
  *   /w/<worldKey|rootId>                a world or plain root collection
  *   /w/<world>/<shelfId>                one shelf, style branch or storybook of it
+ *   /w/<world>/pieces                   every piece of the world, folders opened up
  *   /w/<world>/instructions             the world's docs (HUMAN / AGENT view)
  *   /w/<world>/journal | tasks | queue | moodboards | folders
  *   /queue[?thread=thr-…]               the Midjourney queue, every world (app/queue)
  *   /storybooks[/<id>]  /moodboards[/<id>]  /stories[/<id>]  /skills[/<id>]
  *   /bookmarks  /motion  /cinematography
  *   ?asset=<id>                         the detail panel, over any of the above
+ *   ?q=<words>&q=<words>                the search, one q per step (grid views)
+ *   ?show=characters,videos,liked       the filters that are on (grid views)
  *
  * Client-safe: no server imports. The agent routes use galleryPageUrl for the
  * `url` field they return.
@@ -24,12 +28,17 @@ export const GALLERY_ORIGIN = "https://gallery.laniameda.com";
 
 /** The query parameter that opens one piece in the detail panel. */
 export const ASSET_PARAM = "asset";
+/** One per search step: ?q=red+dress&q=no+cars. */
+export const SEARCH_PARAM = "q";
+/** The filters that are on, by slug: ?show=inspirations,videos. */
+export const SHOW_PARAM = "show";
 
-export const WORLD_TABS = ["instructions", "journal", "tasks", "queue", "moodboards", "folders"] as const;
+export const WORLD_TABS = ["pieces", "instructions", "journal", "tasks", "queue", "moodboards", "folders"] as const;
 export type WorldTab = (typeof WORLD_TABS)[number];
 
 export type GalleryRoute =
   | { kind: "home" }
+  | { kind: "pieces" }
   | { kind: "collections" }
   | { kind: "world"; world: string; shelf?: string; tab?: WorldTab }
   | { kind: "storybooks"; id?: string }
@@ -40,7 +49,13 @@ export type GalleryRoute =
   | { kind: "motion" }
   | { kind: "cinematography" };
 
-export type GalleryLocation = { route: GalleryRoute; asset?: string };
+/** What narrows a grid view: search steps and filter slugs. */
+export type GalleryNarrowing = { q?: string[]; show?: string[] };
+export type GalleryLocation = { route: GalleryRoute; asset?: string } & GalleryNarrowing;
+
+/** The filter's name in the address: "Live action" is live-action. */
+export const filterSlug = (label: string) =>
+  label.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
 
 const SECTIONS = ["storybooks", "moodboards", "stories", "skills"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -74,12 +89,16 @@ export function parseGalleryRoute(pathname: string, search = ""): GalleryLocatio
   const assetParam = params.get(ASSET_PARAM);
   const asset = assetParam ? bareId(assetParam) || undefined : undefined;
   const route = routeFromSegments(parts);
-  return route ? { route, asset } : null;
+  if (!route) return null;
+  const q = params.getAll(SEARCH_PARAM).map((step) => step.trim()).filter(Boolean);
+  const show = (params.get(SHOW_PARAM) ?? "").split(",").map((slug) => slug.trim()).filter(Boolean);
+  return { route, asset, q: q.length > 0 ? q : undefined, show: show.length > 0 ? show : undefined };
 }
 
 function routeFromSegments(parts: string[]): GalleryRoute | null {
   if (parts.length === 0) return { kind: "home" };
   const [head, second, third] = parts;
+  if (head === "pieces" && parts.length === 1) return { kind: "pieces" };
   if (head === "collections" && parts.length === 1) return { kind: "collections" };
   if (head === "w" && second && parts.length <= 3) {
     const world = bareId(second);
@@ -99,16 +118,23 @@ function routeFromSegments(parts: string[]): GalleryRoute | null {
   return null;
 }
 
-/** The path (and `?asset=` query) for a route. */
-export function galleryRoutePath(route: GalleryRoute, asset?: string | null): string {
+/** The path (with its `?asset=`, `?q=` and `?show=`) for a route. */
+export function galleryRoutePath(route: GalleryRoute, asset?: string | null, narrowing: GalleryNarrowing = {}): string {
+  const query = [
+    ...(asset ? [`${ASSET_PARAM}=${segment(asset)}`] : []),
+    ...(narrowing.show?.length ? [`${SHOW_PARAM}=${narrowing.show.map(encodeURIComponent).join(",")}`] : []),
+    ...(narrowing.q ?? []).map((step) => `${SEARCH_PARAM}=${encodeURIComponent(step).replace(/%20/g, "+")}`),
+  ];
   const path = pathFor(route);
-  return asset ? `${path}?${ASSET_PARAM}=${segment(asset)}` : path;
+  return query.length > 0 ? `${path}?${query.join("&")}` : path;
 }
 
 function pathFor(route: GalleryRoute): string {
   switch (route.kind) {
     case "home":
       return "/";
+    case "pieces":
+      return "/pieces";
     case "collections":
       return "/collections";
     case "world": {
@@ -206,6 +232,8 @@ export function galleryRouteTitle(route: GalleryRoute, names: { world?: string; 
   switch (route.kind) {
     case "home":
       return "Main Gallery · Laniameda";
+    case "pieces":
+      return join("All pieces");
     case "collections":
       return join("Collections");
     case "world": {

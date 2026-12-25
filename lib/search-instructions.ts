@@ -173,12 +173,13 @@ export const splitSearchSteps = (text: string, folders: SearchFolder[] = []): st
     }
     const [wanted, ...unwanted] = clause.split(INLINE_NEGATION);
     const place = findPlace(tokensOf(wanted ?? ""), aliases);
-    if (place && place.rest.length > 0) {
-      // "interiors in dear annete": where to look, then what to look for.
-      steps.push(`in ${place.folder.name}`, place.rest.join(" "));
-    } else if (wanted?.trim()) {
-      steps.push(wanted.trim());
-    }
+    // "interiors in dear annete": where to look, then what to look for.
+    if (place && place.rest.length > 0) steps.push(`in ${place.folder.name}`);
+    const words = place && place.rest.length > 0 ? place.rest.join(" ") : wanted?.trim();
+    // "only videos foggy forest": each part can be seen and taken off alone.
+    const lead = words ? leadingFilter(tokensOf(words)) : undefined;
+    if (lead) steps.push(`only ${lead.entry.label.toLowerCase()}`, lead.rest.join(" "));
+    else if (words) steps.push(words);
     for (const phrase of unwanted) {
       if (phrase.trim()) steps.push(`no ${phrase.trim()}`);
     }

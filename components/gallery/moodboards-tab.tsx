@@ -56,7 +56,8 @@ function FilterRow({ label, children }: { label: string; children: ReactNode }) 
   return <div className="grid min-w-0 gap-1.5 md:grid-cols-[88px_minmax(0,1fr)] md:items-center md:gap-3">
     <Micro color="var(--lm-text-ghost)">{label}</Micro>
     {/* Chips scroll sideways on a phone instead of widening the page. */}
-    <div className="-mx-4 flex min-w-0 gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden"
+    <div data-chip-row
+        className="-mx-4 flex min-w-0 gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden"
       role="group" aria-label={label}>
       {children}
     </div>

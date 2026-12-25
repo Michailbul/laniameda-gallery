@@ -40,6 +40,18 @@ describe("grid image srcset", () => {
     expect(attrs.srcSet).toBe(`${thumb} 640w, ${full} 1280w`);
   });
 
+  test("a thumb close to the pixels a 2x tile needs keeps the original out", () => {
+    const portrait = {
+      src: thumb,
+      variants: [{ url: "https://r2.example/v/a-480.webp", width: 480 }],
+      thumbSrc: thumb, thumbWidth: 538, fullSrc: full, fullWidth: 1648,
+    };
+    expect(buildGridImageAttrs(portrait, 290, "image", 2).srcSet).toBe(`https://r2.example/v/a-480.webp 480w, ${thumb} 538w`);
+    expect(buildGridImageAttrs({ ...portrait, variants: [] }, 290, "image", 2)).toEqual({ src: thumb, sizes: "290px" });
+    // Too soft for the tile: the original stays on offer.
+    expect(buildGridImageAttrs(portrait, 600, "image", 2).srcSet).toContain(`${full} 1648w`);
+  });
+
   test("no srcset without two distinct renditions of known width", () => {
     expect(buildGridImageAttrs({ src: full, fullSrc: full, fullWidth: 1280 }).srcSet).toBeUndefined();
     expect(buildGridImageAttrs({ src: full, thumbSrc: full, thumbWidth: 1280, fullSrc: full, fullWidth: 1280 }).srcSet).toBeUndefined();
