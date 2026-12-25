@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.55.0 (25 Dec 2026)
+
+- **Daily Style & Collection Spotlight on Midjourney:** Once per Prague calendar day, surfaces a random style, moodboard, or collection card in the bottom-right corner of `midjourney.com` drawn from the last **45 days (1.5 months)**, with a **10% chance** to resurface an archived or older (>45-day) look when available. Includes cover thumbnails, one-click **Use in bar** (appends `--profile` / `--sref` flags without submitting), **Open gallery / folder**, **Another** reroll, and **Hide for today** (collapses to a compact `Daily style` pill).
+
 ## 0.54.9 (25 Dec 2026)
 
 - **Stop unexpected Midjourney folder redirects:** **Auto-open folder** is now opt-in (off by default) and never pulls you out of a Midjourney folder you are already working in when browsing threads or on auto-next after sending a prompt. The `↗ MJ: <Folder>` pill still jumps on click whenever you want.
