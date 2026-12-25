@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import core from "../extension/mj-daily-spotlight-core.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
