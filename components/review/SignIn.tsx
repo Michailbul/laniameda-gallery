@@ -41,8 +41,6 @@ type Props = {
   people: Door[];
   /** Came through their personal link: only their door, already picked. */
   invited?: Door & { code: string };
-  /** The part of the review to open once signed in ("s=fantasies"). */
-  next?: string;
 };
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
@@ -63,14 +61,8 @@ const loadGsi = () =>
     script.addEventListener("error", () => reject(new Error("Google sign-in did not load.")), { once: true });
   });
 
-export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, people, invited, next }: Props) {
+export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, people, invited }: Props) {
   const buttonRef = useRef<HTMLDivElement>(null);
-  // Read at the moment of leaving, so Google's callback stays the same function.
-  const nextRef = useRef(next);
-  useEffect(() => { nextRef.current = next; }, [next]);
-  const openReview = useCallback(() => {
-    window.location.replace(`${window.location.pathname}${nextRef.current ? `?${nextRef.current}` : ""}`);
-  }, []);
   const [refused, setRefused] = useState<string | null>(denied ? `${denied.email ?? "This account"} has no access to this review.` : null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +90,7 @@ export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, peo
       });
       const data = (await result.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (result.ok && data?.ok) {
-        openReview();
+        window.location.replace(window.location.pathname);
         return;
       }
       if (result.status === 403) setRefused(data?.error ?? "This account has no access to this review.");
@@ -107,7 +99,7 @@ export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, peo
       setError("Sign-in did not work. Check the connection and try again.");
     }
     setBusy(false);
-  }, [invited?.code, openReview]);
+  }, [invited?.code]);
 
   useEffect(() => {
     if (!clientId) return;
@@ -147,7 +139,7 @@ export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, peo
       const result = await fetch(`${reviewBase()}/api/auth/guest`, { method: "POST", credentials: "same-origin" });
       const data = (await result.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (result.ok && data?.ok) {
-        openReview();
+        window.location.replace(window.location.pathname);
         return;
       }
       setError(data?.error ?? "Could not open the review. Try again.");
@@ -160,7 +152,7 @@ export function SignIn({ title, clientId, denied, invite, isDev, openSignIn, peo
   const devAs = async (as: "director" | "producer" | "owner") => {
     if (as === "owner") await fetch("/api/auth/dev-login", { method: "POST" }).catch(() => null);
     await fetch(`${reviewBase()}/api/dev-as`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as }) }).catch(() => null);
-    openReview();
+    window.location.replace(window.location.pathname);
   };
 
   const inviteMessage =

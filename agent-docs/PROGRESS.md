@@ -2,21 +2,12 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-12-24
+Last updated: 2026-12-06
 
 ---
 
 ## ✔ Shipped
 
-### 2026-12-24 — CASSANDRA opens on its own scene (branch `feat/cassandra-film-hero`)
-- The plain address shows a seven-second loop of the roof terrace edge to edge,
-  the title CASANDRA standing in its sky behind the antennas with birds passing
-  in front, a menu and "Explore her stories". The button raises the sea: signed
-  out it carries the sign-in card, signed in it floods the screen and draws off
-  to show the review. Links into the review skip the scene.
-- Server HTML and CSS paint the whole picture and its entrance; the moving part
-  (plain WebGL and SVG, no library) loads after that. Other projects keep the card.
-- Spec and how to change it: `agent-docs/features/film-hero/README.md`.
 ### 2026-12-06 — Swipe: the daily run (branch `feat/swipe-daily`)
 - A Today card on top of /swipe: three stops and a reward. New saves (every
   save since 6 Dec waits until answered, 30 a day), Pick one (the frames of
