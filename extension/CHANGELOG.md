@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.54.9 (25 Dec 2026)
+
+- **Stop unexpected Midjourney folder redirects:** **Auto-open folder** is now opt-in (off by default) and never pulls you out of a Midjourney folder you are already working in when browsing threads or on auto-next after sending a prompt. The `↗ MJ: <Folder>` pill still jumps on click whenever you want.
+- **Grow (`⌥X`) preserves your active Midjourney folder:** Queuing prompts from Grow binds the new thread to the Midjourney folder you are currently in (instead of falling back to another world's folder such as Cars), and clicking **Open queue** opens that new thread directly.
+- **Writer models updated (Fable 5.2, Opus 5.6, Gemini 4 Neon):** Added **Gemini 4 Neon** (`google/gemini-4-neon`, vision-capable) on Cloud · fal and Cloud · Pika across Grow, Describe, Quick Edit, MJ Queue chat and Image Edit, and upgraded Cloud · Pika's Fable to **Fable 5.2** and Haiku to **Haiku 5.5** alongside Opus 5.6 / Fable 5.2 on This Mac and Cloud · fal.
+
+## 0.54.8.4 (24 Dec 2026, local)
+
+- **Default all-random mode (`RND`):** Random now defaults to `RND` (any profile, any moodboard, any combination across all worlds), weighted toward 1–2 profiles + 1 moodboard (~64%) with smaller odds for single-kind mixes and bigger profile+moodboard stacks.
+- **All worlds pool:** Rerun random and Queue `Random mix` can draw across all active profiles and synced moodboards without requiring a single world first.
+
+## 0.54.8.3 (24 Dec 2026, local)
+
+- **MJ Queue chat writer picker:** Replaced the static writer label in the MJ Queue thread chat header with an interactive dropdown (`This Mac`, `Cloud · fal`, `Cloud · Pika`, all models), synced with Grow, Describe, Quick Edit and MJ settings.
+- **Local Mac agent one-click fallback:** When Cloud · Pika or Cloud · fal fails in MJ Queue chat, Grow, Describe, or Quick Edit, the error bar now offers **This Mac** (local agent) alongside the other cloud provider.
+
+## 0.54.8.2 (23 Dec 2026, local)
+
+- Random recognizes AIZEK as The End of Eternity. When a world has no synced board of its own, Random can use its matching “World · MB+P” gallery preset with a registered profile.
+
+## 0.54.8.1 (23 Dec 2026, local)
+
+- Includes the Comet and Midjourney folder fixes for random moodboards, current parameter chips, keyboard shortcuts and duplicate installs alongside the 0.54.8 writer update.
+
 ## 0.54.8 (22 Dec 2026)
 
 - Writer (Grow, Describe, quick edit): Opus and Sonnet are now Opus 5.6 and Sonnet 5.6 on this Mac and on Cloud · fal. Cloud · Pika stays on 5.5 until Pika lists 5.6. The writer bridge is 1.7.0.

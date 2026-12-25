@@ -30,11 +30,38 @@ function seeded(seed: number) {
 }
 const pool = { profiles: ["p1", "p2", "p3", "p4", "n9iqix8"], boards: ["m1", "m2", "m3"], names: {} };
 
-describe("random levels: MB · P · MB+P · WILD, one click cycles", () => {
+describe("random levels: RND · MB · P · MB+P · WILD, one click cycles", () => {
   test("the levels and the cycle", () => {
-    expect(R.LEVELS.map((l) => l.label)).toEqual(["MB", "P", "MB+P", "WILD"]);
-    expect(["mb", "p", "mix", "wild"].map(R.nextLevel)).toEqual(["p", "mix", "wild", "mb"]);
-    expect(R.levelOf("nonsense")).toBe("mix");
+    expect(R.LEVELS.map((l) => l.label)).toEqual(["RND", "MB", "P", "MB+P", "WILD"]);
+    expect(["random", "mb", "p", "mix", "wild"].map(R.nextLevel)).toEqual(["mb", "p", "mix", "wild", "random"]);
+    expect(R.levelOf("nonsense")).toBe("random");
+  });
+
+  test("RND default: any combination, weighted toward 1–2 profiles + 1 moodboard, smaller tail for bigger stacks", () => {
+    const rng = seeded(42);
+    let sweetSpot = 0;
+    let bigStack = 0;
+    let sawZeroBoards = false;
+    let sawZeroProfiles = false;
+    let sawThreeAndTwo = false;
+    const N = 2000;
+    for (let i = 0; i < N; i += 1) {
+      const mix = R.mixAt(pool, { level: "random", rng });
+      expect(mix.codes.length).toBeGreaterThanOrEqual(1);
+      expect(mix.profiles.length).toBeLessThanOrEqual(3);
+      expect(mix.boards.length).toBeLessThanOrEqual(2);
+      expect(mix.codes).not.toContain("n9iqix8");
+      if ((mix.profiles.length === 1 || mix.profiles.length === 2) && mix.boards.length === 1) sweetSpot += 1;
+      if (mix.profiles.length === 3 || mix.boards.length === 2) bigStack += 1;
+      if (mix.boards.length === 0) sawZeroBoards = true;
+      if (mix.profiles.length === 0) sawZeroProfiles = true;
+      if (mix.profiles.length === 3 && mix.boards.length === 2) sawThreeAndTwo = true;
+    }
+    expect(sweetSpot / N).toBeGreaterThan(0.55);
+    expect(bigStack / N).toBeGreaterThan(0.10);
+    expect(bigStack / N).toBeLessThan(0.30);
+    expect(sweetSpot).toBeGreaterThan(bigStack * 2);
+    expect(sawZeroBoards && sawZeroProfiles && sawThreeAndTwo).toBe(true);
   });
 
   test("MB: one random moodboard, the prompt's own profiles stay", () => {
@@ -95,7 +122,7 @@ describe("locks: locked codes ride in every mix, the rest is random", () => {
 
   test("settings: locks per world, unlock with an empty list", () => {
     let settings = R.randomSettings(null);
-    expect(settings).toEqual({ level: "mix", locks: {} });
+    expect(settings).toEqual({ level: "random", locks: {} });
     settings = R.withLocks(settings, "dear-annete", ["p1", "m1", "n9iqix8"]);
     expect(R.locksOf(settings, "dear-annete")).toEqual(["p1", "m1"]);
     expect(R.locksOf(settings, "andromeda")).toEqual([]);

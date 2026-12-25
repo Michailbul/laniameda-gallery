@@ -157,6 +157,7 @@ Write like this:
       { key: "sonnet", short: "S", name: "Sonnet 5.6", vision: true, local: true, hint: "Better taste, a few seconds slower." },
       { key: "opus", short: "O", name: "Opus 5.6", vision: true, local: true, hint: "The strongest writer. Slowest and dearest." },
       { key: "fable", short: "F", name: "Fable 5.2", vision: true, local: true, hint: "Claude's most capable model." },
+      { key: "gemini", short: "GN", name: "Gemini 4 Neon", vision: true, local: false, hint: "Google's Gemini 4 Neon. Reads pictures (Cloud · fal & Pika)." },
       { key: "deepseek", short: "DS", name: "DeepSeek V4.1", vision: false, local: false, hint: "Text only: quick edits. Grow and Describe use Haiku with it." },
     ],
   };

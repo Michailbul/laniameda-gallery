@@ -29,7 +29,7 @@
     view: "stgMjqView", batch: "stgMjqBatch", scope: "stgMjqScope2", // was stgMjqScope (default open); new key so everyone starts on All
     collapsed: "stgMjqCollapsed", lastSend: "stgMjqLastSend", variantCount: "stgMjqVariantCount",
     autoNext: "stgMjqAutoNext", // read by mj-queue.js on the page too
-    autoFolder: "stgMjqAutoFolder", // auto-navigate Midjourney tab to the thread's target folder
+    autoFolder: "stgMjqAutoFolderOptIn", // opt-in auto-navigate Midjourney tab to the thread's target folder (off by default)
     pins: "stgMjqPins", // sync
   };
   // New prompts from agents (MCP queue_mj_prompts) show within 30 seconds; focusing
@@ -85,7 +85,7 @@
     variantCount: 4,
     random: { level: "mix", locks: {} },
     autoNext: true,
-    autoFolder: true,
+    autoFolder: false,
     navigatingFolder: "",
     folderEditor: null,
     savingFolder: false,
@@ -107,7 +107,7 @@
     runFilter: {},
     rerun: null,
     rerunning: false,
-    chat: { busy: "", drafts: {}, showAll: {}, error: "", errorFor: "", offer: null, retryId: "", writer: "" },
+    chat: { busy: "", drafts: {}, showAll: {}, error: "", errorFor: "", offer: null, offers: [], retryId: "", writer: "", writerStatus: null },
   };
 
   const space = (value) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
@@ -1065,7 +1065,7 @@
   const expanded = new Set();
   const activeItem = () => state.items.find((item) => item.id === state.activeId) || null;
 
-  async function inject(item, { quietRender = false } = {}) {
+  async function inject(item, { quietRender = false, allowAutoFolder = true } = {}) {
     await readTab();
     if (!state.tab.onMidjourney) {
       const folder = targetFolderOf(item.batchKey || state.batchKey);
@@ -1074,7 +1074,7 @@
       return false;
     }
     const target = targetFolderOf(item.batchKey || state.batchKey);
-    if (target && H().shouldAutoNavigateFolder({
+    if (allowAutoFolder && target && H().shouldAutoNavigateFolder({
       autoFolder: state.autoFolder,
       onMidjourney: state.tab.onMidjourney,
       currentFolderId: state.tab.folderId,
@@ -1109,7 +1109,7 @@
 
   // The next prompt to send in a thread (the open one unless named), skipping
   // the one just sent. Answers with the thread's count for the page's note.
-  async function injectNext({ batchKey = "", sentId = "", skippedId = "", exclude = [] } = {}) {
+  async function injectNext({ batchKey = "", sentId = "", skippedId = "", exclude = [], fromAutoNext = false } = {}) {
     const key = batchKey || state.batchKey;
     if (!key) return { ok: false, error: "Open a thread in the MJ Queue panel first." };
     for (const [id, status] of [[sentId, "sent"], [skippedId, "skipped"]]) {
@@ -1131,7 +1131,7 @@
       render();
       return { ok: true, done: true, sent: counts.sent, total: counts.all };
     }
-    const ok = await inject(next);
+    const ok = await inject(next, { allowAutoFolder: !fromAutoNext });
     return ok ? { ok: true, sent: counts.sent, total: counts.all } : { ok: false, error: state.message || "Not put in the bar." };
   }
 
@@ -2768,16 +2768,40 @@
     chips.appendChild(addSelect);
     const R = globalScope.SaveToGalleryRandomize;
     const poolLook = lookOf().filter((entry) => entry.kind === "moodboard" || entry.kind === "profile");
-    if (R && poolLook.length) {
-      const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", () => {
+    if (R) {
+      const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", async () => {
         const pool = {
           profiles: poolLook.filter((entry) => entry.kind === "profile").map((entry) => entry.code),
           boards: poolLook.filter((entry) => entry.kind === "moodboard").map((entry) => entry.code),
           names: Object.fromEntries(poolLook.map((entry) => [entry.code, entry.name])),
         };
-        const world = state.batches.find((batch) => batch.batchKey === state.batchKey)?.worldKey || "";
+        const batchKey = state.batchKey;
+        const world = state.batches.find((batch) => batch.batchKey === batchKey)?.worldKey || "";
+        const level = R.levelOf(state.random.level);
+        // In all-random mode (or when the thread has no world/boards), pull all
+        // active profiles and synced moodboards across worlds.
+        if (level === "random" || (!world && (!pool.boards.length || !pool.profiles.length))) {
+          randBtn.disabled = true;
+          const allWorlds = await listMoodboards("");
+          const worlds = Array.isArray(allWorlds?.worlds) ? allWorlds.worlds : [];
+          const fetched = await Promise.all(worlds.map((w) => listMoodboards(w.key)));
+          randBtn.disabled = false;
+          if (batchKey !== state.batchKey || !randBtn.isConnected) return;
+          for (const listed of fetched) {
+            if (!listed?.ok) continue;
+            const part = H().poolFromMoodboards(listed, { includeOtherProfiles: true });
+            for (const code of part.profiles) if (!pool.profiles.includes(code)) { pool.profiles.push(code); pool.names[code] = part.names[code] || code; }
+            for (const code of part.boards) if (!pool.boards.includes(code) && !pool.profiles.includes(code)) { pool.boards.push(code); pool.names[code] = part.names[code] || code; }
+          }
+        } else if (world && !pool.boards.length && state.random.level !== "p") {
+          randBtn.disabled = true;
+          const listed = await listMoodboards(world);
+          randBtn.disabled = false;
+          if (batchKey !== state.batchKey || !randBtn.isConnected) return;
+          if (listed?.ok) pool.boards = H().poolFromMoodboards(listed).boards;
+        }
         const mix = R.mixAt(pool, {
-          level: R.levelOf(state.random.level),
+          level,
           locks: R.locksOf(state.random, world),
           current: activeCodes,
           avoid: R.signature(activeCodes),
@@ -3158,7 +3182,26 @@
     head.append(el("span", "mjq-chat-title", "Chat"), el("span", "mjq-chat-count", messages.length ? String(messages.length) : ""));
     if (thread?.waiting) head.appendChild(el("span", "mjq-chat-waiting", `${thread.waiting} waiting`));
     head.appendChild(el("span", "mjq-grow"));
-    head.appendChild(el("span", "mjq-chat-writer", state.chat.writer || ""));
+    const writerChoice = globalScope.SaveToGalleryWriterChoice;
+    if (writerChoice) {
+      const picker = el("select", "mjq-chat-writer-select");
+      picker.setAttribute("aria-label", "Writer: where it runs and on which model");
+      const status = state.chat.writerStatus || { mode: "local", model: "haiku" };
+      writerChoice.fill(picker, status);
+      const down = status.mode === "local" && status.up === false;
+      picker.classList.toggle("mjq-chat-writer-select--down", down);
+      picker.title = down
+        ? "The local writer on this Mac is not running: pick Cloud · fal or Cloud · Pika, or start the bridge (extension-writer/install.sh)."
+        : `Writer: ${state.chat.writer || writerChoice.label(status.mode, status.model)}. Choose This Mac (local agent), Cloud · fal, or Cloud · Pika.`;
+      picker.disabled = state.chat.busy === state.batchKey;
+      picker.addEventListener("change", () => {
+        const picked = writerChoice.parse(picker.value);
+        void setWriterChoice(picked);
+      });
+      head.appendChild(picker);
+    } else {
+      head.appendChild(el("span", "mjq-chat-writer", state.chat.writer || ""));
+    }
     box.appendChild(head);
 
     const all = state.chat.showAll[state.batchKey];
@@ -3208,8 +3251,8 @@
     if (state.chat.error && state.chat.errorFor === state.batchKey) {
       const err = el("div", "mjq-chat-error");
       err.appendChild(el("span", "", state.chat.error));
-      if (state.chat.offer) {
-        const offer = state.chat.offer;
+      const offers = state.chat.offers?.length ? state.chat.offers : (state.chat.offer ? [state.chat.offer] : []);
+      for (const offer of offers) {
         err.appendChild(button(offer.label, "mjq-btn--small mjq-chat-offer", () => sendChat({ messageId: state.chat.retryId, mode: offer.mode, model: offer.model })));
       }
       if (state.chat.retryId) err.appendChild(button("Retry", "mjq-btn--small mjq-btn--ghost", () => sendChat({ messageId: state.chat.retryId })));
@@ -3248,6 +3291,7 @@
     state.chat.busy = batchKey;
     state.chat.error = "";
     state.chat.offer = null;
+    state.chat.offers = [];
     if (!messageId) {
       // Shown at once; the reread brings the stored one.
       const thread = threadState();
@@ -3271,6 +3315,7 @@
       state.chat.error = String(res.error || "The writer failed.").slice(0, 220);
       state.chat.errorFor = batchKey;
       state.chat.offer = res.offer || null;
+      state.chat.offers = Array.isArray(res.offers) && res.offers.length ? res.offers : (res.offer ? [res.offer] : []);
       state.chat.retryId = res.messageId || messageId || "";
       if (res.stage === "post" && body) state.chat.drafts = { ...state.chat.drafts, [batchKey]: body };
     } else {
@@ -3282,16 +3327,34 @@
     render();
   }
 
-  async function readWriter() {
+  async function setWriterChoice(picked) {
     const res = await new Promise((resolve) => {
       try {
-        chrome.runtime.sendMessage({ action: "writer" }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
+        chrome.runtime.sendMessage({ action: "writer", do: "set", mode: picked.mode, model: picked.model, fresh: true }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
+      } catch {
+        resolve(null);
+      }
+    });
+    if (res?.ok) {
+      state.chat.writerStatus = res;
+      state.chat.writer = String(res.label || "");
+      render();
+    }
+  }
+
+  async function readWriter(fresh = false) {
+    const res = await new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ action: "writer", fresh }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
       } catch {
         resolve(null);
       }
     });
     const label = res?.ok ? String(res.label || "") : "";
-    if (label !== state.chat.writer) {
+    const prev = state.chat.writerStatus;
+    const changed = label !== state.chat.writer || prev?.mode !== res?.mode || prev?.model !== res?.model || prev?.up !== res?.up;
+    if (res?.ok) state.chat.writerStatus = res;
+    if (changed) {
       state.chat.writer = label;
       render();
     }
@@ -3351,7 +3414,7 @@
     autoBox.type = "checkbox";
     autoBox.checked = state.autoFolder;
     autoBox.addEventListener("change", () => setAutoFolder(autoBox.checked));
-    autoToggle.title = "Automatically navigate Midjourney to this thread's target folder when opening the thread or putting a prompt in the bar.";
+    autoToggle.title = "Off by default so Midjourney stays in the folder you are working in. Turn on to auto-jump on Put in bar / Next (never switches away from another open folder on browse or auto-next).";
     autoToggle.append(autoBox, el("span", "", "Auto-open folder"));
     row.appendChild(autoToggle);
     wrap.appendChild(row);
@@ -3643,7 +3706,7 @@
     } else if (message.action === "mjQueueNext") {
       // ⌥⇧N / ⌥⇧S / after a send / the pill on the page. With reply, answer once the prompt
       // is in the bar so the page can show the thread's count.
-      const run = injectNext({ batchKey: message.batchKey || "", sentId: message.sentId || "", skippedId: message.skippedId || "", exclude: message.exclude || [] });
+      const run = injectNext({ batchKey: message.batchKey || "", sentId: message.sentId || "", skippedId: message.skippedId || "", exclude: message.exclude || [], fromAutoNext: Boolean(message.fromAutoNext) });
       if (!message.reply) return false;
       run.then((res) => sendResponse({ handled: true, ...res }));
       return true;
@@ -3707,6 +3770,9 @@
       state.pins = normalizePins(changes[KEYS.pins].newValue);
       render();
     }
+    if (area === "sync" && (changes.writerMode || changes.writerModel)) {
+      void readWriter(true);
+    }
   });
 
   // The layout follows the panel's width.
@@ -3753,7 +3819,7 @@
   chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext, KEYS.autoFolder, "stgRandom"], (stored) => {
     state.random = globalScope.SaveToGalleryRandomize.randomSettings(stored?.stgRandom);
     state.autoNext = stored?.[KEYS.autoNext] !== false;
-    state.autoFolder = stored?.[KEYS.autoFolder] !== false;
+    state.autoFolder = stored?.[KEYS.autoFolder] === true;
     state.variantCount = H().clampCount(stored?.[KEYS.variantCount] || 4);
     state.view = stored?.[KEYS.view] === "thread" ? "thread" : "threads";
     state.batchKey = String(stored?.[KEYS.batch] || "");

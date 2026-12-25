@@ -17,6 +17,8 @@ describe("writer models: one default for every tool", () => {
     }
     expect(WRITER_MODELS.opus.local).toBe("claude-opus-5-6");
     expect(WRITER_MODELS.fable.local).toBe("claude-fable-5-2");
+    expect(WRITER_MODELS.gemini.local).toBeUndefined();
+    expect(WRITER_MODELS.gemini.vision).toBe(true);
     expect(WRITER_MODELS.deepseek.local).toBeUndefined();
     expect(writerModelList().map((m) => m.key)).toEqual([...WRITER_MODEL_KEYS]);
   });
@@ -29,15 +31,20 @@ describe("writer models: one default for every tool", () => {
       expect(writerRoutes(key, "pika").length).toBeGreaterThan(0);
       expect(writerRoutes(key)).toBe(WRITER_MODELS[key].routes);
     }
-    expect(cloudModelLabel("haiku", "pika")).toBe("Haiku 4.5");
+    expect(cloudModelLabel("haiku", "pika")).toBe("Haiku 5.5");
     expect(cloudModelLabel("haiku", "fal")).toBe("Haiku 5.5");
-    expect(writerModelList()[0]!.cloud).toEqual({ fal: "Haiku 5.5", pika: "Haiku 4.5" });
+    expect(cloudModelLabel("fable", "pika")).toBe("Fable 5.2");
+    expect(cloudModelLabel("gemini", "fal")).toBe("Gemini 4 Neon");
+    expect(cloudModelLabel("gemini", "pika")).toBe("Gemini 4 Neon");
+    expect(writerModelList()[0]!.cloud).toEqual({ fal: "Haiku 5.5", pika: "Haiku 5.5" });
   });
 
   test("unknown or missing picks Haiku; a picture never goes to a text-only model", () => {
     expect(pickWriterModel(undefined, false)).toEqual({ model: "haiku" });
     expect(pickWriterModel("gpt", true)).toEqual({ model: "haiku" });
     expect(pickWriterModel("opus", true)).toEqual({ model: "opus" });
+    expect(pickWriterModel("fable", true)).toEqual({ model: "fable" });
+    expect(pickWriterModel("gemini", true)).toEqual({ model: "gemini" });
     expect(pickWriterModel("deepseek", false)).toEqual({ model: "deepseek" });
     const swapped = pickWriterModel("deepseek", true);
     expect(swapped.model).toBe("haiku");

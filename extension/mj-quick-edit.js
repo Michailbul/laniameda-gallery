@@ -19,7 +19,7 @@
   const choice = () => globalScope.SaveToGalleryWriterChoice;
   const SHOT_MODES = ["off", "auto", "random"];
   const SHOT_SHORT = { off: "SHOTS OFF", auto: "SHOTS", random: "SHOTS ⚄" };
-  const MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "deepseek"];
+  const MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "gemini", "deepseek"];
   const settings = { world: "none", model: "haiku", mode: "local", prompts: {}, shots: { mode: "auto", from: "", fromName: "" } };
 
   function extensionAlive() {
@@ -351,16 +351,18 @@
     if (!res?.ok) {
       // The chosen writer failed: say so and offer the other place as one click. Never switch by itself.
       setLine(esc(res?.error || "Could not edit."), "err");
-      if (res?.offer) {
-        pendingOffer = { ...res.offer, instruction };
+      const offers = Array.isArray(res?.offers) && res.offers.length ? res.offers : (res?.offer ? [res.offer] : []);
+      pendingOffers = offers.map((item) => ({ ...item, instruction }));
+      pendingOffers.forEach((item, idx) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "offer";
         button.dataset.act = "offer";
-        button.textContent = res.offer.label;
+        button.dataset.idx = String(idx);
+        button.textContent = item.label;
         button.title = "Switch the writer there (the default for every tool) and run this edit again";
         line.append(button);
-      }
+      });
       return;
     }
     if (!target) target = runTarget;
@@ -420,7 +422,7 @@
     input.focus();
   });
   // This Mac → Cloud · fal → Cloud · Pika. DeepSeek has no Mac run, so the Mac takes Haiku.
-  let pendingOffer = null;
+  let pendingOffers = [];
   function setWhere(mode, model = settings.model) {
     settings.mode = mode;
     settings.model = mode === "local" && !choice()?.runsOn("local", model) ? "haiku" : model;
@@ -453,11 +455,14 @@
   line.addEventListener("click", (event) => {
     const act = event.target?.dataset?.act;
     if (act === "undo") doUndo();
-    if (act === "offer" && pendingOffer) {
-      const offer = pendingOffer;
-      pendingOffer = null;
-      setWhere(offer.mode, offer.model);
-      void run(offer.instruction);
+    if (act === "offer" && pendingOffers.length) {
+      const idx = Number(event.target?.dataset?.idx || 0);
+      const offer = pendingOffers[idx] || pendingOffers[0];
+      pendingOffers = [];
+      if (offer) {
+        setWhere(offer.mode, offer.model);
+        void run(offer.instruction);
+      }
     }
     if (act === "bar" && target?.kind === "page") {
       const area = findTextarea();

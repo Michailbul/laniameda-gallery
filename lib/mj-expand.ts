@@ -121,13 +121,13 @@ export const EXPAND_BASE_RULES = `You write Midjourney V8.2 prompts for an art d
 How the look is kept:
 - Codes and parameters (--sref, --profile, --ar, --stylize …) carry most of a look. They are added to your prompts for you, unchanged, except retired versions below 8.2 (8.1, 7 and older become --v 8.2; --v 8.2, --v 9 and --niji 8+ stay as written). Never write a parameter, a URL or a "--" flag.
 - Read the source prompt as three kinds of words:
-  WORLD WORDS name the genre, the era and the kind of world ("a dark Gothic old town", "dark art deco city"). Keep them word for word in every prompt, attached to the new subject or place. Never drop one, never swap in a synonym.
+  WORLD WORDS name the genre, era and setting. Keep them word for word only where the requested view shows them. "Dark art deco city" belongs in a city view. It need not appear in a portrait.
   STYLE WORDS name the medium or look (an opening sentence such as "Dark art deco animation frame, a hand-painted background.") and the film, lens and light (closing sentences such as "Shot on 35mm colour negative film."). Any artist, book, film or studio the source names as its look is part of its style words ("Painted concept art for Jack Vance's The Dying Earth, in the manner of Moebius and Philippe Druillet"). Copy the style words exactly, names included, unless the art director asks for another style.
   SUBJECT WORDS name what this one frame shows: its subject, its room, its action. They are content. Keep them only where the new frame still shows that thing: a close-up of a pot does not open with "apartment interior", a street outside is not "an interior".
-- A look fades when its world and style words rotate. Repeat them; vary only the subject.
+- Repeat the visual treatment across the set. Decide separately what belongs in each picture.
 - If the source prompt is short and plain, the codes carry the look: keep your prompts short and plain too, in the same voice and about the same length. Do not add style adjectives it did not have.
 - If there is no source prompt, open every prompt with one identical sentence that names the medium and rendering you see (film stock or render, paint, line, grain, palette), then the content.
-- Reuse the source prompt's own nouns for materials, architecture and world details. Keep identical describing words for a person or place only when the move asks for multiple views of that exact subject or place (Angles, Close-ups, Sheet, Location); for stories and standalone scenes, do not force recurring characters or locations across prompts.
+- Reuse the source's own nouns for materials, architecture and world details only where visible. Keep identical describing words for a person or place only when the move asks for multiple views of that exact subject or place (Angles, Close-ups, Sheet, Location). For stories and standalone scenes, do not force recurring characters or locations across prompts.
 - Standalone scenes, never one multi-prompt story: Midjourney starts every prompt from scratch and drifts characters, faces, clothes and locations across jobs. Do not write multiple prompts trying to tell one continuous story; invent separate, unconnected standalone scenes that share only this look and world.
 
 How Midjourney V8.2 reads:
@@ -158,6 +158,7 @@ ${SHOT_SCALE_RULES}`;
  * trim it.
  */
 export const GROW_LOCK = `GROW RULES THAT ALWAYS HOLD (they outrank anything above):
+- Decide what the requested picture shows before applying any style lock. STYLE is how it is rendered. If a sentence mixes rendering with a place, prop, action or composition, extract just the rendering. Keep scene details in individual PROMPTs only where visible and relevant. For example, keep a vaulted ceiling in views of the hall, omit it from an isolated object study. This takes priority over verbatim copying.
 - The style is locked. The source prompt's style words (the medium, the look, the palette, and any artist, book, film or studio it names as its look) are copied exactly, names included, unless the art director asks for another style. The rule against real names covers only words you add, never the source's own style words.
 - Write the style once, on the STYLE line. Each PROMPT is the content only, without the style words: the gallery puts the style back on every prompt, at the start of some and at the end of others.
 - Each PROMPT opens with the shot: its size and angle in plain words ("Close-up of …", "Extreme close-up of …", "Medium shot of …", "Full shot of …", "Wide shot of …", "Low-angle wide of …"), then what that camera sees.
@@ -171,16 +172,20 @@ ${STANDALONE_VIEW_RULE}`;
 /** Grow's own system prompt, before the world's files and notes: what the extension shows and may replace. */
 export const EXPAND_SYSTEM_DEFAULT = `${EXPAND_BASE_RULES}\n\n${CINEMATIC_RULES_GENERAL}`;
 
-const ANSWER_FORM = (count: number, withLogline: boolean, withPlace = false) => [
+const SHEET_LOCK = `GROW CHARACTER SHEETS
+Write standalone Midjourney character sheets from the supplied picture. The sheet rules below override scene, camera and verbatim copying instructions in all earlier notes. Write only visual prose. The gallery handles codes, parameters and URLs.
+Use STYLE once for the shared rendering, including any named artistic influences from the source. Keep compatible wording exact. Split mixed phrases and carry over only the visual treatment. If there is no source text, read the treatment from the image. Check both STYLE and every PROMPT for stray scene details before answering.`;
+
+const ANSWER_FORM = (count: number, preset: ExpandPreset | null | undefined, sheet: boolean) => [
   "Answer in exactly this form and nothing else (no markdown, no notes):",
   "SET: two to five plain words naming this set",
-  "STYLE: the source prompt's style words, copied exactly, names included (no source prompt: the one style sentence you use for this set; a source with no style words: none)",
-  "STYLE CHANGED: no (yes only when the art director asked for another style)",
-  withLogline ? "LOGLINE: one sentence naming the shared mood or world of these unconnected scenes" : "",
-  withPlace ? "PLACE LINE: the fixed place sentence\nLIGHT LINE: the fixed light sentence" : "",
+  sheet ? "STYLE: rendering and light only, adapted for the plain sheet" : "STYLE: the source prompt's style words, copied exactly, names included (extract only rendering from mixed phrases, or infer it from the image if no prompt, or none if no style words)",
+  "STYLE CHANGED: no (write adapted if separating rendering from scene details, yes only if another style was requested)",
+  !sheet && preset?.key === "story" ? "LOGLINE: one sentence naming the shared mood or world of these unconnected scenes" : "",
+  !sheet && preset?.location ? "PLACE LINE: the fixed place sentence\nLIGHT LINE: the fixed light sentence" : "",
   `Then ${count} ${count === 1 ? "entry" : "entries"}, each as:`,
   "TITLE: three to six plain words naming the frame",
-  "PROMPT: the content only, opening with the shot, without the style words",
+  sheet ? "PROMPT: the two-view character sheet and character details, without the style words" : "PROMPT: the content only, opening with the shot, without the style words",
 ].filter(Boolean).join("\n");
 
 export type ExpandRef = { code?: string; url?: string; weight?: number };
@@ -362,15 +367,25 @@ export function cleanPrevious(previous: string[] | undefined) {
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
+/** A sheet can be requested by the move or in the idea box. A sheet used as input isn't the requested layout. */
+export function isSheetGrow(preset?: ExpandPreset | null, idea = "") {
+  if (preset?.key === "sheet") return true;
+  const ask = idea.trim();
+  if (/^sheets?[.!]?$/i.test(ask)) return true;
+  const match = CHARACTER_SHEET_ASK.exec(ask);
+  return !!match && !/\b(?:from|using|use|based on|in|no|without|not)\s+(?:(?:this|the|that|a|my|our|attached|existing)\s+)*$/i.test(ask.slice(0, match.index));
+}
+
 export function buildExpandMessages({ image, sourceWords, lookNote, preset, idea, count, system, rules, worldBrief, worldKey, attach, previous }: ExpandInput) {
-  const film = worldKey === "dear-annete";
+  const sheet = isSheetGrow(preset, idea);
+  const film = !sheet && worldKey === "dear-annete";
   const systemText = [
-    rules?.trim() || EXPAND_SYSTEM_DEFAULT,
-    GROW_LOCK,
-    CHARACTER_SHEET_RULES,
+    rules?.trim() || (sheet ? "" : EXPAND_SYSTEM_DEFAULT),
     film ? `${DEAR_ANNETE_CINEMATIC}\n\nThis is a Dear Annete frame: real cinematography comes first. Every prompt reads as a frame from a real film shot in a real old Gothic town.` : "",
     worldBrief?.trim() ?? "",
     system?.trim() ? `Project rules (his own notes for this world):\n${system.trim().slice(0, EXPAND_LIMITS.system)}` : "",
+    sheet ? SHEET_LOCK : GROW_LOCK,
+    CHARACTER_SHEET_RULES,
   ].filter(Boolean).join("\n\n");
 
   const lines: string[] = [];
@@ -378,20 +393,24 @@ export function buildExpandMessages({ image, sourceWords, lookNote, preset, idea
     ? `SOURCE PROMPT (the words that made this frame):\n${sourceWords.trim()}`
     : "There is no source prompt: read the look from the picture.");
   if (lookNote?.trim()) lines.push(`LOOK CARRIED BY CODES (added for you, do not write them): ${lookNote.trim()}`);
-  if (preset) lines.push(`THE MOVE: ${preset.label}.\n${preset.brief}`);
+  if (preset && (!sheet || preset.key === "sheet")) lines.push(`THE MOVE: ${preset.label}.\n${preset.brief}`);
   const note = ATTACH_NOTES[attach ?? "none"];
   if (note) lines.push(note);
   const past = cleanPrevious(previous);
-  if (past.length) {
+  if (past.length && sheet) {
+    lines.push(`PREVIOUS PROMPTS: use only relevant character details. Ignore settings, actions and layouts.\n${past.join("\n")}`);
+  } else if (past.length) {
     lines.push(`PREVIOUS PROMPTS (the art director's last ${past.length} Midjourney prompts, newest first): ${preset?.replay ? "rewrite each one as the move says" : "reuse their subjects, views and ideas, rewritten in the visual DNA of the source image (its words of style; its codes stay)"}. Their codes and parameters are not yours to write.\n${past.map((text, index) => `${index + 1}. ${text}`).join("\n")}`);
   }
-  if (idea?.trim()) lines.push(`${preset ? "ART DIRECTOR'S STEER (it outranks the move's defaults)" : "ART DIRECTOR'S IDEA"}: ${idea.trim()}${CHARACTER_SHEET_ASK.test(idea) && preset?.key !== "sheet" ? `\n${CHARACTER_SHEET_REMINDER}` : ""}`);
-  if (!preset) {
+  if (idea?.trim()) lines.push(`${preset ? "ART DIRECTOR'S STEER (it outranks the move's defaults)" : "ART DIRECTOR'S IDEA"}: ${idea.trim()}${sheet && preset?.key !== "sheet" ? `\n${CHARACTER_SHEET_REMINDER}` : ""}`);
+  if (sheet && preset?.key !== "sheet") {
+    lines.push("Keep the two-view layout and each character's appearance identical across takes. Vary only the standing pose and facial expression.");
+  } else if (!preset) {
     lines.push(count === 1
       ? "Write one prompt for that idea, in this frame's world and look."
       : `Write ${count} prompts for that idea, in this frame's world and look. If the idea names one picture, make ${count} distinct takes on it (another framing, another moment); if it names several, one prompt each.`);
   }
-  lines.push(ANSWER_FORM(count, preset?.key === "story", Boolean(preset?.location)));
+  lines.push(ANSWER_FORM(count, preset, sheet));
 
   const content: Part[] = [{ type: "image_url", image_url: { url: image } }, { type: "text", text: lines.join("\n\n") }];
   return [{ role: "system" as const, content: systemText }, { role: "user" as const, content }];
@@ -419,7 +438,7 @@ export function parseExpandAnswer(raw: string): ParsedExpand {
   return {
     set: line("SET")?.slice(0, 60), logline: line("LOGLINE")?.slice(0, 300),
     style: style && !/^none\.?$/i.test(style) ? wordsOnly(style.replace(/https?:\/\/\S+/g, "")).slice(0, 1500) : undefined,
-    styleChanged: changed ? /^yes\b/i.test(changed) : undefined,
+    styleChanged: changed ? /^(?:yes|adapted)\b/i.test(changed) : undefined,
     items,
   };
 }

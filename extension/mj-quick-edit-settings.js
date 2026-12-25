@@ -139,9 +139,12 @@
   function render() {
     const model = modelOf(state.model);
     seg("model").replaceChildren(...models().map((entry) => button(entry.name, entry.key === state.model, () => {
+      const prevMode = state.mode;
       state.model = entry.key;
-      chrome.storage.sync.set({ [W.model]: entry.key });
+      if (!choice.runsOn(state.mode, entry.key)) state.mode = "fal";
+      chrome.storage.sync.set({ [W.model]: entry.key, ...(state.mode !== prevMode ? { [W.mode]: state.mode } : {}) });
       render();
+      if (state.mode !== prevMode) void loadKeys();
     }, entry.hint)));
     hint("model").textContent = model.hint || "";
     seg("mode").replaceChildren(...MODES.map((entry) => button(entry.name, entry.key === state.mode, () => {

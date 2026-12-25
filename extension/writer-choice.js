@@ -22,10 +22,11 @@
   ];
   // Per model: the short name on the Mac, and the model each place runs in plain words.
   const MODELS = [
-    { key: "haiku", name: "Haiku", vision: true, runs: { local: "Haiku 5.5", fal: "Haiku 5.5", pika: "Haiku 4.5" } },
+    { key: "haiku", name: "Haiku", vision: true, runs: { local: "Haiku 5.5", fal: "Haiku 5.5", pika: "Haiku 5.5" } },
     { key: "sonnet", name: "Sonnet", vision: true, runs: { local: "Sonnet 5.6", fal: "Sonnet 5.6", pika: "Sonnet 5.5" } },
     { key: "opus", name: "Opus", vision: true, runs: { local: "Opus 5.6", fal: "Opus 5.6", pika: "Opus 5.5" } },
-    { key: "fable", name: "Fable", vision: true, runs: { local: "Fable 5.2", fal: "Fable 5.2", pika: "Fable 5.1" } },
+    { key: "fable", name: "Fable", vision: true, runs: { local: "Fable 5.2", fal: "Fable 5.2", pika: "Fable 5.2" } },
+    { key: "gemini", name: "Gemini Neon", vision: true, runs: { fal: "Gemini 4 Neon", pika: "Gemini 4 Neon" } },
     { key: "deepseek", name: "DeepSeek", vision: false, runs: { fal: "DeepSeek V4.1", pika: "DeepSeek V4.1" } },
   ];
   const MODEL_KEYS = MODELS.map((entry) => entry.key);
@@ -106,6 +107,16 @@
     const model = runsOn(mode, res.model) ? modelOf(res.model) : "haiku";
     return { mode, model, label: `Try ${label(mode, model)}` };
   }
+  /** All other runnable places to offer on failure (always includes This Mac when cloud fails). */
+  function offersFor(res) {
+    if (!res || res.ok || !res.where) return [];
+    const failed = modeOf(res.where);
+    const order = failed === "local" ? ["fal", "pika"] : failed === "fal" ? ["local", "pika"] : ["local", "fal"];
+    return order.map((mode) => {
+      const model = runsOn(mode, res.model) ? modelOf(res.model) : "haiku";
+      return { mode, model, label: `Try ${label(mode, model)}` };
+    });
+  }
 
   /**
    * The places to try, in order, for a tool that must not stop on one refused
@@ -124,6 +135,6 @@
 
   globalScope.SaveToGalleryWriterChoice = {
     rotation, sameEverywhere,
-    WHERE, MODELS, MODEL_KEYS, WHERE_KEYS, modeOf, modelOf, whereOf, modelInfo, runsOn, label, runs, groups, parse, valueOf, fill, otherOf, offerFor,
+    WHERE, MODELS, MODEL_KEYS, WHERE_KEYS, modeOf, modelOf, whereOf, modelInfo, runsOn, label, runs, groups, parse, valueOf, fill, otherOf, offerFor, offersFor,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

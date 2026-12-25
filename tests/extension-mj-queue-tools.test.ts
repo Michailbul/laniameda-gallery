@@ -264,6 +264,27 @@ describe("Test, Random and Extreme threads", () => {
     expect(pool.names).toMatchObject({ p1: "CINEMATIC", m2: "Day" });
   });
 
+  test("Random uses a world's declared MB+P pair until its own board is synced", () => {
+    const name = "The End of Eternity · MB+P";
+    const listed = {
+      world: { name: "THE END OF ETERNITY" }, profiles: [{ code: "taste", name: "Art Deco" }],
+      moodboards: [], otherProfiles: [{ code: "foreign" }],
+      galleryPresets: [
+        { name, codes: ["shared", "taste"] }, { name, codes: ["shared", "taste"] },
+        { name, codes: ["foreign", "taste"] }, { name, codes: ["bad", "retired"] },
+        { name: "Another world · MB+P", codes: ["unrelated", "taste"] },
+      ],
+    };
+    const pool = Q().poolFromMoodboards(listed);
+    expect(pool.boards).toEqual(["shared"]);
+    expect(pool.profiles).toEqual(["taste"]);
+    expect(R().mixAt(pool, { level: "mix" }).codes).toEqual(["shared", "taste"]);
+    expect(R().mixAt(pool, { level: "mb" }).codes).toEqual(["shared"]);
+    expect(R().mixAt(pool, { level: "p" }).codes).toEqual(["taste"]);
+    expect(Q().poolFromMoodboards({ ...listed, moodboards: [{ mjCode: "city" }] }).boards).toEqual(["city"]);
+    expect(Q().poolFromMoodboards({ ...listed, profiles: [] }).boards).toEqual([]);
+  });
+
   test("Test: once with no profile, then once per profile, never AndromedaCartoon", () => {
     const list = Q().variantList("test", Q().poolFromMoodboards(moodboards), 4, R());
     expect(list.map((entry: any) => entry.label)).toEqual(["No profile", "CINEMATIC", "LOCATIONS"]);
@@ -275,8 +296,8 @@ describe("Test, Random and Extreme threads", () => {
     const random = Q().variantList("random", pool, 6, R(), seeded(3));
     expect(random.length).toBe(6);
     for (const mix of random) {
-      expect(mix.profiles.length).toBeLessThanOrEqual(2);
-      expect(mix.boards.length).toBeLessThanOrEqual(1);
+      expect(mix.profiles.length).toBeLessThanOrEqual(3);
+      expect(mix.boards.length).toBeLessThanOrEqual(2);
     }
     const extreme = Q().variantList("extreme", pool, 40, R(), seeded(4));
     expect(extreme.length).toBeLessThanOrEqual(12);

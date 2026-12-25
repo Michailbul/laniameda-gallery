@@ -43,8 +43,11 @@ describe("writer picker on the Grow card: This Mac, Cloud · fal or Cloud · Pik
     expect(page().writerView({ mode: "local", model: "haiku", up: true })).toMatchObject({ label: "Haiku · Mac", local: true });
     expect(page().writerView({ mode: "local", model: "sonnet", up: true })).toMatchObject({ label: "Sonnet · Mac", local: true });
     expect(page().writerView({ mode: "fal", model: "haiku" })).toMatchObject({ label: "Cloud · fal · Haiku 5.5", local: false });
-    expect(page().writerView({ mode: "pika", model: "haiku" })).toMatchObject({ label: "Cloud · Pika · Haiku 4.5", local: false });
-    expect(page().writerView({ mode: "pika", model: "fable" })).toMatchObject({ label: "Cloud · Pika · Fable 5.1", local: false });
+    expect(page().writerView({ mode: "pika", model: "haiku" })).toMatchObject({ label: "Cloud · Pika · Haiku 5.5", local: false });
+    expect(page().writerView({ mode: "pika", model: "fable" })).toMatchObject({ label: "Cloud · Pika · Fable 5.2", local: false });
+    expect(page().writerView({ mode: "fal", model: "gemini" })).toMatchObject({ label: "Cloud · fal · Gemini 4 Neon", local: false });
+    expect(page().writerView({ mode: "pika", model: "gemini" })).toMatchObject({ label: "Cloud · Pika · Gemini 4 Neon", local: false });
+    expect(page().writerView({ mode: "local", model: "gemini", up: true })).toMatchObject({ label: "Haiku · Mac", local: true });
     expect(page().writerView({ mode: "local", model: "haiku", up: false }).title).toContain("nothing can be written");
   });
 
@@ -60,14 +63,14 @@ describe("writer picker on the Grow card: This Mac, Cloud · fal or Cloud · Pik
   test("the next choice steps through the Mac, then fal, then Pika, and back", () => {
     let status: Status = { mode: "local", model: "haiku" };
     const seen: string[] = [];
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       status = { ...status, ...page().nextWriter(status) };
       seen.push(`${status.mode}:${status.model}`);
     }
     expect(seen).toEqual([
       "local:sonnet", "local:opus", "local:fable",
-      "fal:haiku", "fal:sonnet", "fal:opus", "fal:fable",
-      "pika:haiku", "pika:sonnet", "pika:opus", "pika:fable",
+      "fal:haiku", "fal:sonnet", "fal:opus", "fal:fable", "fal:gemini",
+      "pika:haiku", "pika:sonnet", "pika:opus", "pika:fable", "pika:gemini",
       "local:haiku",
     ]);
   });
@@ -76,6 +79,7 @@ describe("writer picker on the Grow card: This Mac, Cloud · fal or Cloud · Pik
 type Choice = {
   groups: (opts?: { vision?: boolean }) => Array<{ group: string; where: string; items: Array<{ value: string; label: string; mode: string; model: string }> }>;
   offerFor: (res: { ok: boolean; where?: string; model?: string }) => { mode: string; model: string; label: string } | null;
+  offersFor: (res: { ok: boolean; where?: string; model?: string }) => Array<{ mode: string; model: string; label: string }>;
   parse: (value: string) => { mode: string; model: string };
   runs: (mode: string, model: string) => string;
   rotation: (mode: string, model: string) => Array<{ mode: string; model: string }>;
@@ -88,7 +92,9 @@ describe("writer choice: one pick for Grow, Describe and the quick edit", () => 
     const groups = choice().groups();
     expect(groups.map((g) => g.group)).toEqual(["This Mac", "Cloud · fal", "Cloud · Pika"]);
     expect(groups[0]!.items.map((i) => i.label)).toEqual(["Haiku · Mac", "Sonnet · Mac", "Opus · Mac", "Fable · Mac"]);
+    expect(groups[1]!.items.map((i) => i.label)).toContain("Cloud · fal · Gemini 4 Neon");
     expect(groups[1]!.items.map((i) => i.label)).toContain("Cloud · fal · DeepSeek V4.1");
+    expect(choice().groups({ vision: true })[1]!.items.map((i) => i.model)).toContain("gemini");
     expect(choice().groups({ vision: true })[1]!.items.map((i) => i.model)).not.toContain("deepseek");
     expect(choice().parse("pika:sonnet")).toEqual({ mode: "pika", model: "sonnet" });
     expect(choice().parse("nonsense")).toEqual({ mode: "local", model: "haiku" });
@@ -115,6 +121,19 @@ describe("writer choice: one pick for Grow, Describe and the quick edit", () => 
     expect(choice().offerFor({ ok: false, where: "pika", model: "haiku" })).toEqual({ mode: "fal", model: "haiku", label: "Try Cloud · fal · Haiku 5.5" });
     expect(choice().offerFor({ ok: false, where: "local", model: "opus" })).toEqual({ mode: "fal", model: "opus", label: "Try Cloud · fal · Opus 5.6" });
     expect(choice().offerFor({ ok: true, where: "fal" })).toBeNull();
+    expect(choice().offersFor({ ok: false, where: "pika", model: "haiku" })).toEqual([
+      { mode: "local", model: "haiku", label: "Try Haiku · Mac" },
+      { mode: "fal", model: "haiku", label: "Try Cloud · fal · Haiku 5.5" },
+    ]);
+    expect(choice().offersFor({ ok: false, where: "fal", model: "deepseek" })).toEqual([
+      { mode: "local", model: "haiku", label: "Try Haiku · Mac" },
+      { mode: "pika", model: "deepseek", label: "Try Cloud · Pika · DeepSeek V4.1" },
+    ]);
+    expect(choice().offersFor({ ok: false, where: "local", model: "sonnet" })).toEqual([
+      { mode: "fal", model: "sonnet", label: "Try Cloud · fal · Sonnet 5.6" },
+      { mode: "pika", model: "sonnet", label: "Try Cloud · Pika · Sonnet 5.5" },
+    ]);
+    expect(choice().offersFor({ ok: true, where: "pika" })).toEqual([]);
   });
 
   test("the extension names the same model each provider runs as the gallery", async () => {

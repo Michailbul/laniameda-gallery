@@ -60,8 +60,15 @@ describe("Midjourney target folder helpers (server + extension parity)", () => {
     expect(ext().mjFolderUrl("bad")).toBe("");
   });
 
-  test("shouldAutoNavigateFolder navigates only when appropriate and protects unsent prompts on browse", () => {
-    // On /imagine with a target folder → navigate!
+  test("shouldAutoNavigateFolder is opt-in and never pulls you out of another open folder on browse", () => {
+    // Default autoFolder is false → never navigate unasked!
+    expect(ext().shouldAutoNavigateFolder({
+      onMidjourney: true,
+      currentFolderId: "",
+      targetFolderId: SAMPLE_UUID,
+    })).toBe(false);
+
+    // Opted in on /imagine (no open folder) with a target folder → navigate!
     expect(ext().shouldAutoNavigateFolder({
       autoFolder: true,
       onMidjourney: true,
@@ -69,15 +76,16 @@ describe("Midjourney target folder helpers (server + extension parity)", () => {
       targetFolderId: SAMPLE_UUID,
     })).toBe(true);
 
-    // On a different folder → navigate!
+    // Opted in, already working inside a different folder, non-forced browse → stay put!
     expect(ext().shouldAutoNavigateFolder({
       autoFolder: true,
       onMidjourney: true,
       currentFolderId: OTHER_UUID,
       targetFolderId: SAMPLE_UUID,
-    })).toBe(true);
+      force: false,
+    })).toBe(false);
 
-    // Already inside the target folder → stay put!
+    // Opted in, already inside the target folder → stay put!
     expect(ext().shouldAutoNavigateFolder({
       autoFolder: true,
       onMidjourney: true,
@@ -85,12 +93,13 @@ describe("Midjourney target folder helpers (server + extension parity)", () => {
       targetFolderId: SAMPLE_UUID,
     })).toBe(false);
 
-    // Auto-folder toggled off → never navigate!
+    // Auto-folder toggled off → never navigate, even when forced!
     expect(ext().shouldAutoNavigateFolder({
       autoFolder: false,
       onMidjourney: true,
       currentFolderId: "",
       targetFolderId: SAMPLE_UUID,
+      force: true,
     })).toBe(false);
 
     // Not on Midjourney → never hijack an unrelated browser tab!
@@ -99,13 +108,14 @@ describe("Midjourney target folder helpers (server + extension parity)", () => {
       onMidjourney: false,
       currentFolderId: "",
       targetFolderId: SAMPLE_UUID,
+      force: true,
     })).toBe(false);
 
-    // Browsing another thread while an unsent prompt sits in the bar → wait until force (Put in bar / Next)!
+    // Browsing another thread while an unsent prompt sits in the bar → wait until explicit force!
     expect(ext().shouldAutoNavigateFolder({
       autoFolder: true,
       onMidjourney: true,
-      currentFolderId: OTHER_UUID,
+      currentFolderId: "",
       targetFolderId: SAMPLE_UUID,
       hasUnsentOtherBar: true,
       force: false,
@@ -118,5 +128,20 @@ describe("Midjourney target folder helpers (server + extension parity)", () => {
       hasUnsentOtherBar: true,
       force: true,
     })).toBe(true);
+  });
+
+  test("Grow mjFolderFromPage captures the active Midjourney folder URL and clean title", async () => {
+    await import("../extension/mj-expand.js");
+    const expand = (globalThis as typeof globalThis & {
+      SaveToGalleryExpand: { mjFolderFromPage: (href?: string, title?: string) => { mjFolderId: string; mjFolderName?: string } | null };
+    }).SaveToGalleryExpand;
+    expect(expand.mjFolderFromPage(`https://www.midjourney.com/folders/${SAMPLE_UUID}`, "DA DECO - Midjourney")).toEqual({
+      mjFolderId: SAMPLE_UUID,
+      mjFolderName: "DA DECO",
+    });
+    expect(expand.mjFolderFromPage(`https://www.midjourney.com/folders/${SAMPLE_UUID}`, "Midjourney")).toEqual({
+      mjFolderId: SAMPLE_UUID,
+    });
+    expect(expand.mjFolderFromPage("https://www.midjourney.com/imagine", "Midjourney")).toBeNull();
   });
 });

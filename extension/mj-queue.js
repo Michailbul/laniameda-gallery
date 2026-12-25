@@ -38,13 +38,15 @@
   }
 
   // Decide whether switching/injecting a thread should navigate the Midjourney tab
-  // to its target folder. Never hijacks non-Midjourney tabs; on thread browse,
-  // avoids wiping an unsent prompt from another thread sitting in the Imagine bar.
-  function shouldAutoNavigateFolder({ autoFolder = true, onMidjourney = false, currentFolderId = "", targetFolderId = "", hasUnsentOtherBar = false, force = false } = {}) {
+  // to its target folder. Opt-in only (autoFolder defaults false), never hijacks
+  // non-Midjourney tabs, and on non-forced checks never pulls you out of another
+  // Midjourney folder you are already working in or wipes an unsent prompt in the bar.
+  function shouldAutoNavigateFolder({ autoFolder = false, onMidjourney = false, currentFolderId = "", targetFolderId = "", hasUnsentOtherBar = false, force = false } = {}) {
     const target = parseMjFolderId(targetFolderId);
     if (!autoFolder || !onMidjourney || !target) return false;
     const current = parseMjFolderId(currentFolderId);
     if (current === target) return false;
+    if (!force && current) return false;
     if (!force && hasUnsentOtherBar) return false;
     return true;
   }
@@ -767,11 +769,14 @@
   }
 
   // The dock's moodboards route answer → a randomizer pool.
-  function poolFromMoodboards(res) {
+  function poolFromMoodboards(res, options = {}) {
     const names = {};
     const profiles = [];
     const boards = [];
-    for (const profile of (res && res.profiles) || []) {
+    const profileLists = options.includeOtherProfiles
+      ? [...((res && res.profiles) || []), ...((res && res.otherProfiles) || [])]
+      : ((res && res.profiles) || []);
+    for (const profile of profileLists) {
       const code = space(profile && profile.code);
       if (!code || profiles.includes(code)) continue;
       profiles.push(code);
@@ -782,6 +787,21 @@
       if (!code || boards.includes(code) || profiles.includes(code)) continue;
       boards.push(code);
       names[code] = space(board.shortName || board.name) || code;
+    }
+    // A world can use a board registered elsewhere. The gallery flattens
+    // presets board-first. Only accept an explicit "World · MB+P" pair
+    // with an active local profile, and prefer the world's own live boards.
+    const world = space(res?.world?.name);
+    if (!boards.length && world && profiles.length) {
+      const label = `${world} · MB+P`.toLowerCase();
+      const knownProfiles = new Set([...profiles, ...(res.otherProfiles || []).map((p) => p.code)]);
+      for (const preset of res.galleryPresets || []) {
+        if (space(preset.name).toLowerCase() !== label || !Array.isArray(preset.codes) || preset.codes.length !== 2) continue;
+        const [board, profile] = preset.codes.map(space);
+        if (!/^[a-z0-9]+$/i.test(board) || knownProfiles.has(board) || !profiles.includes(profile) || boards.includes(board)) continue;
+        boards.push(board);
+        names[board] = world;
+      }
     }
     return { profiles, boards, names };
   }
@@ -1631,8 +1651,8 @@
 
   // Puts the next prompt to send in the bar (never sends it). sentId: the one
   // just sent, so it is never picked again. Returns { ok, sent, total, done }.
-  async function putNext({ batchKey = "", sentId = "", skipped = false } = {}) {
-    const fromPanel = await askPanel({ action: "mjQueueNext", reply: true, batchKey, sentId: skipped ? "" : sentId, skippedId: skipped ? sentId : "", exclude: [...new Set([...(sentId ? [sentId] : []), ...marked])] });
+  async function putNext({ batchKey = "", sentId = "", skipped = false, fromAutoNext = false } = {}) {
+    const fromPanel = await askPanel({ action: "mjQueueNext", reply: true, batchKey, sentId: skipped ? "" : sentId, skippedId: skipped ? sentId : "", fromAutoNext: Boolean(fromAutoNext), exclude: [...new Set([...(sentId ? [sentId] : []), ...marked])] });
     if (fromPanel) return fromPanel;
     const key = await threadOf(batchKey);
     if (!key) return { ok: false, error: "Open a thread in the MJ Queue panel first." };
@@ -1681,7 +1701,7 @@
     }
     const area = findTextarea();
     if (!area || space(area.value) || active) return;
-    const res = await putNext({ batchKey: item.batchKey, sentId: item.id });
+    const res = await putNext({ batchKey: item.batchKey, sentId: item.id, fromAutoNext: true });
     const note = nextNote(res, true);
     showToast(note.text, note.tone);
   }

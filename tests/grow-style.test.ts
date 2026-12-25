@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { expand } from "../convex/promptEditRunner";
+import { callAsOwner } from "./helpers/call-as-owner";
 import {
   EXPAND_SYSTEM_DEFAULT, GROW_LOCK, buildExpandMessages, expandPreset, parseExpandAnswer, stripStyle, styleOf, withStyle,
 } from "../lib/mj-expand";
@@ -8,6 +10,48 @@ const STYLE = "Painted concept art for Jack Vance's The Dying Earth, in the mann
 const SOURCE = `${STYLE} A lone wizard in a tall violet robe stands on a crumbling terrace above a red-sun valley.`;
 const TRIMMED = "Painted concept art: clean ink linework filled with luminous gouache and watercolour, vast strange spaces, a palette of ember red, deep violet, tarnished gold and pale turquoise, airy and dreamlike.";
 const systemOf = (messages: ReturnType<typeof buildExpandMessages>) => String(messages[0]!.content);
+
+describe("Grow separates rendering from the setting", () => {
+  const image = "https://example.com/frame.jpg";
+  const command = "Hand-painted gouache, cool light through cathedral windows, fine grain. A woman in a red coat. --ar 9:16 --profile abc123 --sref 123456 --v 9";
+  const style = "Hand-painted gouache, cool side light, fine grain.";
+  const raw = `STYLE: ${style}\nSTYLE CHANGED: no\nTITLE: Red coat\nPROMPT: Character sheet of a woman in a red coat on a plain charcoal backdrop.`;
+
+  test("the Sheet move and a typed request both override saved scene rules and shot layouts", async () => {
+    for (const request of [{ preset: "sheet" }, { idea: "make a character sheet of the woman in this image" }]) {
+      const [system, user] = buildExpandMessages({
+        image, count: 1, preset: expandPreset(request.preset), idea: request.idea, worldKey: "dear-annete",
+        rules: "Copy the whole lock.", worldBrief: "Every shot includes spires.", system: "Keep film grain.",
+      });
+      expect(String(system!.content)).toMatch(/Copy the whole lock.*spires.*Keep film grain.*Adapt the style lock to the sheet/s);
+      expect(system!.content).not.toContain("shot in a real old Gothic town");
+      expect(JSON.stringify(user!.content)).toContain("STYLE: rendering and light only");
+      expect(JSON.stringify(user!.content)).not.toContain("opening with the shot");
+      let queries = 0;
+      const result = await callAsOwner(expand)({ runQuery: async () => { queries++; } }, {
+        ownerUserId: "owner", image, command, ...request, shots: { mode: "random" }, local: { stage: "finish", raw },
+      });
+      expect(queries).toBe(0);
+      if ("local" in result) throw new Error("Expected finished prompts");
+      const prompt = result.items[0]!.prompt;
+      expect(prompt).toContain(style);
+      expect(prompt).toContain("red coat");
+      expect(prompt).not.toMatch(/cathedral|windows/);
+      expect(prompt).toContain("--ar 3:2");
+      expect(prompt).toContain("--profile abc123");
+      expect(prompt).toContain("--sref 123456");
+    }
+  });
+
+  test("a location can still use a character sheet as input and retain its architecture", () => {
+    const [system, user] = buildExpandMessages({ image, count: 7, preset: expandPreset("location"), idea: "use this character sheet for scale" });
+    expect(system!.content).toContain(GROW_LOCK);
+    expect(JSON.stringify(user!.content)).toContain("PLACE LINE:");
+    expect(styleOf(style, command, false).restored).toBe(true);
+    const adapted = parseExpandAnswer(raw.replace("CHANGED: no", "CHANGED: adapted"));
+    expect(styleOf(adapted.style, command, adapted.styleChanged)).toEqual({ style, restored: false });
+  });
+});
 
 describe("Grow keeps the style word for word", () => {
   test("a trimmed style comes back as the source's own sentence, names included", () => {

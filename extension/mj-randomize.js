@@ -33,11 +33,35 @@
   };
 
   const LEVELS = [
+    { key: "random", label: "RND", name: "Random", hint: "All random: any profile, any moodboard, any combination. Higher odds on 1–2 profiles + 1 moodboard, smaller odds for larger stacks." },
     { key: "mb", label: "MB", name: "Moodboards", hint: "Only the moodboard changes: one random moodboard. Profiles stay: the locked ones, else the prompt's own." },
     { key: "p", label: "P", name: "Profiles", hint: "Only the profiles change: 1–2 random profiles. Moodboards stay: the locked ones, else the prompt's own." },
     { key: "mix", label: "MB+P", name: "Moodboard + profiles", hint: "1–2 random profiles and one random moodboard." },
     { key: "wild", label: "WILD", name: "Wild", hint: "1–3 random profiles and 0–2 random moodboards." },
   ];
+  // Weighted (profiles, boards) counts for default "random" mode:
+  // highest probability on 1–2 profiles + 1 moodboard (64%), smaller tail for
+  // single-kind mixes (17%) and larger stacks of profiles + moodboards (19%).
+  const RANDOM_WEIGHTS = [
+    { profiles: 1, boards: 1, weight: 34 },
+    { profiles: 2, boards: 1, weight: 30 },
+    { profiles: 1, boards: 0, weight: 7 },
+    { profiles: 2, boards: 0, weight: 5 },
+    { profiles: 0, boards: 1, weight: 5 },
+    { profiles: 3, boards: 1, weight: 7 },
+    { profiles: 1, boards: 2, weight: 4 },
+    { profiles: 2, boards: 2, weight: 5 },
+    { profiles: 3, boards: 2, weight: 3 },
+  ];
+  const RANDOM_WEIGHT_TOTAL = RANDOM_WEIGHTS.reduce((sum, entry) => sum + entry.weight, 0);
+  function pickRandomCounts(rng) {
+    let roll = rng() * RANDOM_WEIGHT_TOTAL;
+    for (const entry of RANDOM_WEIGHTS) {
+      roll -= entry.weight;
+      if (roll < 0) return entry;
+    }
+    return RANDOM_WEIGHTS[0];
+  }
   // Shared by the dock, job reruns and queue variants. Old settings keep
   // their original behaviour until the user opts in.
   const PARAM_MODES = ["off", "plus", "only"];
@@ -65,12 +89,13 @@
   const RANDOM_STORE = "stgRandom";
   // How many of each kind a level wants in total (locked ones count); null = that kind stays.
   const LEVEL_COUNTS = {
+    random: { weighted: true, profiles: [0, 3], boards: [0, 2] },
     mb: { profiles: null, boards: [1, 1] },
     p: { profiles: [1, 2], boards: null },
     mix: { profiles: [1, 2], boards: [1, 1] },
     wild: { profiles: [1, 3], boards: [0, 2] },
   };
-  const levelOf = (key) => (LEVEL_KEYS.includes(key) ? key : "mix");
+  const levelOf = (key) => (LEVEL_KEYS.includes(key) ? key : "random");
   const nextLevel = (key) => LEVEL_KEYS[(LEVEL_KEYS.indexOf(levelOf(key)) + 1) % LEVEL_KEYS.length];
 
   /** The stored setting, cleaned: { level, locks: { world: [codes] } }. */
@@ -229,10 +254,22 @@
     };
     let best = null;
     for (let attempt = 0; attempt < 16; attempt += 1) {
-      const pickedBoards = fill(counts.boards, lockedBoards, boardPool, currentBoards);
-      const pickedProfiles = fill(counts.profiles, lockedProfiles, profiles, currentProfiles);
-      if (!pickedProfiles.length && !pickedBoards.length && counts.boards && boards.length) {
-        pickedBoards.push(boards[between(0, boards.length - 1, rng)]);
+      let pickedBoards;
+      let pickedProfiles;
+      if (counts.weighted) {
+        const target = pickRandomCounts(rng);
+        pickedBoards = fill([target.boards, target.boards], lockedBoards, boardPool, currentBoards);
+        pickedProfiles = fill([target.profiles, target.profiles], lockedProfiles, profiles, currentProfiles);
+        if (!pickedBoards.length && !pickedProfiles.length) {
+          if (profiles.length) pickedProfiles = [profiles[between(0, profiles.length - 1, rng)]];
+          else if (boards.length) pickedBoards = [boards[between(0, boards.length - 1, rng)]];
+        }
+      } else {
+        pickedBoards = fill(counts.boards, lockedBoards, boardPool, currentBoards);
+        pickedProfiles = fill(counts.profiles, lockedProfiles, profiles, currentProfiles);
+        if (!pickedProfiles.length && !pickedBoards.length && counts.boards && boards.length) {
+          pickedBoards.push(boards[between(0, boards.length - 1, rng)]);
+        }
       }
       best = { profiles: pickedProfiles, boards: pickedBoards, codes: [...pickedBoards, ...pickedProfiles], locked };
       if (!avoid || signature(best.codes) !== avoid) return best;
@@ -285,7 +322,7 @@
   }
 
   globalScope.SaveToGalleryRandomize = {
-    PARAM_HINT, paramLabel, nextParams, varyParams,
+    PARAM_HINT, paramLabel, nextParams, varyParams, RANDOM_WEIGHTS,
     LIMITS, BANNED_CODES, pickMix, signature, codesIn, withCodes, testSet, randomSet, rerunMix, srefsIn, withSref,
     LEVELS, LEVEL_KEYS, RANDOM_STORE, levelOf, nextLevel, randomSettings, locksOf, withLocks, mixAt,
   };
