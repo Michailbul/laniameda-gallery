@@ -3,7 +3,7 @@
   "minimum_chrome_version": "114",
   "name": "Save to Gallery",
   "description": "Save web captures, X posts, or local files and folders into your laniameda collections",
-  "version": "0.54.9",
+  "version": "0.55.1",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -44,6 +44,8 @@
         "mj-expand.js",
         "image-edit-consent.js",
         "mj-fast-helper.js",
+        "mj-daily-spotlight-core.js",
+        "mj-daily-spotlight.js",
         "krea-adapter.js",
         "higgsfield-adapter.js",
         "pinterest-adapter.js",

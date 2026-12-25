@@ -2654,3 +2654,125 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
   return true;
 });
+
+// ── Daily Style & Collection Spotlight catalog ──
+function galleryOriginOf(apiUrl) {
+  try {
+    return new URL(String(apiUrl || "https://gallery.laniameda.com")).origin;
+  } catch {
+    return "https://gallery.laniameda.com";
+  }
+}
+
+async function fetchDailySpotlightCatalog() {
+  const config = await getConfig();
+  if (!config?.apiUrl) return { ok: false, items: [] };
+  const origin = galleryOriginOf(config.apiUrl);
+
+  // 1. Prefer the unified server route when deployed
+  try {
+    const directUrl = normalizeRouteUrl(config.apiUrl, "/api/extension/daily-spotlight");
+    const directRes = await fetch(directUrl, { method: "GET", headers: apiHeaders(config) });
+    if (directRes.ok) {
+      const data = await directRes.json().catch(() => null);
+      if (data?.ok && Array.isArray(data.items)) return data;
+    }
+  } catch {
+    // fall through to live deployed routes
+  }
+
+  // 2. Live fallback using already-deployed /api/extension/moodboards, /styles, and /folders
+  const items = [];
+  const [mbRes, foldersRes] = await Promise.all([
+    listMoodboards().catch(() => null),
+    getFolders().catch(() => null),
+  ]);
+
+  const worlds = Array.isArray(mbRes?.worlds) ? mbRes.worlds : [];
+  const boards = Array.isArray(mbRes?.moodboards) ? mbRes.moodboards : [];
+
+  for (const b of boards) {
+    const thumbs = (Array.isArray(b.previews) ? b.previews : [])
+      .map((p) => p.thumbUrl || p.url || "")
+      .filter(Boolean)
+      .slice(0, 4);
+    items.push({
+      id: `moodboard:${b.id}`,
+      kind: "moodboard",
+      name: b.name || b.shortName || "Moodboard",
+      subtitle: b.collection || "Gallery Moodboard",
+      line: b.styleTag ? `Tag: ${b.styleTag}` : "",
+      status: b.status || "active",
+      archived: b.status === "archived",
+      updatedAt: Number(b.updatedAt || 0),
+      frameCount: Number(b.itemCount || thumbs.length || 0),
+      profileCodes: b.mjCode ? [b.mjCode] : [],
+      thumbs,
+      galleryUrl: `${origin}/moodboards/${b.id}`,
+      mjUrl: b.mjUrl || null,
+    });
+  }
+
+  // Pull named styles from worlds (bounded parallel batch)
+  const stylePromises = worlds.slice(0, 18).map(async (w) => {
+    try {
+      const url = `${normalizeRouteUrl(config.apiUrl, "/api/extension/styles")}?world=${encodeURIComponent(w.key)}`;
+      const res = await fetch(url, { method: "GET", headers: apiHeaders(config) });
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => null);
+      return Array.isArray(data?.styles) ? data.styles.map((s) => ({ ...s, _worldName: w.name })) : [];
+    } catch {
+      return [];
+    }
+  });
+  const styleBatches = await Promise.all(stylePromises);
+  const seenStyles = new Set();
+  for (const batch of styleBatches) {
+    for (const s of batch) {
+      if (!s?.id || seenStyles.has(s.id)) continue;
+      seenStyles.add(s.id);
+      items.push({
+        id: `style:${s.id}`,
+        kind: "style",
+        name: s.name,
+        subtitle: s._worldName || s.worldShort || s.family || "",
+        line: s.line || s.recipe || "",
+        status: s.status || "draft",
+        archived: s.status === "archived",
+        updatedAt: Number(s.updatedAt || 0),
+        frameCount: Number(s.frames || 0),
+        thumbs: s.thumbUrl ? [s.thumbUrl] : [],
+        galleryUrl: `${origin}/w/${s.world}/styles`,
+      });
+    }
+  }
+
+  // Add archived / curated collections from /api/extension/folders
+  const folders = Array.isArray(foldersRes?.folders) ? foldersRes.folders : [];
+  for (const f of folders) {
+    const isArch = /\barchived?\b/i.test(f.name || "");
+    if (!isArch && f.parentFolderId) continue;
+    items.push({
+      id: `collection:${f._id}`,
+      kind: "collection",
+      name: f.name || "Collection",
+      subtitle: isArch ? "Archived Collection" : "Gallery Collection",
+      line: String(f.description || "").slice(0, 140),
+      status: isArch ? "archived" : "active",
+      archived: isArch,
+      updatedAt: Number(f.updatedAt || 0),
+      thumbs: [],
+      galleryUrl: `${origin}/w/${f._id}`,
+    });
+  }
+
+  return { ok: true, items };
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.action !== "dailySpotlight:catalog") return false;
+  fetchDailySpotlightCatalog()
+    .then(sendResponse)
+    .catch((err) => sendResponse({ ok: false, items: [], error: err?.message || String(err) }));
+  return true;
+});
