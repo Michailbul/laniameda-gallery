@@ -29,7 +29,7 @@
     view: "stgMjqView", batch: "stgMjqBatch", scope: "stgMjqScope2", // was stgMjqScope (default open); new key so everyone starts on All
     collapsed: "stgMjqCollapsed", lastSend: "stgMjqLastSend", variantCount: "stgMjqVariantCount",
     autoNext: "stgMjqAutoNext", // read by mj-queue.js on the page too
-    autoFolder: "stgMjqAutoFolder", // auto-navigate Midjourney tab to the thread's target folder
+    autoFolder: "stgMjqAutoFolderOptIn", // opt-in auto-navigate Midjourney tab to the thread's target folder (off by default)
     pins: "stgMjqPins", // sync
   };
   // New prompts from agents (MCP queue_mj_prompts) show within 30 seconds; focusing
@@ -85,7 +85,7 @@
     variantCount: 4,
     random: { level: "mix", locks: {} },
     autoNext: true,
-    autoFolder: true,
+    autoFolder: false,
     navigatingFolder: "",
     folderEditor: null,
     savingFolder: false,
@@ -1065,7 +1065,7 @@
   const expanded = new Set();
   const activeItem = () => state.items.find((item) => item.id === state.activeId) || null;
 
-  async function inject(item, { quietRender = false } = {}) {
+  async function inject(item, { quietRender = false, allowAutoFolder = true } = {}) {
     await readTab();
     if (!state.tab.onMidjourney) {
       const folder = targetFolderOf(item.batchKey || state.batchKey);
@@ -1074,7 +1074,7 @@
       return false;
     }
     const target = targetFolderOf(item.batchKey || state.batchKey);
-    if (target && H().shouldAutoNavigateFolder({
+    if (allowAutoFolder && target && H().shouldAutoNavigateFolder({
       autoFolder: state.autoFolder,
       onMidjourney: state.tab.onMidjourney,
       currentFolderId: state.tab.folderId,
@@ -1109,7 +1109,7 @@
 
   // The next prompt to send in a thread (the open one unless named), skipping
   // the one just sent. Answers with the thread's count for the page's note.
-  async function injectNext({ batchKey = "", sentId = "", skippedId = "", exclude = [] } = {}) {
+  async function injectNext({ batchKey = "", sentId = "", skippedId = "", exclude = [], fromAutoNext = false } = {}) {
     const key = batchKey || state.batchKey;
     if (!key) return { ok: false, error: "Open a thread in the MJ Queue panel first." };
     for (const [id, status] of [[sentId, "sent"], [skippedId, "skipped"]]) {
@@ -1131,7 +1131,7 @@
       render();
       return { ok: true, done: true, sent: counts.sent, total: counts.all };
     }
-    const ok = await inject(next);
+    const ok = await inject(next, { allowAutoFolder: !fromAutoNext });
     return ok ? { ok: true, sent: counts.sent, total: counts.all } : { ok: false, error: state.message || "Not put in the bar." };
   }
 
@@ -3414,7 +3414,7 @@
     autoBox.type = "checkbox";
     autoBox.checked = state.autoFolder;
     autoBox.addEventListener("change", () => setAutoFolder(autoBox.checked));
-    autoToggle.title = "Automatically navigate Midjourney to this thread's target folder when opening the thread or putting a prompt in the bar.";
+    autoToggle.title = "Off by default so Midjourney stays in the folder you are working in. Turn on to auto-jump on Put in bar / Next (never switches away from another open folder on browse or auto-next).";
     autoToggle.append(autoBox, el("span", "", "Auto-open folder"));
     row.appendChild(autoToggle);
     wrap.appendChild(row);
@@ -3706,7 +3706,7 @@
     } else if (message.action === "mjQueueNext") {
       // ⌥⇧N / ⌥⇧S / after a send / the pill on the page. With reply, answer once the prompt
       // is in the bar so the page can show the thread's count.
-      const run = injectNext({ batchKey: message.batchKey || "", sentId: message.sentId || "", skippedId: message.skippedId || "", exclude: message.exclude || [] });
+      const run = injectNext({ batchKey: message.batchKey || "", sentId: message.sentId || "", skippedId: message.skippedId || "", exclude: message.exclude || [], fromAutoNext: Boolean(message.fromAutoNext) });
       if (!message.reply) return false;
       run.then((res) => sendResponse({ handled: true, ...res }));
       return true;
@@ -3819,7 +3819,7 @@
   chrome.storage.local.get([KEYS.view, KEYS.batch, KEYS.scope, KEYS.collapsed, KEYS.lastSend, KEYS.variantCount, KEYS.autoNext, KEYS.autoFolder, "stgRandom"], (stored) => {
     state.random = globalScope.SaveToGalleryRandomize.randomSettings(stored?.stgRandom);
     state.autoNext = stored?.[KEYS.autoNext] !== false;
-    state.autoFolder = stored?.[KEYS.autoFolder] !== false;
+    state.autoFolder = stored?.[KEYS.autoFolder] === true;
     state.variantCount = H().clampCount(stored?.[KEYS.variantCount] || 4);
     state.view = stored?.[KEYS.view] === "thread" ? "thread" : "threads";
     state.batchKey = String(stored?.[KEYS.batch] || "");

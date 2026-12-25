@@ -272,8 +272,14 @@ export function RerunForm({ ownerUserId, batch, state, look, items, onDone, onCl
 const WRITERS = [
   { key: "fal:haiku", provider: "fal", model: "haiku", label: "fal · Haiku 5.5" },
   { key: "fal:sonnet", provider: "fal", model: "sonnet", label: "fal · Sonnet 5.6" },
-  { key: "pika:haiku", provider: "pika", model: "haiku", label: "Pika · Haiku 4.5" },
+  { key: "fal:opus", provider: "fal", model: "opus", label: "fal · Opus 5.6" },
+  { key: "fal:fable", provider: "fal", model: "fable", label: "fal · Fable 5.2" },
+  { key: "fal:gemini", provider: "fal", model: "gemini", label: "fal · Gemini 4 Neon" },
+  { key: "pika:haiku", provider: "pika", model: "haiku", label: "Pika · Haiku 5.5" },
   { key: "pika:sonnet", provider: "pika", model: "sonnet", label: "Pika · Sonnet 5.5" },
+  { key: "pika:opus", provider: "pika", model: "opus", label: "Pika · Opus 5.5" },
+  { key: "pika:fable", provider: "pika", model: "fable", label: "Pika · Fable 5.2" },
+  { key: "pika:gemini", provider: "pika", model: "gemini", label: "Pika · Gemini 4 Neon" },
 ] as const;
 const WRITER_KEY = "lm-mjq-writer";
 const readWriter = () => {

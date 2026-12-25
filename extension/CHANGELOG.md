@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.54.9 (25 Dec 2026)
+
+- **Stop unexpected Midjourney folder redirects:** **Auto-open folder** is now opt-in (off by default) and never pulls you out of a Midjourney folder you are already working in when browsing threads or on auto-next after sending a prompt. The `↗ MJ: <Folder>` pill still jumps on click whenever you want.
+- **Grow (`⌥X`) preserves your active Midjourney folder:** Queuing prompts from Grow binds the new thread to the Midjourney folder you are currently in (instead of falling back to another world's folder such as Cars), and clicking **Open queue** opens that new thread directly.
+- **Writer models updated (Fable 5.2, Opus 5.6, Gemini 4 Neon):** Added **Gemini 4 Neon** (`google/gemini-4-neon`, vision-capable) on Cloud · fal and Cloud · Pika across Grow, Describe, Quick Edit, MJ Queue chat and Image Edit, and upgraded Cloud · Pika's Fable to **Fable 5.2** and Haiku to **Haiku 5.5** alongside Opus 5.6 / Fable 5.2 on This Mac and Cloud · fal.
+
 ## 0.54.8.4 (24 Dec 2026, local)
 
 - **Default all-random mode (`RND`):** Random now defaults to `RND` (any profile, any moodboard, any combination across all worlds), weighted toward 1–2 profiles + 1 moodboard (~64%) with smaller odds for single-kind mixes and bigger profile+moodboard stacks.

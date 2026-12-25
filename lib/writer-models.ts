@@ -25,7 +25,7 @@ export type WriterModelInfo = {
   routes: WriterRoute[];
 };
 
-export const WRITER_MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "deepseek"] as const;
+export const WRITER_MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "gemini", "deepseek"] as const;
 export type WriterModel = (typeof WRITER_MODEL_KEYS)[number];
 
 export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
@@ -34,8 +34,7 @@ export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
     hint: "Fast and cheap. The default.",
     routes: [
       { provider: "fal", model: "anthropic/claude-haiku-5.5", label: "Haiku 5.5" },
-      // Pika has no Haiku 5.5 yet: its newest Haiku stands in.
-      { provider: "pika", model: "anthropic/claude-haiku-4.5", label: "Haiku 4.5 (Pika)" },
+      { provider: "pika", model: "anthropic/claude-haiku-5.5", label: "Haiku 5.5 (Pika)" },
     ],
   },
   sonnet: {
@@ -43,7 +42,7 @@ export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
     hint: "Better taste, a few seconds slower.",
     routes: [
       { provider: "fal", model: "anthropic/claude-sonnet-5.6", label: "Sonnet 5.6" },
-      // Pika has no Sonnet 5.6 yet (22 Dec 2026).
+      // Pika has no Sonnet 5.6 yet (25 Dec 2026).
       { provider: "pika", model: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5 (Pika)" },
     ],
   },
@@ -52,7 +51,7 @@ export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
     hint: "The strongest writer. Slowest and dearest.",
     routes: [
       { provider: "fal", model: "anthropic/claude-opus-5.6", label: "Opus 5.6" },
-      // Pika has no Opus 5.6 yet (22 Dec 2026).
+      // Pika has no Opus 5.6 yet (25 Dec 2026).
       { provider: "pika", model: "anthropic/claude-opus-5.5", label: "Opus 5.5 (Pika)" },
     ],
   },
@@ -61,7 +60,15 @@ export const WRITER_MODELS: Record<WriterModel, WriterModelInfo> = {
     hint: "Claude's most capable model.",
     routes: [
       { provider: "fal", model: "anthropic/claude-fable-5.2", label: "Fable 5.2" },
-      { provider: "pika", model: "anthropic/claude-fable-5.1", label: "Fable 5.1 (Pika)" },
+      { provider: "pika", model: "anthropic/claude-fable-5.2", label: "Fable 5.2 (Pika)" },
+    ],
+  },
+  gemini: {
+    label: "Gemini 4 Neon", short: "GN", vision: true,
+    hint: "Google's Gemini 4 Neon. Reads pictures (Cloud · fal & Pika).",
+    routes: [
+      { provider: "fal", model: "google/gemini-4-neon", label: "Gemini 4 Neon" },
+      { provider: "pika", model: "google/gemini-4-neon", label: "Gemini 4 Neon (Pika)" },
     ],
   },
   deepseek: {

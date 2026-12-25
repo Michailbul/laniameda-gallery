@@ -74,6 +74,8 @@ export const folderReturnValidator = v.object({
   publicMemberCount: v.optional(v.number()),
   worldKey: v.optional(v.string()),
   universeRootId: v.optional(v.id("folders")),
+  mjFolderId: v.optional(v.string()),
+  mjFolderName: v.optional(v.string()),
   project: v.optional(projectDetailsValidator),
   scope: v.optional(folderScopeValidator),
   worldPage: v.optional(

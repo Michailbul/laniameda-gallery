@@ -38,13 +38,15 @@
   }
 
   // Decide whether switching/injecting a thread should navigate the Midjourney tab
-  // to its target folder. Never hijacks non-Midjourney tabs; on thread browse,
-  // avoids wiping an unsent prompt from another thread sitting in the Imagine bar.
-  function shouldAutoNavigateFolder({ autoFolder = true, onMidjourney = false, currentFolderId = "", targetFolderId = "", hasUnsentOtherBar = false, force = false } = {}) {
+  // to its target folder. Opt-in only (autoFolder defaults false), never hijacks
+  // non-Midjourney tabs, and on non-forced checks never pulls you out of another
+  // Midjourney folder you are already working in or wipes an unsent prompt in the bar.
+  function shouldAutoNavigateFolder({ autoFolder = false, onMidjourney = false, currentFolderId = "", targetFolderId = "", hasUnsentOtherBar = false, force = false } = {}) {
     const target = parseMjFolderId(targetFolderId);
     if (!autoFolder || !onMidjourney || !target) return false;
     const current = parseMjFolderId(currentFolderId);
     if (current === target) return false;
+    if (!force && current) return false;
     if (!force && hasUnsentOtherBar) return false;
     return true;
   }
@@ -1649,8 +1651,8 @@
 
   // Puts the next prompt to send in the bar (never sends it). sentId: the one
   // just sent, so it is never picked again. Returns { ok, sent, total, done }.
-  async function putNext({ batchKey = "", sentId = "", skipped = false } = {}) {
-    const fromPanel = await askPanel({ action: "mjQueueNext", reply: true, batchKey, sentId: skipped ? "" : sentId, skippedId: skipped ? sentId : "", exclude: [...new Set([...(sentId ? [sentId] : []), ...marked])] });
+  async function putNext({ batchKey = "", sentId = "", skipped = false, fromAutoNext = false } = {}) {
+    const fromPanel = await askPanel({ action: "mjQueueNext", reply: true, batchKey, sentId: skipped ? "" : sentId, skippedId: skipped ? sentId : "", fromAutoNext: Boolean(fromAutoNext), exclude: [...new Set([...(sentId ? [sentId] : []), ...marked])] });
     if (fromPanel) return fromPanel;
     const key = await threadOf(batchKey);
     if (!key) return { ok: false, error: "Open a thread in the MJ Queue panel first." };
@@ -1699,7 +1701,7 @@
     }
     const area = findTextarea();
     if (!area || space(area.value) || active) return;
-    const res = await putNext({ batchKey: item.batchKey, sentId: item.id });
+    const res = await putNext({ batchKey: item.batchKey, sentId: item.id, fromAutoNext: true });
     const note = nextNote(res, true);
     showToast(note.text, note.tone);
   }

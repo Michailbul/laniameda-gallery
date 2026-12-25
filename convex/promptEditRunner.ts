@@ -52,7 +52,9 @@ async function chat(provider: WriterProvider, key: string, model: string, messag
     },
     // No temperature: newer models refuse it (Pika answered 400 "temperature is
     // deprecated for this model" on 20 Nov 2026); the others do fine on their default.
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens }),
+    // Reasoning models (e.g. Gemini 4 Neon) spend completion tokens on thinking before
+    // writing the answer, so give them headroom instead of returning an empty message.
+    body: JSON.stringify({ model, messages, max_tokens: /gemini-4-neon/i.test(model) ? Math.max(maxTokens + 2500, 4096) : maxTokens }),
     // Opus and Fable on a whole world bible take longer than Haiku.
     signal: AbortSignal.timeout(110_000),
   });

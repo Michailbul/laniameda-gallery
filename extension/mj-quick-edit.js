@@ -19,7 +19,7 @@
   const choice = () => globalScope.SaveToGalleryWriterChoice;
   const SHOT_MODES = ["off", "auto", "random"];
   const SHOT_SHORT = { off: "SHOTS OFF", auto: "SHOTS", random: "SHOTS ⚄" };
-  const MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "deepseek"];
+  const MODEL_KEYS = ["haiku", "sonnet", "opus", "fable", "gemini", "deepseek"];
   const settings = { world: "none", model: "haiku", mode: "local", prompts: {}, shots: { mode: "auto", from: "", fromName: "" } };
 
   function extensionAlive() {

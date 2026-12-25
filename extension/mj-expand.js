@@ -299,8 +299,9 @@
   function writerView(status) {
     const c = choice();
     const mode = c.modeOf(status?.mode);
-    // Grow sends a picture: DeepSeek cannot read it, so Haiku writes.
-    const model = c.modelInfo(status?.model).vision ? c.modelOf(status?.model) : "haiku";
+    // Grow sends a picture: models without vision or without a run in this place fall back to Haiku.
+    const raw = c.modelOf(status?.model);
+    const model = c.modelInfo(raw).vision && c.runsOn(mode, raw) ? raw : "haiku";
     const local = mode === "local";
     const down = local && status?.up === false;
     return {
@@ -367,12 +368,21 @@
     return options;
   }
 
+  function mjFolderFromPage(href, title) {
+    const q = globalScope.SaveToGalleryMjQueue;
+    const id = q && typeof q.extractMjFolderIdFromUrl === "function" ? q.extractMjFolderIdFromUrl(href) : "";
+    if (!id) return null;
+    const rawTitle = clean(String(title || "").replace(/\s*[-|–—]\s*Midjourney.*$/i, ""));
+    const name = rawTitle && !/^(midjourney|create|imagine|explore|organize)$/i.test(rawTitle) ? rawTitle.slice(0, 80) : "";
+    return { mjFolderId: id, ...(name ? { mjFolderName: name } : {}) };
+  }
+
   // Merged, not replaced: a second load of this file (re-injected after an update)
   // must keep the open/close hooks the running copy added below.
   globalScope.SaveToGalleryExpand = Object.assign(globalScope.SaveToGalleryExpand || {}, {
     MOVES, ATTACH, HISTORY, HISTORY_READ, moveForCode, attachOf, placeBeside, threadLabel, splitText, queueItemOf, codeLine,
     varyMoodboards, previousPrompts, historyDecision, runRequest, historyKey, recordRun, updateRun, entryOf, recentRows, pillText, ago,
-    writerView, nextWriter, autoWorldLabel, briefLine, SHOT_MODES, shotModeOf, shotSettingsOf, shotFromOptions,
+    writerView, nextWriter, autoWorldLabel, briefLine, SHOT_MODES, shotModeOf, shotSettingsOf, shotFromOptions, mjFolderFromPage,
   });
 
   if (typeof document === "undefined" || typeof location === "undefined" || !/(^|\.)midjourney\.com$/i.test(location.hostname)) return;
@@ -1517,9 +1527,11 @@
     const picked = indexes.filter((index) => state.items[index] && !state.items[index].queued);
     if (!picked.length) return;
     const items = picked.map((index) => queueItemOf(state.items[index], { imageUrl: source.srefUrl || source.imageUrl, pageUrl: source.pageUrl, note: sourceNote() }, `grow:${source.key}:${state.runId}:${index}`));
+    const folder = mjFolderFromPage(location.href, document.title);
     setLine(`<span class="spin"></span><span>Queueing ${picked.length}…</span>`);
-    const res = await ask("queue", { batch: state.thread, world: worldKey() || undefined, items });
+    const res = await ask("queue", { batch: state.thread, world: worldKey() || undefined, ...(folder || {}), items });
     if (!res?.ok) { setLine(esc(res?.error || "Could not queue."), "err"); return; }
+    state.queuedBatchKey = res.batchKey || "";
     for (const index of picked) state.items[index].queued = true;
     keepRun();
     renderResults();
@@ -1548,7 +1560,7 @@
   }
 
   line.addEventListener("click", (event) => {
-    if (event.target?.dataset?.act === "queue") void ask("openQueue");
+    if (event.target?.dataset?.act === "queue") void ask("openQueue", { batchKey: state.queuedBatchKey || undefined });
   });
   go.addEventListener("click", () => void run(null));
   $(".x").addEventListener("click", close);

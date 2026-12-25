@@ -1685,6 +1685,11 @@ async function expandRequest(message, sender) {
         return { ok: false, error: `The side panel did not open: ${err.message}` };
       }
       await chrome.storage.sync.set({ extensionMode: "queue" }).catch(() => {});
+      const batchKey = typeof message.batchKey === "string" ? message.batchKey.trim() : "";
+      if (batchKey) {
+        await chrome.storage.local.set({ stgMjqView: "thread", stgMjqBatch: batchKey }).catch(() => {});
+        chrome.runtime.sendMessage({ action: "mjQueueOpenThread", batchKey }, () => { void chrome.runtime.lastError; });
+      }
       return { ok: true };
     }
     case "worlds": {
@@ -1726,7 +1731,14 @@ async function expandRequest(message, sender) {
     case "queue":
       return describeFetchJson(MJ_QUEUE_ROUTE_PATH, {
         method: "POST",
-        body: JSON.stringify({ action: "queue", batch: message.batch, world: message.world || undefined, items: message.items }),
+        body: JSON.stringify({
+          action: "queue",
+          batch: message.batch,
+          world: message.world || undefined,
+          ...(message.mjFolderId ? { mjFolderId: message.mjFolderId } : {}),
+          ...(message.mjFolderName ? { mjFolderName: message.mjFolderName } : {}),
+          items: message.items,
+        }),
       });
     default:
       return { ok: false, error: "Unknown grow step." };
