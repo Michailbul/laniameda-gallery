@@ -1339,7 +1339,7 @@
         keepImages: state.keepImages, attach: settings.attach, previous, replay: settings.replay,
       }));
       if (state.source !== source) return;
-      if (!res?.ok) throw Object.assign(new Error(res?.error || "Could not write the prompts."), { offer: res?.offer, steer });
+      if (!res?.ok) throw Object.assign(new Error(res?.error || "Could not write the prompts."), { offer: res?.offer, offers: res?.offers, steer });
       let items = (res.items || []).map((item) => ({ ...item, text: item.prompt, queued: false }));
       let varied = "";
       if (settings.vary && items.length) {
@@ -1367,7 +1367,8 @@
       if (state.open) card.focus();
     } catch (err) {
       setLine(esc(err?.message || err), "err");
-      if (err?.offer) offerWriter(err.offer, () => { if (err.steer && !idea.value.trim()) idea.value = err.steer; void run(moveKey); });
+      const offers = Array.isArray(err?.offers) && err.offers.length ? err.offers : (err?.offer ? [err.offer] : []);
+      for (const offer of offers) offerWriter(offer, () => { if (err.steer && !idea.value.trim()) idea.value = err.steer; void run(moveKey); });
     } finally {
       state.busy = false;
       paintMoves();

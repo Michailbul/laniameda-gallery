@@ -131,7 +131,7 @@
     const current = R.codesIn(command);
     const avoid = R.signature(current);
     const mix = level || paramMode || (locks && locks.length)
-      ? R.mixAt(pool, { level: level || (moodboard ? "mix" : "p"), locks, current, avoid, rng, command, paramMode })
+      ? R.mixAt(pool, { level: level || (moodboard ? "random" : "p"), locks, current, avoid, rng, command, paramMode })
       : R.rerunMix(pool, { moodboard, avoid, rng });
     if (paramMode === "only") return { command: R.varyParams(command, rng), mix, sref: null };
     let srefMode = sref;
@@ -253,7 +253,8 @@
   const HOST_ATTR = "data-stg-rerun";
   const cleanups = [];
   // random: the shared level and locks (mj-randomize.js).
-  const settings = { moodboard: true, sref: "keep", world: "", queueWorld: "", hasBatch: false, random: { level: "mix", locks: {} } };
+  const ALL_WORLDS = "__all__";
+  const settings = { moodboard: true, sref: "keep", world: "", queueWorld: "", hasBatch: false, random: { level: "random", locks: {} } };
   const Rz = () => globalScope.SaveToGalleryRandomize;
   const cache = { pool: new Map(), srefs: new Map(), worlds: null };
   // One request per world at a time, however many bars ask.
@@ -382,9 +383,42 @@
     return value;
   }
 
+  // All profiles and moodboards across every gallery world, kept 5 minutes.
+  async function poolOfAll() {
+    const hit = cache.pool.get(ALL_WORLDS);
+    if (hit && Date.now() - hit.at < 300000) return hit.value;
+    const worlds = await worldsOf();
+    if (!worlds.length) return { error: "Could not load gallery worlds." };
+    const lists = await Promise.all(worlds.map((w) => once(`rawpool:${w.key}`, () => send({ action: "listMoodboards", world: w.key }))));
+    const names = {};
+    const profiles = [];
+    const boards = [];
+    const addProfile = (p) => {
+      const code = space(p && p.code);
+      if (!code || profiles.includes(code)) return;
+      profiles.push(code);
+      names[code] = space(p.name) || code;
+    };
+    const addBoard = (b) => {
+      const code = space(b && b.mjCode);
+      if (!code || boards.includes(code) || profiles.includes(code)) return;
+      boards.push(code);
+      names[code] = space(b.shortName || b.name) || code;
+    };
+    for (const res of lists) {
+      if (!res || res.ok === false) continue;
+      for (const p of res.profiles || []) addProfile(p);
+      for (const p of res.otherProfiles || []) addProfile(p);
+      for (const b of res.moodboards || []) addBoard(b);
+    }
+    const value = { profiles, boards, names };
+    cache.pool.set(ALL_WORLDS, { at: Date.now(), value });
+    return value;
+  }
+
   // The world's profiles and moodboards, kept 5 minutes.
   async function poolOf(world) {
-    if (!world) return null;
+    if (!world || world === ALL_WORLDS) return poolOfAll();
     const hit = cache.pool.get(world);
     if (hit && Date.now() - hit.at < 300000) return hit.value;
     const res = await once(`pool:${world}`, () => send({ action: "listMoodboards", world }));
@@ -402,7 +436,7 @@
 
   // The --sref codes the world's styles and presets use, kept 5 minutes.
   async function srefsOf(world) {
-    if (!world) return [];
+    if (!world || world === ALL_WORLDS) return [];
     const hit = cache.srefs.get(world);
     if (hit && Date.now() - hit.at < 300000) return hit.value;
     const res = await once(`srefs:${world}`, () => send({ action: "listWorldSrefs", world }));
@@ -636,10 +670,10 @@
   }
 
   function worldOptions(select, worlds) {
-    const current = activeWorld();
+    const current = activeWorld() || ALL_WORLDS;
     const list = Array.isArray(worlds) ? worlds : [];
-    const options = [["", current ? "World…" : "Pick world…"]];
-    const seen = new Set();
+    const options = [[ALL_WORLDS, "All · any profile & board"]];
+    const seen = new Set([ALL_WORLDS]);
     for (const entry of list) {
       if (!entry || !entry.key || seen.has(entry.key)) continue;
       seen.add(entry.key);
@@ -653,12 +687,12 @@
       option.textContent = label;
       return option;
     }));
-    select.value = current || "";
-    select.classList.toggle("on", Boolean(current));
-    select.classList.toggle("need", !current);
-    select.title = current
-      ? `World: ${worldName(current)}. Switch worlds to mix in another world's moodboards, profiles and srefs.`
-      : "Pick a world whose moodboards, profiles and srefs are mixed in.";
+    select.value = current;
+    select.classList.toggle("on", true);
+    select.classList.toggle("need", false);
+    select.title = current === ALL_WORLDS
+      ? "All worlds: mixes from any active profile and any synced moodboard across the whole gallery."
+      : `World: ${worldName(current)}. Switch to All for any profile and moodboard across the gallery.`;
   }
 
   function paintAll() {
@@ -703,14 +737,14 @@
     host.__paint = () => {
       const R = Rz();
       const world = activeWorld();
-      const level = R ? R.levelOf(settings.random.level) : "mix";
+      const level = R ? R.levelOf(settings.random.level) : "random";
       const info = R ? R.LEVELS.find((entry) => entry.key === level) : null;
       params.textContent = R?.paramLabel(settings.random.params);
       params.title = R?.PARAM_HINT;
       params.classList.toggle("on", Boolean(settings.random.params));
       lvl.dataset.level = level;
-      lvl.querySelector("b").textContent = info ? info.label : "MB+P";
-      lvl.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: MB → P → MB+P → WILD.`;
+      lvl.querySelector("b").textContent = info ? info.label : "RND";
+      lvl.title = `Random level: ${info ? `${info.name}. ${info.hint}` : ""}\nClick: RND → MB → P → MB+P → WILD.`;
       const locked = R ? R.locksOf(settings.random, world) : [];
       lock.classList.toggle("on", locked.length > 0);
       lock.querySelector(".t").textContent = locked.length ? `Locked ${locked.length}` : "Lock";
@@ -784,13 +818,11 @@
       if (!R) return say("Randomizer not loaded. Reload the page.", true);
       const random = settings.random;
       const onlyParams = random.params === "only";
-      const world = onlyParams ? activeWorld() : await resolveWorld();
-      if (!onlyParams && !world) {
-        void worldsOf().then((worlds) => worldOptions(worldEl, worlds));
-        say("Pick a world in the bar first.", true);
-        setTimeout(() => worldEl.focus(), 0);
-        return;
-      }
+      const level = R.levelOf(random.level);
+      const pickedWorld = activeWorld();
+      const world = onlyParams
+        ? pickedWorld
+        : (pickedWorld === ALL_WORLDS || (!pickedWorld && level === "random") ? ALL_WORLDS : (await resolveWorld()) || ALL_WORLDS);
       const area = findTextarea();
       if (!area) return say("No Imagine bar on this page. Open Create.", true);
       const triggerBtn = host.__trigger?.shadowRoot?.querySelector("button");
@@ -798,13 +830,18 @@
       if (triggerBtn) triggerBtn.disabled = true;
       go.querySelector("span").textContent = "Reading…";
       try {
-        const [command, pool, srefs] = await Promise.all([commandOf(row), onlyParams ? null : poolOf(world), onlyParams ? [] : srefsOf(world)]);
+        const useAll = !onlyParams && (world === ALL_WORLDS || (level === "random" && !settings.world));
+        const [command, pool, srefs] = await Promise.all([
+          commandOf(row),
+          onlyParams ? null : (useAll ? poolOfAll() : poolOf(world)),
+          onlyParams ? [] : srefsOf(world),
+        ]);
         if (!command) return say("Could not read this job's prompt. Open the job once, then try again.", true);
         if (!onlyParams && pool?.error) return say(escapeHtml(pool.error), true);
-        if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) return say(`No profiles or moodboards in ${worldName(world)} yet. Pick another world.`, true);
+        if (!onlyParams && (!pool || (!pool.profiles.length && !pool.boards.length))) return say(`No profiles or moodboards in ${world === ALL_WORLDS ? "the gallery" : worldName(world)} yet. Pick another world.`, true);
         const out = rerunCommand({
           command, pool, srefs, sref: settings.sref, R, paramMode: random.params,
-          level: R.levelOf(random.level), locks: R.locksOf(random, world),
+          level, locks: R.locksOf(random, world),
         });
         if (onlyParams && out.command === command) return say("This job has no numeric style settings to vary.", true);
         if (!out.mix.codes.length && !onlyParams) return say("No compatible profiles or moodboards available. Check the level or world.", true);

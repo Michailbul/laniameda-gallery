@@ -288,7 +288,7 @@
           system: await systemPromptFor(state.worldKey),
           note: note.value.trim() || undefined,
         });
-        if (!res?.ok) throw Object.assign(new Error(res?.error || "Could not describe."), { offer: res?.offer });
+        if (!res?.ok) throw Object.assign(new Error(res?.error || "Could not describe."), { offer: res?.offer, offers: res?.offers });
         if (!Array.isArray(res.fields)) throw new Error("The gallery answered in the old form. Reload the extension once the gallery is updated.");
         state.result = { title: res.title || "", fields: res.fields, prompt: res.prompt || "", words: res.words || "", params: res.params || "" };
         paintSource();
@@ -297,12 +297,13 @@
       } catch (err) {
         setLine(esc(err?.message || err), "err");
         // The chosen writer failed: offer the other place as one click. It never switches by itself.
-        if (err?.offer) {
-          const offer = el("button", "ds-small ds-offer", err.offer.label);
+        const offers = Array.isArray(err?.offers) && err.offers.length ? err.offers : (err?.offer ? [err.offer] : []);
+        for (const item of offers) {
+          const offer = el("button", "ds-small ds-offer", item.label);
           offer.type = "button";
           offer.title = "Switch the writer there (the default for every tool) and describe again";
           offer.addEventListener("click", async () => {
-            const res = await setWriter(err.offer);
+            const res = await setWriter(item);
             if (res?.ok) void run();
           });
           line.append(offer);

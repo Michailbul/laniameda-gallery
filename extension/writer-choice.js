@@ -106,6 +106,16 @@
     const model = runsOn(mode, res.model) ? modelOf(res.model) : "haiku";
     return { mode, model, label: `Try ${label(mode, model)}` };
   }
+  /** All other runnable places to offer on failure (always includes This Mac when cloud fails). */
+  function offersFor(res) {
+    if (!res || res.ok || !res.where) return [];
+    const failed = modeOf(res.where);
+    const order = failed === "local" ? ["fal", "pika"] : failed === "fal" ? ["local", "pika"] : ["local", "fal"];
+    return order.map((mode) => {
+      const model = runsOn(mode, res.model) ? modelOf(res.model) : "haiku";
+      return { mode, model, label: `Try ${label(mode, model)}` };
+    });
+  }
 
   /**
    * The places to try, in order, for a tool that must not stop on one refused
@@ -124,6 +134,6 @@
 
   globalScope.SaveToGalleryWriterChoice = {
     rotation, sameEverywhere,
-    WHERE, MODELS, MODEL_KEYS, WHERE_KEYS, modeOf, modelOf, whereOf, modelInfo, runsOn, label, runs, groups, parse, valueOf, fill, otherOf, offerFor,
+    WHERE, MODELS, MODEL_KEYS, WHERE_KEYS, modeOf, modelOf, whereOf, modelInfo, runsOn, label, runs, groups, parse, valueOf, fill, otherOf, offerFor, offersFor,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

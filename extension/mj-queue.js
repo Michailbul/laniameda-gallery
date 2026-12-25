@@ -767,11 +767,14 @@
   }
 
   // The dock's moodboards route answer → a randomizer pool.
-  function poolFromMoodboards(res) {
+  function poolFromMoodboards(res, options = {}) {
     const names = {};
     const profiles = [];
     const boards = [];
-    for (const profile of (res && res.profiles) || []) {
+    const profileLists = options.includeOtherProfiles
+      ? [...((res && res.profiles) || []), ...((res && res.otherProfiles) || [])]
+      : ((res && res.profiles) || []);
+    for (const profile of profileLists) {
       const code = space(profile && profile.code);
       if (!code || profiles.includes(code)) continue;
       profiles.push(code);

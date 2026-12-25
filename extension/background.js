@@ -1372,7 +1372,7 @@ async function writerCall(path, body, place) {
   };
   const failed = (where, error) => {
     const res = { ok: false, error, where, model };
-    return { ...res, offer: writerChoice.offerFor(res) };
+    return { ...res, offer: writerChoice.offerFor(res), offers: writerChoice.offersFor(res) };
   };
   if (settings.mode !== "local") {
     const res = await post({ ...full, provider: settings.mode });

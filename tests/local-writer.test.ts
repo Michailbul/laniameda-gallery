@@ -76,6 +76,7 @@ describe("writer picker on the Grow card: This Mac, Cloud · fal or Cloud · Pik
 type Choice = {
   groups: (opts?: { vision?: boolean }) => Array<{ group: string; where: string; items: Array<{ value: string; label: string; mode: string; model: string }> }>;
   offerFor: (res: { ok: boolean; where?: string; model?: string }) => { mode: string; model: string; label: string } | null;
+  offersFor: (res: { ok: boolean; where?: string; model?: string }) => Array<{ mode: string; model: string; label: string }>;
   parse: (value: string) => { mode: string; model: string };
   runs: (mode: string, model: string) => string;
   rotation: (mode: string, model: string) => Array<{ mode: string; model: string }>;
@@ -115,6 +116,19 @@ describe("writer choice: one pick for Grow, Describe and the quick edit", () => 
     expect(choice().offerFor({ ok: false, where: "pika", model: "haiku" })).toEqual({ mode: "fal", model: "haiku", label: "Try Cloud · fal · Haiku 5.5" });
     expect(choice().offerFor({ ok: false, where: "local", model: "opus" })).toEqual({ mode: "fal", model: "opus", label: "Try Cloud · fal · Opus 5.6" });
     expect(choice().offerFor({ ok: true, where: "fal" })).toBeNull();
+    expect(choice().offersFor({ ok: false, where: "pika", model: "haiku" })).toEqual([
+      { mode: "local", model: "haiku", label: "Try Haiku · Mac" },
+      { mode: "fal", model: "haiku", label: "Try Cloud · fal · Haiku 5.5" },
+    ]);
+    expect(choice().offersFor({ ok: false, where: "fal", model: "deepseek" })).toEqual([
+      { mode: "local", model: "haiku", label: "Try Haiku · Mac" },
+      { mode: "pika", model: "deepseek", label: "Try Cloud · Pika · DeepSeek V4.1" },
+    ]);
+    expect(choice().offersFor({ ok: false, where: "local", model: "sonnet" })).toEqual([
+      { mode: "fal", model: "sonnet", label: "Try Cloud · fal · Sonnet 5.6" },
+      { mode: "pika", model: "sonnet", label: "Try Cloud · Pika · Sonnet 5.5" },
+    ]);
+    expect(choice().offersFor({ ok: true, where: "pika" })).toEqual([]);
   });
 
   test("the extension names the same model each provider runs as the gallery", async () => {

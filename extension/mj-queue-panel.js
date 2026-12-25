@@ -107,7 +107,7 @@
     runFilter: {},
     rerun: null,
     rerunning: false,
-    chat: { busy: "", drafts: {}, showAll: {}, error: "", errorFor: "", offer: null, retryId: "", writer: "" },
+    chat: { busy: "", drafts: {}, showAll: {}, error: "", errorFor: "", offer: null, offers: [], retryId: "", writer: "", writerStatus: null },
   };
 
   const space = (value) => String(value == null ? "" : value).replace(/\s+/g, " ").trim();
@@ -2768,7 +2768,7 @@
     chips.appendChild(addSelect);
     const R = globalScope.SaveToGalleryRandomize;
     const poolLook = lookOf().filter((entry) => entry.kind === "moodboard" || entry.kind === "profile");
-    if (R && poolLook.length) {
+    if (R) {
       const randBtn = button("Random mix", "mjq-btn--small mjq-btn--ghostline", async () => {
         const pool = {
           profiles: poolLook.filter((entry) => entry.kind === "profile").map((entry) => entry.code),
@@ -2777,8 +2777,23 @@
         };
         const batchKey = state.batchKey;
         const world = state.batches.find((batch) => batch.batchKey === batchKey)?.worldKey || "";
-        // A thread without a board may still have a world preset that supplies one.
-        if (world && !pool.boards.length && state.random.level !== "p") {
+        const level = R.levelOf(state.random.level);
+        // In all-random mode (or when the thread has no world/boards), pull all
+        // active profiles and synced moodboards across worlds.
+        if (level === "random" || (!world && (!pool.boards.length || !pool.profiles.length))) {
+          randBtn.disabled = true;
+          const allWorlds = await listMoodboards("");
+          const worlds = Array.isArray(allWorlds?.worlds) ? allWorlds.worlds : [];
+          const fetched = await Promise.all(worlds.map((w) => listMoodboards(w.key)));
+          randBtn.disabled = false;
+          if (batchKey !== state.batchKey || !randBtn.isConnected) return;
+          for (const listed of fetched) {
+            if (!listed?.ok) continue;
+            const part = H().poolFromMoodboards(listed, { includeOtherProfiles: true });
+            for (const code of part.profiles) if (!pool.profiles.includes(code)) { pool.profiles.push(code); pool.names[code] = part.names[code] || code; }
+            for (const code of part.boards) if (!pool.boards.includes(code) && !pool.profiles.includes(code)) { pool.boards.push(code); pool.names[code] = part.names[code] || code; }
+          }
+        } else if (world && !pool.boards.length && state.random.level !== "p") {
           randBtn.disabled = true;
           const listed = await listMoodboards(world);
           randBtn.disabled = false;
@@ -2786,7 +2801,7 @@
           if (listed?.ok) pool.boards = H().poolFromMoodboards(listed).boards;
         }
         const mix = R.mixAt(pool, {
-          level: R.levelOf(state.random.level),
+          level,
           locks: R.locksOf(state.random, world),
           current: activeCodes,
           avoid: R.signature(activeCodes),
@@ -3167,7 +3182,26 @@
     head.append(el("span", "mjq-chat-title", "Chat"), el("span", "mjq-chat-count", messages.length ? String(messages.length) : ""));
     if (thread?.waiting) head.appendChild(el("span", "mjq-chat-waiting", `${thread.waiting} waiting`));
     head.appendChild(el("span", "mjq-grow"));
-    head.appendChild(el("span", "mjq-chat-writer", state.chat.writer || ""));
+    const writerChoice = globalScope.SaveToGalleryWriterChoice;
+    if (writerChoice) {
+      const picker = el("select", "mjq-chat-writer-select");
+      picker.setAttribute("aria-label", "Writer: where it runs and on which model");
+      const status = state.chat.writerStatus || { mode: "local", model: "haiku" };
+      writerChoice.fill(picker, status);
+      const down = status.mode === "local" && status.up === false;
+      picker.classList.toggle("mjq-chat-writer-select--down", down);
+      picker.title = down
+        ? "The local writer on this Mac is not running: pick Cloud · fal or Cloud · Pika, or start the bridge (extension-writer/install.sh)."
+        : `Writer: ${state.chat.writer || writerChoice.label(status.mode, status.model)}. Choose This Mac (local agent), Cloud · fal, or Cloud · Pika.`;
+      picker.disabled = state.chat.busy === state.batchKey;
+      picker.addEventListener("change", () => {
+        const picked = writerChoice.parse(picker.value);
+        void setWriterChoice(picked);
+      });
+      head.appendChild(picker);
+    } else {
+      head.appendChild(el("span", "mjq-chat-writer", state.chat.writer || ""));
+    }
     box.appendChild(head);
 
     const all = state.chat.showAll[state.batchKey];
@@ -3217,8 +3251,8 @@
     if (state.chat.error && state.chat.errorFor === state.batchKey) {
       const err = el("div", "mjq-chat-error");
       err.appendChild(el("span", "", state.chat.error));
-      if (state.chat.offer) {
-        const offer = state.chat.offer;
+      const offers = state.chat.offers?.length ? state.chat.offers : (state.chat.offer ? [state.chat.offer] : []);
+      for (const offer of offers) {
         err.appendChild(button(offer.label, "mjq-btn--small mjq-chat-offer", () => sendChat({ messageId: state.chat.retryId, mode: offer.mode, model: offer.model })));
       }
       if (state.chat.retryId) err.appendChild(button("Retry", "mjq-btn--small mjq-btn--ghost", () => sendChat({ messageId: state.chat.retryId })));
@@ -3257,6 +3291,7 @@
     state.chat.busy = batchKey;
     state.chat.error = "";
     state.chat.offer = null;
+    state.chat.offers = [];
     if (!messageId) {
       // Shown at once; the reread brings the stored one.
       const thread = threadState();
@@ -3280,6 +3315,7 @@
       state.chat.error = String(res.error || "The writer failed.").slice(0, 220);
       state.chat.errorFor = batchKey;
       state.chat.offer = res.offer || null;
+      state.chat.offers = Array.isArray(res.offers) && res.offers.length ? res.offers : (res.offer ? [res.offer] : []);
       state.chat.retryId = res.messageId || messageId || "";
       if (res.stage === "post" && body) state.chat.drafts = { ...state.chat.drafts, [batchKey]: body };
     } else {
@@ -3291,16 +3327,34 @@
     render();
   }
 
-  async function readWriter() {
+  async function setWriterChoice(picked) {
     const res = await new Promise((resolve) => {
       try {
-        chrome.runtime.sendMessage({ action: "writer" }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
+        chrome.runtime.sendMessage({ action: "writer", do: "set", mode: picked.mode, model: picked.model, fresh: true }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
+      } catch {
+        resolve(null);
+      }
+    });
+    if (res?.ok) {
+      state.chat.writerStatus = res;
+      state.chat.writer = String(res.label || "");
+      render();
+    }
+  }
+
+  async function readWriter(fresh = false) {
+    const res = await new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ action: "writer", fresh }, (answer) => resolve(chrome.runtime.lastError ? null : answer));
       } catch {
         resolve(null);
       }
     });
     const label = res?.ok ? String(res.label || "") : "";
-    if (label !== state.chat.writer) {
+    const prev = state.chat.writerStatus;
+    const changed = label !== state.chat.writer || prev?.mode !== res?.mode || prev?.model !== res?.model || prev?.up !== res?.up;
+    if (res?.ok) state.chat.writerStatus = res;
+    if (changed) {
       state.chat.writer = label;
       render();
     }
@@ -3715,6 +3769,9 @@
     if (area === "sync" && changes[KEYS.pins]) {
       state.pins = normalizePins(changes[KEYS.pins].newValue);
       render();
+    }
+    if (area === "sync" && (changes.writerMode || changes.writerModel)) {
+      void readWriter(true);
     }
   });
 

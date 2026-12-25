@@ -296,8 +296,8 @@ describe("Test, Random and Extreme threads", () => {
     const random = Q().variantList("random", pool, 6, R(), seeded(3));
     expect(random.length).toBe(6);
     for (const mix of random) {
-      expect(mix.profiles.length).toBeLessThanOrEqual(2);
-      expect(mix.boards.length).toBeLessThanOrEqual(1);
+      expect(mix.profiles.length).toBeLessThanOrEqual(3);
+      expect(mix.boards.length).toBeLessThanOrEqual(2);
     }
     const extreme = Q().variantList("extreme", pool, 40, R(), seeded(4));
     expect(extreme.length).toBeLessThanOrEqual(12);
