@@ -13,9 +13,10 @@ import {
 import { reviewTheme } from "@/lib/review-theme";
 import { MAIN_CAST, characterNav } from "@/lib/review-characters";
 import { Grid, type GridGroup, type StyleMark, type TileAction, type TileMark } from "./Grid";
-import { FRAMES_DRAG, Sidebar, TopBar, type AreaGroup, type StyleChip } from "./Chrome";
-import { Plus } from "./icons";
-import { Milestones } from "./Milestones";
+import { AccountMenu, FRAMES_DRAG, FeedbackButton, FilterMenu, HelpMenu, ReviewBar, RoundMenu, SizeSwitch, StylePicker, type AreaGroup, type StyleChip, type WallTile } from "./Chrome";
+import { ChevronLeft, Plus } from "./icons";
+import { NextDoor, PlaceRow, PlacesExtra, usePlaces } from "./Places";
+import { LivingWall } from "./Covers";
 import { ReviewRecipe } from "./Recipe";
 import { BulkBar } from "./BulkBar";
 import { Bell } from "./Bell";
@@ -79,14 +80,21 @@ export function ReviewApp(props: Props) {
           return token;
         }
         first = null;
-        try {
-          const response = await fetch(`${reviewBase()}/api/auth/token`, { cache: "no-store", credentials: "same-origin" });
-          if (!response.ok) return null;
-          const data = (await response.json()) as { token?: string | null };
-          return data.token ?? null;
-        } catch {
-          return null;
+        // Only a 401 means signed out. A server that did not answer is asked
+        // again, or a slow minute would close the review on its reader.
+        for (const wait of [0, 600, 2000, 5000]) {
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+          try {
+            const response = await fetch(`${reviewBase()}/api/auth/token`, { cache: "no-store", credentials: "same-origin" });
+            if (response.status === 401) return null;
+            if (!response.ok) continue;
+            const data = (await response.json()) as { token?: string | null };
+            return data.token ?? null;
+          } catch {
+            // No connection; try again.
+          }
         }
+        return null;
       });
     }
     return instance;
@@ -100,6 +108,8 @@ export function ReviewApp(props: Props) {
 
 // ------------------------------------------------------------ helpers
 
+// The style picker, headings, recipes and votes: off since 25 Dec 2026.
+const STYLES_ON: boolean = false;
 const SECTIONS: ReviewSection[] = ["locations", "characters", "scenes", "fantasies"];
 const SECTION_ORDER: Record<ReviewSection, number> = { locations: 0, characters: 1, scenes: 2, fantasies: 3 };
 const EMPTY_FEEDBACK: ReviewFeedback = { people: [], verdicts: [], styleVerdicts: [], comments: [], styleComments: [], reviewers: [], openSignIn: undefined };
@@ -182,8 +192,8 @@ function initialView(search: string, page: ReviewPage): ViewState {
   const requested = inSection.find((row) => row.slug === folder);
   const retired = section === "characters" && folder && folder !== MAIN_CAST && parsed.filter !== "archived"
     && (!requested || !index.itemsByFolder.get(requested.id)?.some((item) => !item.archived));
-  if (section === "characters" && (folder === undefined || folder === MAIN_CAST || retired)) folder = MAIN_CAST;
-  else if (folder === undefined) folder = section === "fantasies" || mode === "styles" ? "" : firstFull?.slug ?? "";
+  if (section === "characters" && (folder === MAIN_CAST || retired)) folder = MAIN_CAST;
+  else if (folder === undefined) folder = "";
   else if (folder && !inSection.some((row) => row.slug === folder)) folder = section === "fantasies" ? "" : firstFull?.slug ?? "";
   const world = section === "fantasies" ? (parsed.world ?? "") : "";
   const style = !retired && parsed.style && index.styleBySlug.has(parsed.style) ? parsed.style : "";
@@ -431,27 +441,29 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
   // ---------------------------------------------------------- view
   const [rawView, setView] = useState<ViewState>(() => initialView(initialSearch, initialPage));
-  // Styles are Michael's alone (16 Dec 2026: "drop the styles concept for
-  // the directors, it confuses; for them just images"). Anyone else reads
-  // frames by place: no style book, no kinds, no filters, no style headings.
-  // Michael keeps the style cards and the Show filter. The Locations ·
-  // Styles and All · Stylistic · References switches are gone for everyone
-  // (16 Dec 2026: "it doesn't do anything, illogical and confusing"): places
-  // come from the left nav, a style from its card.
-  const stylesOn = isOwner;
+  // Frames are read by place, for everyone (Michael, 25 Dec 2026: "at this
+  // point we don't care about styles no more, especially directors"). The style
+  // data stays; STYLES_ON brings its picker, headings, recipes and votes back
+  // for the owner.
+  const stylesOn = STYLES_ON && isOwner;
   const view = useMemo<ViewState>(() => {
-    const plain = rawView.mode === "folders" && rawView.kind === "all";
-    if (stylesOn) return plain ? rawView : { ...rawView, mode: "folders", kind: "all" };
-    return plain && !rawView.style && rawView.filter === "all"
-      ? rawView
-      : { ...rawView, mode: "folders", style: "", kind: "all", filter: "all" };
-  }, [rawView, stylesOn]);
+    const style = stylesOn ? rawView.style : "";
+    const filter = isOwner ? rawView.filter : "all";
+    const plain = rawView.mode === "folders" && rawView.kind === "all" && rawView.style === style && rawView.filter === filter;
+    return plain ? rawView : { ...rawView, mode: "folders", kind: "all", style, filter };
+  }, [rawView, stylesOn, isOwner]);
   const pushNext = useRef(false);
   const pushedOpen = useRef(false);
   // The address names a round only when it is not the current one.
   const roundInUrl = page.versions.find((row) => row.id === page.versionId && !row.isCurrent)?.label ?? "";
+  // Opening another folder or section is a step of its own, so the browser's
+  // Back returns to the covers it was opened from.
+  const place = useRef("");
   useEffect(() => {
-    const mode = pushNext.current ? "push" : "replace";
+    const here = `${view.section}/${view.folder}/${view.world}`;
+    const moved = place.current !== "" && place.current !== here;
+    place.current = here;
+    const mode = pushNext.current || moved ? "push" : "replace";
     pushNext.current = false;
     writeViewState({ ...view, round: roundInUrl }, mode);
   }, [view, roundInUrl]);
@@ -459,10 +471,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     const onPop = () => {
       pushedOpen.current = false;
       const parsed = readViewState(window.location.search, "m");
+      const folder = parsed.folder ?? (parsed.section === "characters" ? MAIN_CAST : "");
+      if (parsed.section) place.current = `${parsed.section}/${folder}/${parsed.world ?? ""}`;
       setView((current) => ({
         ...current,
         section: parsed.section ?? current.section,
-        folder: parsed.folder ?? (parsed.section === "characters" ? MAIN_CAST : ""),
+        folder,
         world: parsed.world ?? "",
         open: parsed.open ?? "",
         style: parsed.style ?? "",
@@ -508,7 +522,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, [view.section, view.world, folder, fantasyWorlds]);
   const styleRow = view.style ? index.styleBySlug.get(view.style) ?? null : null;
   // Owner only: each style's Midjourney recipe, copy-ready (the backend answers null to anyone else).
-  const recipeRows = useQuery(api.styleRecipes.reviewStyleRecipes, isOwner ? { slug } : "skip");
+  const recipeRows = useQuery(api.styleRecipes.reviewStyleRecipes, stylesOn ? { slug } : "skip");
   const recipeByStyle = useMemo(() => new Map((recipeRows ?? []).map((row) => [row.styleId as string, row])), [recipeRows]);
   const styleCopy = useMemo(() => {
     const map = new Map<string, string>();
@@ -727,11 +741,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   // styles, a list): each tile names its style on hover. The owner reads the
   // world style's name, everyone else the review label (page.styles.name is
   // already that split). Never in the style book: its headings say it.
-  // The cast always names its style on hover, for everyone (Michael, 16 Dec
-  // 2026: "the cast hover should have styles"); elsewhere only Michael sees it.
   const styleNames = useMemo(() => {
     const used = new Set(visible.map((item) => item.styleId ?? ""));
-    if (view.section !== "characters" && (!stylesOn || used.size < 2)) return undefined;
+    if (!stylesOn || used.size < 2) return undefined;
     return new Map(page.styles.map((row) => [row.id as string, view.section === "characters" ? row.label : row.name]));
   }, [visible, page.styles, view.section, stylesOn]);
 
@@ -944,7 +956,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
   }, []);
 
   // ---------------------------------------------------------- view changes
-  const [navOpen, setNavOpen] = useState(false);
   const [removingStyle, setRemovingStyle] = useState<StyleChip | null>(null);
   const changeView = useCallback((patch: Partial<ViewState>, opts: { clear?: boolean } = {}) => {
     setView((current) => ({
@@ -958,25 +969,13 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
 
   const onSection = useCallback((section: ReviewSection) => {
     setViewingList(null);
-    // Fantasies opens world by world; back on the main page, by style as always.
-    if (section === "characters") {
-      changeView({ section, folder: MAIN_CAST, world: "", style: "", filter: "all", mode: "folders" }, { clear: true });
-    } else if (section === "fantasies") {
-      changeView({ section, folder: "", world: "", style: "", mode: "folders" }, { clear: true });
-    } else {
-      const first = landingFolder(index, section);
-      changeView(
-        { section, folder: first?.slug ?? "", world: "", ...(view.section === "fantasies" ? { mode: "styles" as const, folder: "" } : {}) },
-        { clear: true },
-      );
-    }
-    setNavOpen(false);
+    // Every section opens on the covers of its places.
+    changeView({ section, folder: "", world: "", style: "", filter: "all", mode: "folders" }, { clear: true });
     window.scrollTo({ top: 0 });
-  }, [index, changeView, view.section]);
+  }, [changeView]);
   const onFantasyWorld = useCallback((worldSlug: string) => {
     setViewingList(null);
     changeView({ section: "fantasies", world: worldSlug, folder: "", style: "" }, { clear: true });
-    setNavOpen(false);
     window.scrollTo({ top: 0 });
   }, [changeView]);
   const onFolder = useCallback((slugValue: string) => {
@@ -997,7 +996,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       ...(resetCast || clearStyle ? { style: "" } : {}),
       ...(resetCast ? { filter: "all" as const } : {}),
     }, { clear: true });
-    setNavOpen(false);
     window.scrollTo({ top: 0 });
   }, [changeView, index, view.section, view.world, characters.cast, style]);
   const onStyle = useCallback((slugValue: string) => {
@@ -1032,26 +1030,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       body: "This page holds the art direction of the film, round by round. A one-minute tour shows how to find your way and how to tell us what you think.",
     },
     {
-      target: ".rv-nav, .rv-menu-btn",
+      target: ".rv-lc, .rv-prow",
       title: "Grouped by location",
-      body: "Every place of the film, grouped by area. Pick one to see all its frames.",
-    },
-    {
-      target: ".rv-styles",
-      title: "Grouped by style",
-      body: "Each card is one look. Click a card to see only that style; click it again to see them all.",
-    },
-    {
-      target: '[data-tour="style-vote"]',
-      reveal: true,
-      title: "Keep a style or drop it",
-      body: "Hover a style card. Like tells us to keep developing that look and bring it into the next rounds. Dislike tells us to stop.",
-    },
-    {
-      target: '[data-tour="style-talk"]',
-      reveal: true,
-      title: "Comment on a whole style",
-      body: "Say what works in a look as a whole, or what doesn't. Everyone on the review reads it, and we answer right there.",
+      body: "Every place of the film on one line. Pick one to see all its frames; the arrows step to the next.",
     },
     {
       target: ".rv-groups .rv-t",
@@ -1061,9 +1042,9 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         : "Hover a frame to see what it is, and press O to open it large.",
     },
     {
-      target: ".rv-ms",
+      target: ".rv-round-btn",
       title: "Rounds",
-      body: "New work arrives as a new round. Earlier rounds stay exactly as they were sent; click one to look back.",
+      body: "New work arrives as a new round. Earlier rounds stay exactly as they were sent; open this to look back.",
     },
     {
       target: '[data-tour="help"]',
@@ -1168,22 +1149,13 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     if (folder) changeView({ section: folder.section, folder: folder.slug, style: "", filter: "all" }, { clear: true });
     window.setTimeout(() => openFrame(assetId, comment), 40);
   }, [index, changeView, openFrame, toast]);
-  const onNoteStyle = useCallback((styleId: string) => {
-    const row = page.styles.find((entry) => entry.id === styleId);
-    if (!row || !index.roundStyles.has(styleId)) {
-      toast("That style is not in the round on screen.");
-      return;
-    }
-    changeView({ style: slugOf(row.label), filter: "all" });
-    window.scrollTo({ top: 0 });
-  }, [page.styles, index, changeView, toast]);
   const onNoteRound = useCallback((versionId: string) => {
     const version = page.versions.find((row) => row.id === versionId);
     if (version && version.id !== page.versionId) onRound(version);
   }, [page.versions, page.versionId, onRound]);
   const bell = useMemo(
-    () => <Bell slug={slug} mediaBase={page.mediaBase} people={people} onFrame={onNoteFrame} onStyle={onNoteStyle} onRound={onNoteRound} />,
-    [slug, page.mediaBase, people, onNoteFrame, onNoteStyle, onNoteRound],
+    () => <Bell slug={slug} mediaBase={page.mediaBase} people={people} onFrame={onNoteFrame} onRound={onNoteRound} />,
+    [slug, page.mediaBase, people, onNoteFrame, onNoteRound],
   );
 
   const openItem = view.open ? index.byCode.get(view.open) : undefined;
@@ -1560,14 +1532,8 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       if (comment && comment.count > 0) commented += 1;
       if (fb.fresh.has(item.assetId)) fresh += 1;
     }
-    let styleLikes = 0;
-    let styleDislikes = 0;
-    for (const row of styleMarks.values()) {
-      styleLikes += row.theirLikes;
-      styleDislikes += row.theirDislikes;
-    }
-    return { likes, dislikes, commented, fresh, styleLikes, styleDislikes };
-  }, [page.items, fb, styleMarks]);
+    return { likes, dislikes, commented, fresh };
+  }, [page.items, fb]);
 
   const signOut = async () => {
     await fetch(`${reviewBase()}/api/auth/logout`, { method: "POST", credentials: "same-origin" }).catch(() => null);
@@ -1603,24 +1569,25 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
     }));
   }, [openItem, fb, people, myKey, me]);
 
-  const footer = (
+  const [discardSignal, setDiscardSignal] = useState(0);
+  const feedbackPanel = isOwner ? (
+    <Suspense fallback={null}>
+      <FeedbackPanel
+        slug={slug}
+        openSignIn={feedback.openSignIn !== false}
+        people={feedback.people}
+        reviewers={feedback.reviewers}
+        audience={audience}
+        stats={stats}
+        onlyTheirs={view.filter === "feedback"}
+        onOnlyTheirs={() => changeView({ filter: view.filter === "feedback" ? "all" : "feedback" })}
+        onMarkRead={() => void markSeen({ slug }).then(() => toast("Feedback marked as read.")).catch((error) => toast(errorText(error), true))}
+        onToast={toast}
+      />
+    </Suspense>
+  ) : null;
+  const account = (
     <>
-      {isOwner ? (
-        <Suspense fallback={null}>
-          <FeedbackPanel
-            slug={slug}
-            openSignIn={feedback.openSignIn !== false}
-            people={feedback.people}
-            reviewers={feedback.reviewers}
-            audience={audience}
-            stats={stats}
-            onlyTheirs={view.filter === "feedback"}
-            onOnlyTheirs={() => changeView({ filter: view.filter === "feedback" ? "all" : "feedback" })}
-            onMarkRead={() => void markSeen({ slug }).then(() => toast("Feedback marked as read.")).catch((error) => toast(errorText(error), true))}
-            onToast={toast}
-          />
-        </Suspense>
-      ) : null}
       <div className="rv-who">
         <span>{isOwner || isPreview ? `${viewerName} · owner` : viewer.email ?? viewerName}</span>
         {isPreview ? (
@@ -1630,12 +1597,12 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
         ) : null}
       </div>
       {isDev && !isPreview ? (
-        <div className="rv-who" style={{ borderTop: 0, paddingTop: 0 }}>
+        <div className="rv-who">
           <span>Dev</span>
           {isOwner ? (
             <>
               <button type="button" onClick={() => void devAs("director")}>Test director</button>
-              <button type="button" style={{ marginLeft: 10 }} onClick={() => void devAs("producer")}>Producer</button>
+              <button type="button" onClick={() => void devAs("producer")}>Producer</button>
             </>
           ) : (
             <button type="button" onClick={() => void devAs("owner")}>Back to owner</button>
@@ -1680,6 +1647,57 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       : byStyleView
         ? style ? style.label : folder ? folder.name : "All styles"
         : folder ? folder.name : mainCast ? "Main cast" : `All ${sectionLabel.toLowerCase()}`;
+  // Under the title: what the open folder or world is about.
+  const headNote = listView || projectWide
+    ? ""
+    : folder
+      ? [folder.note, folder.scenes?.length ? `Scenes ${folder.scenes.join(" · ")}` : ""].filter(Boolean).join(" · ")
+      : activeFantasyWorld?.note ?? "";
+  // With no folder open: the folders as a wall of covers above their frames.
+  const wallTiles = useMemo<WallTile[]>(() => {
+    if (folder || mainCast || listView || projectWide || showArchive) return [];
+    const coverOf = (id: string) => (characters.cast.get(id) ?? index.itemsByFolder.get(id))?.find((item) => !isArchived(item.assetId));
+    const counted = (id: string) => inCharacters ? characters.counts.get(id) ?? 0 : folderCounts.get(id) ?? 0;
+    if (view.section === "fantasies") {
+      if (activeFantasyWorld) {
+        return activeFantasyWorld.folders.filter((row) => counted(row.id)).map((row) => ({
+          key: row.id, name: fantasyFolderLabel(row, activeFantasyWorld.name), count: counted(row.id), fresh: freshFolders.has(row.id),
+          cover: coverOf(row.id), dropId: row.id, go: () => onFolder(row.slug),
+        }));
+      }
+      return fantasyWorlds.filter((world) => world.counts.total).map((world) => ({
+        key: world.slug, name: world.name, count: world.counts.total, fresh: world.fresh,
+        cover: world.folders.map((row) => coverOf(row.id)).find(Boolean), go: () => onFantasyWorld(world.slug),
+      }));
+    }
+    return navAreas.flatMap((group) => group.folders).filter((row) => counted(row.id)).map((row) => ({
+      key: row.id, name: row.name, count: counted(row.id), fresh: freshFolders.has(row.id),
+      cover: coverOf(row.id), dropId: row.id, go: () => onFolder(row.slug),
+    }));
+  }, [folder, mainCast, listView, projectWide, showArchive, characters, index, isArchived, inCharacters, folderCounts, view.section, activeFantasyWorld, fantasyWorlds, freshFolders, onFolder, onFantasyWorld, navAreas]);
+  const coverOf = useCallback(
+    (id: string) => (characters.cast.get(id) ?? index.itemsByFolder.get(id))?.find((item) => !isArchived(item.assetId)),
+    [characters.cast, index.itemsByFolder, isArchived],
+  );
+  const places = usePlaces({
+    section: view.section,
+    sectionTotal: sectionCounts[view.section] ?? 0,
+    characters: inCharacters ? characters : undefined,
+    mainCast,
+    showArchive,
+    areas: navAreas,
+    folder,
+    folderCounts: inCharacters ? (showArchive ? characters.discarded : characters.counts) : folderCounts,
+    freshFolders,
+    fantasyWorlds,
+    activeFantasyWorld: activeFantasyWorld?.slug ?? "",
+    onFolder,
+    onFantasyWorld,
+    coverOf,
+  });
+  // "All" with its covers: the covers are the way in, so the row of names waits
+  // until they have scrolled away. Inside a place the row is always there.
+  const coversOnly = places.current?.kind === "all" && wallTiles.length > 0;
   // The PDF of the Locations view: its sections, in the order on screen.
   const viewPdfGroups = groups.map((group) => ({
     key: group.key,
@@ -1702,126 +1720,134 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
       data-realm={inFantasies ? "fantasies" : undefined}
       data-cast={castLayout}
       data-size={view.size}
-      data-nav={navOpen ? "" : undefined}
       {...fileDrop}
     >
       <StyleTalkContext.Provider value={styleTalk}>
       <>
-      <Sidebar
+      <ReviewBar
         title={page.project.title}
-        subtitle={page.project.subtitle}
+        backHref={isOwner && !isPreview ? "/" : undefined}
         sections={index.sections}
         section={view.section}
         sectionCounts={sectionCounts}
-        characters={inCharacters ? characters : undefined}
-        mainCast={mainCast}
-        showArchive={showArchive}
-        areas={navAreas}
-        folder={listView || projectWide ? null : folder}
-        folderCounts={inCharacters ? (showArchive ? characters.discarded : characters.counts) : folderCounts}
-        freshFolders={freshFolders}
-        fantasyWorlds={fantasyWorlds}
-        activeFantasyWorld={activeFantasyWorld?.slug ?? ""}
         onSection={onSection}
-        onFolder={onFolder}
-        onFantasyWorld={onFantasyWorld}
-        footer={footer}
-        onDropFrames={isOwner ? onDropFrames : undefined}
-        onNewFolder={isOwner ? onNewFolder : undefined}
-      />
-      {navOpen ? <div className="rv-scrim" onClick={() => setNavOpen(false)} /> : null}
+      >
+        {isOwner && !isPreview ? (
+          <FeedbackButton fresh={stats.fresh} total={stats.likes + stats.dislikes + stats.commented}>{feedbackPanel}</FeedbackButton>
+        ) : null}
+        {isPreview ? null : bell}
+        <SizeSwitch size={view.size} onSize={onSize} />
+        <HelpMenu isOwner={isOwner} draftShown={Boolean(shownVersion?.isDraft)} onTour={startTour} />
+        <AccountMenu initial={viewerName} label={viewerName}>{account}</AccountMenu>
+      </ReviewBar>
 
       <div className="rv-main">
-        <TopBar
-          mediaBase={page.mediaBase}
-          castSheets={Boolean(castLayout)}
-          styles={stylesOn ? styleChips : []}
-          style={style ? view.style : ""}
-          allCount={chipScope.length}
-          onStyle={onStyle}
-          filter={view.filter}
-          filterCounts={filterCounts}
-          onFilter={onFilter}
-          isOwner={isOwner}
-          directorName={audience.name}
-          versions={page.versions}
-          versionId={page.versionId}
-          onRound={onPickRound}
-          roundMessage={roundMessage}
-          size={view.size}
-          onSize={onSize}
-          onMenu={() => setNavOpen(true)}
-          menuLabel={headTitle}
-          onRemoveStyle={isOwner ? setRemovingStyle : undefined}
-          styleMarks={styleMarks}
-          people={people}
-          onStyleVerdict={canVote ? applyStyleVerdict : undefined}
-          bell={isPreview ? undefined : bell}
-          onNewStyle={isOwner ? onNewStyle : undefined}
-          onTour={startTour}
-        />
+        {listView || projectWide ? null : (
+          <PlaceRow places={places} behindCovers={coversOnly} onDropFrames={isOwner ? onDropFrames : undefined} />
+        )}
+        {roundMessage ? (
+          <div key={roundMessage.key} className="rv-roundmsg" role="status">
+            <b>{roundMessage.title}</b>
+            {roundMessage.note}
+          </div>
+        ) : null}
 
         <main className="rv-content" data-loading={loadingRound ? "" : undefined}>
-          {isOwner && shownVersion ? (
-            <Suspense fallback={null}>
-              <OwnerStrip
-                key={shownVersion.id}
-                activeFilter={projectWide ? view.filter : undefined}
-                onFilter={(filter) => {
-                  setViewingList(null);
-                  const show = !(projectWide && view.filter === filter);
-                  changeView({ projectWide: show, filter: show ? filter : "all", style: "" }, { clear: true });
-                }}
-                saving={Boolean(approvedOverride.size || archivedOverride.size || loadingRound)}
-                slug={slug}
-                shown={shownVersion}
-                current={currentVersion}
-                audience={audience}
-                itemCount={page.items.length}
-                onShowRound={onRound}
-                onToast={toast}
-                hiddenStyles={sendInfo.hiddenStyles}
-                recipients={sendInfo.recipients}
-              />
-            </Suspense>
-          ) : null}
           <div key={page.versionId ?? "none"} className="rv-fadein">
             <div className="rv-head">
-              <div>
-                <div className="kick">{showArchive && !projectWide ? "Archive · " : ""}{headKick}</div>
+              <div className="rv-head-t">
+                <div className="kick">{showArchive && !projectWide ? "Archive · " : ""}{headKick}{!wallTiles.length && visible.length ? ` · ${visible.length} ${visible.length === 1 ? "frame" : "frames"}` : ""}</div>
                 <h2>{headTitle}</h2>
+                {headNote ? <p className="rv-head-note">{headNote}</p> : null}
               </div>
-              <Milestones
-                versions={page.versions}
-                shownId={page.versionId}
-                isOwner={isOwner}
-                directorName={audience.name}
-                onPick={onPickRound}
-              />
-              {visible.length ? (
-                <div className="rv-head-pdf">
-                  <BookPdf
-                    kind={byStyleView ? "styles" : "view"}
-                    title={page.project.title}
-                    round={shownVersion?.label ?? ""}
-                    groups={viewPdfGroups}
-                    active={viewPdfGroups[0]?.key ?? ""}
-                    archived={isArchived}
-                    onToast={toast}
-                    viewName={`${headTitle}${style ? ` ${style.label}` : ""}`}
+              <div className="rv-head-tools">
+                {stylesOn ? (
+                  <StylePicker
+                    mediaBase={page.mediaBase}
+                    castSheets={Boolean(castLayout)}
+                    styles={styleChips}
+                    style={style ? view.style : ""}
+                    allCount={chipScope.length}
+                    onStyle={onStyle}
+                    onRemoveStyle={isOwner ? setRemovingStyle : undefined}
+                    styleMarks={styleMarks}
+                    people={people}
+                    onStyleVerdict={canVote ? applyStyleVerdict : undefined}
+                    onNewStyle={isOwner ? onNewStyle : undefined}
                   />
-                </div>
-              ) : null}
-              {isOwner && !projectWide && !listView ? (
-                <button type="button" className="rv-btn rv-head-add" onClick={() => setArtDialog({ kind: "add" })} title="Add pictures from your computer or the gallery">
-                  <Plus size={12} />
-                  Add frames
-                </button>
-              ) : null}
-              {listView || projectWide ? (
-                <button type="button" className="x" onClick={() => projectWide ? onFilter("all") : onViewList(null)}>Back to folders</button>
-              ) : null}
+                ) : null}
+                {isOwner ? (
+                  <FilterMenu
+                    filter={view.filter}
+                    filterCounts={filterCounts}
+                    onFilter={onFilter}
+                    isOwner={isOwner}
+                    directorName={audience.name}
+                    draftShown={Boolean(shownVersion?.isDraft)}
+                  />
+                ) : null}
+                {listView || projectWide ? (
+                  <button type="button" className="rv-btn" onClick={() => projectWide ? onFilter("all") : onViewList(null)}>
+                    <ChevronLeft size={12} />
+                    Back to folders
+                  </button>
+                ) : null}
+                <span className="rv-head-sep" />
+                <RoundMenu
+                  versions={page.versions}
+                  shownId={page.versionId}
+                  isOwner={isOwner}
+                  directorName={audience.name}
+                  onPick={onPickRound}
+                  actions={isOwner ? [
+                    ...(!projectWide && !listView ? [{ label: "Add frames", run: () => setArtDialog({ kind: "add" }) }] : []),
+                    ...(shownVersion?.isDraft ? [{ label: "Throw away the next round", run: () => setDiscardSignal((n) => n + 1), danger: true }] : []),
+                  ] : []}
+                />
+                {isOwner && shownVersion ? (
+                  <Suspense fallback={null}>
+                    <OwnerStrip
+                      key={shownVersion.id}
+                      activeFilter={projectWide ? view.filter : undefined}
+                      onFilter={(filter) => {
+                        setViewingList(null);
+                        const show = !(projectWide && view.filter === filter);
+                        changeView({ projectWide: show, filter: show ? filter : "all", style: "" }, { clear: true });
+                      }}
+                      saving={Boolean(approvedOverride.size || archivedOverride.size || loadingRound)}
+                      slug={slug}
+                      shown={shownVersion}
+                      current={currentVersion}
+                      audience={audience}
+                      itemCount={page.items.length}
+                      onShowRound={onRound}
+                      onToast={toast}
+                      hiddenStyles={sendInfo.hiddenStyles}
+                      recipients={sendInfo.recipients}
+                      discardSignal={discardSignal}
+                    />
+                  </Suspense>
+                ) : null}
+                {visible.length ? (
+                  <span className="rv-head-pdf">
+                    <BookPdf
+                      kind={byStyleView ? "styles" : "view"}
+                      title={page.project.title}
+                      round={shownVersion?.label ?? ""}
+                      groups={viewPdfGroups}
+                      active={viewPdfGroups[0]?.key ?? ""}
+                      archived={isArchived}
+                      onToast={toast}
+                      viewName={`${headTitle}${style ? ` ${style.label}` : ""}`}
+                    />
+                  </span>
+                ) : null}
+              </div>
             </div>
+            {wallTiles.length ? (
+              <LivingWall tiles={wallTiles} mediaBase={page.mediaBase} onDropFrames={isOwner ? onDropFrames : undefined} />
+            ) : null}
+            {coversOnly ? <PlacesExtra places={places} section={view.section} onDropFrames={isOwner ? onDropFrames : undefined} onNewFolder={isOwner ? onNewFolder : undefined} /> : null}
             {isOwner && style && recipeByStyle.get(style.id) ? (
               <ReviewRecipe name={style.label} line={style.line} recipes={recipeByStyle.get(style.id)!.recipes} />
             ) : null}
@@ -1870,6 +1896,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                 onDragEnd={isOwner ? onDragEnd : undefined}
               />
             )}
+            {!(listView || projectWide) ? <NextDoor places={places} mediaBase={page.mediaBase} /> : null}
           </div>
         </main>
       </div>
@@ -1898,7 +1925,6 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
                   itemIds={selectedItemIds}
                   codes={selectedCodes}
                   folders={index.folders}
-                  styles={page.styles}
                   shown={shownVersion}
                   current={currentVersion}
                   audience={audience}
@@ -1950,7 +1976,7 @@ function Review({ slug, initialPage, initialArgs, initialFeedback, initialSearch
             next={openPosition < lightboxIds.length - 1 ? index.byAsset.get(lightboxIds[openPosition + 1]!) : undefined}
             mediaBase={page.mediaBase}
             folderName={index.folderById.get(openItem.folderId)?.name ?? ""}
-            styleLabel={stylesOn || index.folderById.get(openItem.folderId)?.section === "characters" ? page.styles.find((row) => row.id === openItem.styleId)?.label : undefined}
+            styleLabel={stylesOn ? page.styles.find((row) => row.id === openItem.styleId)?.label : undefined}
             sectionLabel={SECTION_SINGULAR[index.folderById.get(openItem.folderId)?.section ?? view.section]}
             roundLabel={shownVersion?.label}
             mine={mineOf(openItem.assetId)}

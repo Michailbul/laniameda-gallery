@@ -2,11 +2,21 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-25
 
 ---
 
 ## ✔ Shipped
+
+### 2026-12-25 — New main page and director review (branch `feat/gallery-home-redesign`)
+- Main page without a side panel: worlds and collections as a wall of covers,
+  search on Cmd F, one gallery for everything (`/pieces`), Inspiration as a
+  filter. Settings and the archived pages (Tasks, Decisions, Newspaper,
+  Storybooks, YouTube) live behind the profile picture; addresses still work.
+- Director review: every section opens on living covers, a row with every place
+  stays while you scroll, rows of frames always fill the page, and styles are
+  off for everyone (the data stays).
+- Spec: `agent-docs/features/gallery-home-redesign/README.md`.
 
 ### 2026-12-06 — Swipe: the daily run (branch `feat/swipe-daily`)
 - A Today card on top of /swipe: three stops and a reward. New saves (every

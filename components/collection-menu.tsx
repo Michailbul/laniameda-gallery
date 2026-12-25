@@ -86,6 +86,9 @@ export function CardCollectionButton({
 
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
+  // Resting on the button opened the menu: the click that follows means
+  // "open", so it keeps the menu instead of closing it.
+  const openedByHoverRef = useRef(false);
   // Mirror of busy/creating for the close timer: never hover-close while an
   // action is in flight or the user is typing a new collection name.
   const stayOpenRef = useRef(false);
@@ -439,14 +442,16 @@ export function CardCollectionButton({
           event.preventDefault();
           stop(event);
           cancelHoverOpen();
-          if (open) close();
-          else openMenu();
+          if (open && !openedByHoverRef.current) close();
+          else if (!open) openMenu();
+          openedByHoverRef.current = false;
         }}
         onMouseEnter={() => {
           cancelHoverClose();
           if (open || hoverOpenTimerRef.current !== null) return;
           hoverOpenTimerRef.current = window.setTimeout(() => {
             hoverOpenTimerRef.current = null;
+            openedByHoverRef.current = true;
             openMenu();
           }, HOVER_OPEN_DELAY_MS);
         }}

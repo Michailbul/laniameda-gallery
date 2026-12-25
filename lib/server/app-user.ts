@@ -4,6 +4,7 @@ import type { AppUser } from "@/lib/auth-types";
 import type { TelegramUser } from "@/lib/telegram-auth";
 import { getSessionUser } from "@/lib/telegram-auth";
 import { getServerConvexClient } from "@/lib/server/convex";
+import { retryRead } from "@/lib/server/retry-read";
 
 type ConvexUser = {
   _id: Id<"users">;
@@ -31,9 +32,9 @@ const resolveOrCreateByTelegramSession = async (
   sessionUser: TelegramUser,
 ): Promise<ConvexUser> => {
   const client = getServerConvexClient(sessionUser.telegramId);
-  const existing = await client.query(api.users.resolveByTelegramId, {
+  const existing = await retryRead(() => client.query(api.users.resolveByTelegramId, {
     telegramId: sessionUser.telegramId,
-  });
+  }));
 
   if (existing) {
     return existing;

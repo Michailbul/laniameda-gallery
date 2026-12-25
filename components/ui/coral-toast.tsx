@@ -76,6 +76,12 @@ function ToastIcon({ type }: { type: ToastType }) {
   }
 }
 
+/** Callers write the small line in capitals ("PROMPT COPIED"); the classic
+ *  page sets it in capitals anyway, the new page reads it as a sentence. */
+function sentence(text: string) {
+  return /[a-z]/.test(text) ? text : text.charAt(0) + text.slice(1).toLowerCase();
+}
+
 /* ── Provider ── */
 
 const AUTO_DISMISS_MS = 2800;
@@ -129,7 +135,7 @@ export function CoralToastProvider({
 
       {/* Toast stack — centered to content area (matches dock positioning) */}
       <div
-        className="pointer-events-none fixed z-[100] flex flex-col items-center justify-center gap-2"
+        className="lm-toasts pointer-events-none fixed z-[100] flex flex-col items-center justify-center gap-2"
         style={{
           bottom: 88,
           left: contentLeft || "0",
@@ -151,7 +157,8 @@ export function CoralToastProvider({
               onClick={() => dismiss(t.id)}
             >
               <div
-                className="flex items-center gap-2.5 rounded-full"
+                className="lm-toast flex items-center gap-2.5 rounded-full"
+                data-type={t.type}
                 style={{
                   padding: "8px 16px 8px 10px",
                   backgroundColor: "var(--lm-surface-1, #f5efe8)",
@@ -167,7 +174,7 @@ export function CoralToastProvider({
                 >
                   {t.duration > 0 && (
                     <svg
-                      className="absolute inset-0"
+                      className="lm-toast-ring absolute inset-0"
                       viewBox="0 0 24 24"
                       style={{ transform: "rotate(-90deg)" }}
                     >
@@ -203,17 +210,17 @@ export function CoralToastProvider({
                 {/* Text */}
                 <div className="flex items-baseline gap-1.5">
                   <span
-                    className="text-[13px] font-semibold leading-none"
+                    className="lm-toast-title text-[13px] font-semibold leading-none"
                     style={{ color: "var(--lm-text-primary, #201710)" }}
                   >
                     {t.title}
                   </span>
                   {t.message && (
                     <span
-                      className="text-[10px] font-bold uppercase leading-none tracking-[0.06em]"
+                      className="lm-toast-message text-[10px] font-bold uppercase leading-none tracking-[0.06em]"
                       style={{ color: "var(--lm-text-ghost, rgba(32,23,16,0.3))" }}
                     >
-                      {t.message}
+                      {sentence(t.message)}
                     </span>
                   )}
                 </div>

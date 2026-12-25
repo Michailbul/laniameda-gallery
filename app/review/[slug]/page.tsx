@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { convexTokenFor, googleReviewClientId, resolveReviewViewer } from "@/lib/server/review-auth";
 import { reviewRoundLabels, type ReviewPage } from "@/lib/review-client";
+import { failedOnTheWay, retryRead } from "@/lib/server/retry-read";
 import { getReviewTeaserData } from "@/lib/server/review-teaser";
 import { redeemReviewInvite, type ReviewInvitee } from "@/lib/server/review-invite";
 import { reviewTheme } from "@/lib/review-theme";
@@ -57,7 +58,11 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
   // browser makes no extra request and never waits for it.
   const signIn = async (denied?: { email?: string }, invitee?: ReviewInvitee | null) => {
     const [card] = await Promise.all([
-      fetchQuery(api.review.signInCard, { slug }, options()).catch(() => null),
+      retryRead(() => fetchQuery(api.review.signInCard, { slug }, options())).catch((error) => {
+        // No answer is not "no such review": let the page offer another try.
+        if (failedOnTheWay(error)) throw error;
+        return null;
+      }),
       getReviewTeaserData(slug),
     ]);
     if (!card) notFound();
@@ -104,8 +109,8 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
     ...(asDirector ? { asDirector: true } : {}),
   };
   const [first, feedback] = await Promise.all([
-    fetchQuery(api.review.page, pageArgs, options(token)),
-    fetchQuery(api.review.feedback, { slug }, options(token)),
+    retryRead(() => fetchQuery(api.review.page, pageArgs, options(token))),
+    retryRead(() => fetchQuery(api.review.feedback, { slug }, options(token))),
   ]);
   if (first === null) notFound();
   if ("denied" in first) return signIn({ email: first.email ?? (viewer.kind === "reviewer" ? viewer.email : undefined) });
@@ -120,7 +125,7 @@ export default async function ReviewRoute({ params, searchParams }: { params: Pr
   if (wanted && wanted.id !== first.versionId) {
     pageArgs.versionId = wanted.id;
     delete pageArgs.draft;
-    const again = await fetchQuery(api.review.page, pageArgs, options(token));
+    const again = await retryRead(() => fetchQuery(api.review.page, pageArgs, options(token)));
     if (again && !("denied" in again)) page = again;
   }
 

@@ -30,6 +30,9 @@ const SECTION_LABEL: Record<PromoteFolder["section"], string> = {
 };
 const STRIP_MAX = 7;
 
+/** How many style chips show before "more". */
+const FEW_STYLES = 4;
+
 type Picks = Record<string, { folderId?: string; styleId?: string | null }>;
 
 const errorLine = (error: unknown) =>
@@ -61,6 +64,7 @@ export function PromotePalette({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [allStyles, setAllStyles] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const filterInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -198,7 +202,9 @@ export function PromotePalette({
     const options: Array<string | null> = [null, ...project.styles.map((row) => row.id)];
     const next = moveChoice(options, styleId, event.key === "ArrowRight" ? 1 : -1);
     setPick({ styleId: next });
-    dialog.current?.querySelector<HTMLElement>(`[data-style-chip="${next ?? "none"}"]`)?.focus();
+    setAllStyles(true);
+    // The chip may only appear with the full list.
+    requestAnimationFrame(() => dialog.current?.querySelector<HTMLElement>(`[data-style-chip="${next ?? "none"}"]`)?.focus());
   };
 
   const onProjectKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -208,6 +214,14 @@ export function PromotePalette({
     setPickedSlug(next);
     dialog.current?.querySelector<HTMLElement>(`[data-project-chip="${next}"]`)?.focus();
   };
+
+  // A few styles first: the picked one, the suggested one and the top of the list.
+  const styles = project?.styles ?? [];
+  const leading = [...new Set([
+    ...styles.filter((row) => row.id === styleId || row.id === place?.suggestedStyle),
+    ...styles,
+  ])].slice(0, FEW_STYLES);
+  const shownStyles = allStyles || styles.length <= FEW_STYLES + 1 ? styles : styles.filter((row) => leading.includes(row));
 
   const suggestionOf = new Map(project?.suggestions.map((row) => [row.assetId, row]) ?? []);
   const inCurrent = frames.filter((frame) => suggestionOf.get(frame.id)?.inCurrent).length;
@@ -352,7 +366,7 @@ export function PromotePalette({
             <div className="rvp-row">
               <span className="rvp-label">Style</span>
               <div className="rvp-chips" role="radiogroup" aria-label="Style" onKeyDown={onStyleKey}>
-                {[null, ...project.styles].map((row) => {
+                {[null, ...shownStyles].map((row) => {
                   const id = row?.id ?? null;
                   const checked = id === styleId;
                   return (
@@ -371,6 +385,11 @@ export function PromotePalette({
                     </button>
                   );
                 })}
+                {shownStyles.length < styles.length ? (
+                  <button type="button" className="rvp-chip rvp-chip-more" onClick={() => setAllStyles(true)}>
+                    {styles.length - shownStyles.length} more
+                  </button>
+                ) : null}
               </div>
             </div>
 

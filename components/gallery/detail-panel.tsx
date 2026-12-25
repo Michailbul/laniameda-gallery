@@ -1028,6 +1028,7 @@ export function GalleryDetailPanel({
         >
           {relativeDate && (
             <span
+              data-relative-date
               style={{
                 fontSize: "10px",
                 fontWeight: 500,

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@/app/tokens.css";
+import { OwnerPage } from "@/components/home/owner-page";
 
 export const metadata: Metadata = {
   title: "Swipe · Laniameda",
@@ -14,5 +15,5 @@ export const viewport: Viewport = {
 };
 
 export default function SwipeLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <OwnerPage>{children}</OwnerPage>;
 }

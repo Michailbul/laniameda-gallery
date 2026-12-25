@@ -223,7 +223,7 @@ export function AddFramesDialog(props: AddProps) {
   const { slug, mediaBase, folders, styles, roundLabel, onClose, onToast } = props;
   const [tab, setTab] = useState<"upload" | "gallery">("upload");
   const [folderId, setFolderId] = useState(props.folderId ?? folders[0]?.id ?? "");
-  const [styleId, setStyleId] = useState(props.styleId ?? "");
+  const styleId = props.styleId ?? "";
   const [stage, setStage] = useState<Stage | null>(props.stage ?? null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
@@ -358,13 +358,6 @@ export function AddFramesDialog(props: AddProps) {
                 ))}
               </optgroup>
             ))}
-          </select>
-        </label>
-        <label>
-          Style
-          <select className="rv-input" value={styleId} onChange={(event) => setStyleId(event.target.value)}>
-            <option value="">No style</option>
-            {styles.map((row) => <option key={row.id} value={row.id}>{row.label}{row.hidden ? " (only you)" : ""}</option>)}
           </select>
         </label>
         <label>

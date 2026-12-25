@@ -1,16 +1,17 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- this page is also served on another domain through a rewrite, so it uses plain <img> with srcset, never next/image. */
 
-import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { KIND_LABEL, KIND_LINE, LIST_COLORS, mediaUrl, srcSetOf, thumbAtLeast, type ListKey, type ReviewItem, type Verdict } from "@/lib/review-client";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { LIST_COLORS, mediaUrl, srcSetOf, thumbAtLeast, type ListKey, type ReviewItem, type Verdict } from "@/lib/review-client";
 import { Check } from "./icons";
 import { CopyText, RecipeSpec, type StyleRecipeRows } from "./Recipe";
 import { Avatar, Faces, facesTitle, type Person } from "./people";
+import { planRows } from "./rows";
 import { StyleTalk } from "./StyleTalk";
 
-// The frames. Rows are justified in CSS (review.css, .rv-grid/.rv-t): every
-// frame keeps its aspect ratio, a row shares one height, and the server
-// render is already the final layout (no measuring, no shift). Events are
+// The frames. rows.ts plans the rows from the aspect ratios: every frame keeps
+// its shape, a row shares one height and fills the page, and the server render
+// is already the final layout (no measuring, no shift). Events are
 // delegated to the grid root: one listener set, memoised tiles.
 
 export type GridGroup = {
@@ -24,19 +25,7 @@ export type GridGroup = {
   /** Owner only: the style's main recipe (keywords, model, moodboards, profiles, settings), under its heading. */
   recipe?: StyleRecipeRows[number]["recipes"][number];
   items: ReviewItem[];
-  /** Split the frames into References (Seedream) and Stylistic (Midjourney / Niji) bands. */
-  stages?: boolean;
 };
-
-// References and stylistic frames (Michael, 8 and 10 Dec 2026): inside every
-// folder and style, the Seedream references (compositions, angles, details)
-// sit apart from the Midjourney / Niji looks.
-const STAGE_BANDS = [
-  { key: "concept", title: KIND_LABEL.concept, line: KIND_LINE.concept },
-  { key: "final", title: KIND_LABEL.final, line: KIND_LINE.final },
-  { key: "other", title: "Unmarked", line: "Neither model says; select and set its kind" },
-] as const;
-const stageKey = (item: ReviewItem) => item.stage ?? "other";
 
 // A whole style's feedback: your own verdict and everyone's faces
 // ("who:like,who:dislike", reviewers plus you).
@@ -100,7 +89,7 @@ type GridProps = {
 
 const PER_ROW = { s: 5, m: 3, l: 2 } as const;
 const PER_ROW_NARROW = { s: 3, m: 2, l: 1 } as const;
-const SIDE = 312; // sidebar + content padding, in px
+const SIDE = 28; // the page margins, in px
 
 // Typical aspect ratio of a group (wide shots ~1.78, portraits ~0.67),
 // kept between 1.2 and 2.4 so portrait folders get taller rows.
@@ -115,20 +104,42 @@ const baseRatio = (items: ReviewItem[]) => {
   return Math.min(hasPortrait ? 1.2 : 2.4, Math.max(1.2, median));
 };
 
-// How wide a tile is on screen, for the browser to pick a thumb.
-const sizesFor = (ratio: number, base: number, size: GridProps["size"]) => {
-  const share = ratio / base;
-  const wide = Math.min(1, (share / PER_ROW[size]) * 1.08);
-  const narrow = Math.min(1, (share / PER_ROW_NARROW[size]) * 1.08);
-  return `(max-width: 900px) ${Math.round(narrow * 100)}vw, calc((100vw - ${SIDE}px) * ${wide.toFixed(3)})`;
+// On a wide screen (1900px and up) portraits are readable in lower rows too, so a
+// section that mixes both keeps two wide frames in a row instead of one that fills the screen.
+const WIDE_BASE = 1.6;
+const wideBaseRatio = (items: ReviewItem[], base: number) => {
+  const wide = items.filter((item) => item.width / Math.max(1, item.height) > 1.7).length;
+  return wide * 2 > items.length ? Math.max(base, WIDE_BASE) : base;
 };
 
-function sheetSizes(layout: GridProps["castLayout"], size: GridProps["size"]) {
-  if (!layout) return undefined;
-  if (size === "l" || layout === "single") return `(max-width: 900px) 100vw, calc(100vw - ${SIDE}px)`;
-  if (size === "s" && layout === "overview") return "(max-width: 1099px) 50vw, calc(25vw - 78px)";
-  return "(max-width: 720px) 100vw, (max-width: 900px) 50vw, calc(50vw - 156px)";
+/** Wide frames to a row: [desktop, phone]. Cast sheets are detailed, so fewer of them. */
+function perRow(layout: GridProps["castLayout"], size: GridProps["size"]): [number, number] {
+  if (!layout) return [PER_ROW[size], PER_ROW_NARROW[size]];
+  if (size === "l" || layout === "single") return [1, 1];
+  return size === "s" && layout === "overview" ? [4, 2] : [2, 1];
 }
+
+/** Rows for a desktop, a 1900px-and-wider page and a phone; CSS picks one (review.css, .rv-sec / .rv-t). */
+function usePlans(groups: GridGroup[], layout: GridProps["castLayout"], size: GridProps["size"]) {
+  return useMemo(() => {
+    const ratios = groups.map((group) => group.items.map((item) => item.width / Math.max(1, item.height)));
+    const bases = groups.map((group) => baseRatio(group.items));
+    const [many, few] = perRow(layout, size);
+    return {
+      mid: planRows(ratios, bases.map((base) => base * many)),
+      wide: planRows(ratios, groups.map((group, at) => wideBaseRatio(group.items, bases[at]!) * many)),
+      phone: planRows(ratios, bases.map((base) => base * few)),
+    };
+  }, [groups, layout, size]);
+}
+
+type Width = { width: string; share: number };
+type Widths = { mid: Width; wide: Width; phone: Width };
+const widthVars = ({ mid, wide, phone }: Widths) =>
+  ({ "--w": mid.width, "--w-wide": wide.width, "--w-phone": phone.width }) as React.CSSProperties;
+// How wide a frame is on screen, for the browser to pick a thumb.
+const sizesOf = ({ mid, wide, phone }: Widths) =>
+  `(max-width: 900px) ${Math.ceil(phone.share * 100)}vw, (min-width: 1930px) calc((100vw - ${SIDE}px) * ${wide.share.toFixed(3)}), calc((100vw - ${SIDE}px) * ${mid.share.toFixed(3)})`;
 
 // The first frames load at once (the first at high priority: it is the
 // largest paint); the rest load lazily as they near the screen.
@@ -138,20 +149,6 @@ const HIGH = 1;
 const NEAR = 12;
 // Very large views render in steps so a click never waits on hundreds of tiles.
 const STEP = 120;
-
-type Placed = { item: ReviewItem; position: number };
-
-/** The frames of a section, in Concept / Final bands when the group asks for them and any frame has a stage. */
-function bandsOf(group: GridGroup, items: Placed[]): Array<{ key: string; title?: string; line?: string; count: number; items: Placed[] }> {
-  if (!group.stages || !group.items.some((item) => item.stage)) return [{ key: "all", count: items.length, items }];
-  return STAGE_BANDS
-    .map((band) => ({
-      key: band.key, title: band.title, line: band.line,
-      count: group.items.filter((item) => stageKey(item) === band.key).length,
-      items: items.filter(({ item }) => stageKey(item) === band.key),
-    }))
-    .filter((band) => band.items.length > 0);
-}
 
 export function Grid(props: GridProps) {
   const { groups, marks, people, selected, mediaBase, canVote, isOwner, approving = false, size, targetRef, onAct, onOpen, onToggle, onRange, onBox, onClear, onSelectGroup, styleMarks, styleCopy, onStyleVerdict, styleNames, onDragFrames, onDragEnd } = props;
@@ -164,7 +161,7 @@ export function Grid(props: GridProps) {
   }, [selected]);
 
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const castSizes = sheetSizes(props.castLayout, size);
+  const plans = usePlans(groups, props.castLayout, size);
   const [limit, setLimit] = useState(STEP);
   const groupsKey = groups.map((group) => `${group.key}:${group.items.length}`).join("|");
   const [limitKey, setLimitKey] = useState(groupsKey);
@@ -352,13 +349,13 @@ export function Grid(props: GridProps) {
 
   // ------------------------------------------------------------ render
 
-  const sections: Array<{ group: GridGroup; base: number; items: Array<{ item: ReviewItem; position: number }> }> = [];
+  const sections: Array<{ group: GridGroup; at: number; items: Array<{ item: ReviewItem; position: number }> }> = [];
   let rendered = 0;
-  for (const group of groups) {
+  for (const [at, group] of groups.entries()) {
     if (rendered >= limit) break;
     const items = group.items.slice(0, limit - rendered).map((item, offset) => ({ item, position: rendered + offset }));
     rendered += items.length;
-    sections.push({ group, base: baseRatio(group.items), items });
+    sections.push({ group, at, items });
   }
 
   return (
@@ -372,8 +369,12 @@ export function Grid(props: GridProps) {
       onDragStart={onDragFrames ? onDragStart : undefined}
       onDragEnd={onDragFrames ? onDragEnd : undefined}
     >
-      {sections.map(({ group, base, items }) => (
-        <section key={group.key} className="rv-sec" data-single={group.items.length === 1 ? "" : undefined}>
+      {sections.map(({ group, at, items }) => (
+        <section
+          key={group.key}
+          className="rv-sec"
+          style={widthVars({ mid: plans.mid.sections[at]!, wide: plans.wide.sections[at]!, phone: plans.phone.sections[at]! })}
+        >
           {group.title ? (
             <div className="rv-sec-h">
               <h3>{group.title}</h3>
@@ -390,42 +391,42 @@ export function Grid(props: GridProps) {
           ) : null}
           {group.line ? <p className="rv-sec-line" title={group.line}>{group.line}</p> : null}
           {group.recipe && !props.castLayout ? <RecipeSpec recipe={group.recipe} showWords={false} /> : null}
-          {bandsOf(group, items).map((band) => (
-            <div key={band.key} className="rv-band" data-stage={band.key}>
-              <div className="rv-grid" style={{ "--base": base.toFixed(4) } as React.CSSProperties}>
-                {band.items.map(({ item, position }) => {
-                  const mark = marks.get(item.assetId);
-                  return (
-                    <Tile
-                      key={item.id}
-                      item={item}
-                      mediaBase={mediaBase}
-                      sizes={castSizes ?? sizesFor(item.width / Math.max(1, item.height), base, size)}
-                      eager={position < EAGER}
-                      high={position < HIGH}
-                      far={position >= NEAR}
-                      verdict={mark?.verdict}
-                      mine={mark?.mine}
-                      faces={mark?.faces ?? ""}
-                      lists={mark?.lists ?? ""}
-                      people={people}
-                      comments={mark?.comments ?? 0}
-                      fresh={mark?.fresh ?? false}
-                      archived={mark?.archived ?? false}
-                      approved={mark?.approved ?? false}
-                      approving={approving}
-                      selected={selected.has(item.assetId)}
-                      canVote={canVote}
-                      isOwner={isOwner}
-                      draggable={Boolean(onDragFrames)}
-                      // A section that is one style already says it in its heading.
-                      styleName={item.styleId && !group.styleId ? styleNames?.get(item.styleId) : undefined}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          <div className="rv-grid">
+            {items.map(({ item, position }, index) => {
+              const mark = marks.get(item.assetId);
+              const widths = { mid: plans.mid.frames[at]![index]!, wide: plans.wide.frames[at]![index]!, phone: plans.phone.frames[at]![index]! };
+              return (
+                <Tile
+                  key={item.id}
+                  item={item}
+                  mediaBase={mediaBase}
+                  sizes={sizesOf(widths)}
+                  width={widths.mid.width}
+                  widthWide={widths.wide.width}
+                  widthPhone={widths.phone.width}
+                  eager={position < EAGER}
+                  high={position < HIGH}
+                  far={position >= NEAR}
+                  verdict={mark?.verdict}
+                  mine={mark?.mine}
+                  faces={mark?.faces ?? ""}
+                  lists={mark?.lists ?? ""}
+                  people={people}
+                  comments={mark?.comments ?? 0}
+                  fresh={mark?.fresh ?? false}
+                  archived={mark?.archived ?? false}
+                  approved={mark?.approved ?? false}
+                  approving={approving}
+                  selected={selected.has(item.assetId)}
+                  canVote={canVote}
+                  isOwner={isOwner}
+                  draggable={Boolean(onDragFrames)}
+                  // A section that is one style already says it in its heading.
+                  styleName={item.styleId && !group.styleId ? styleNames?.get(item.styleId) : undefined}
+                />
+              );
+            })}
+          </div>
           {props.castLayout && group.styleId ? (
             <div className="rv-cast-actions" data-nodrag="">
               {styleControls(group)}
@@ -488,6 +489,10 @@ type TileProps = {
   item: ReviewItem;
   mediaBase: string;
   sizes: string;
+  // Strings, not an object: tiles are memoised.
+  width: string;
+  widthWide: string;
+  widthPhone: string;
   eager: boolean;
   high: boolean;
   far: boolean;
@@ -511,7 +516,7 @@ type TileProps = {
 const MAX_FACES = 4;
 
 const Tile = memo(function Tile(props: TileProps) {
-  const { item, mediaBase, sizes, eager, high, far, verdict, mine, faces, lists, people, comments, fresh, archived, approved, approving, selected, canVote, isOwner, draggable, styleName } = props;
+  const { item, mediaBase, sizes, width, widthWide, widthPhone, eager, high, far, verdict, mine, faces, lists, people, comments, fresh, archived, approved, approving, selected, canVote, isOwner, draggable, styleName } = props;
   const ratio = item.width / Math.max(1, item.height);
   const poster = thumbAtLeast(item.thumbs, 960);
   const [playing, setPlaying] = useState(false);
@@ -536,7 +541,7 @@ const Tile = memo(function Tile(props: TileProps) {
       data-ok={approved && !archived ? "" : undefined}
       data-far={far ? "" : undefined}
       draggable={draggable || undefined}
-      style={{ "--ar": ratio.toFixed(4) } as React.CSSProperties}
+      style={{ "--ar": ratio.toFixed(4), "--w": width, "--w-wide": widthWide, "--w-phone": widthPhone } as React.CSSProperties}
       onPointerEnter={isVideo ? () => setPlaying(true) : undefined}
       onPointerLeave={isVideo ? () => setPlaying(false) : undefined}
     >

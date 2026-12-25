@@ -93,6 +93,7 @@ export function UploadModal({
       >
         {/* Coral hairline accent */}
         <div
+          data-upload-hairline
           className="h-[3px] w-full shrink-0"
           style={{ background: "linear-gradient(90deg, var(--lm-coral), rgba(255,122,100,0.15) 70%, transparent)" }}
         />

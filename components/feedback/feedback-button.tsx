@@ -16,6 +16,9 @@ import { errorText } from "@/components/inbox/inbox-ui";
 // reviewer agent picks these up, delivers, and reports in the newspaper.
 // The ` key (under Esc) opens it anywhere.
 
+/** Opens the form from a menu; the new main page has no floating pill. */
+export const OPEN_FEEDBACK_EVENT = "lm-open-feedback";
+
 type Link = { kind: "asset" | "stack" | "url"; id: string; label?: string };
 type Context = { where: string; url: string; world?: string; links: Link[]; facts: string[] };
 
@@ -74,7 +77,8 @@ function Feedback({ ownerUserId }: { ownerUserId: string }) {
       else if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener(OPEN_FEEDBACK_EVENT, show);
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener(OPEN_FEEDBACK_EVENT, show); };
   });
   useEffect(() => { if (open) requestAnimationFrame(() => field.current?.focus()); }, [open]);
   useEffect(() => {
@@ -151,6 +155,7 @@ function Feedback({ ownerUserId }: { ownerUserId: string }) {
 }
 
 const CSS = `
+html[data-home] .lmf-pill{display:none}
 .lmf-pill,.lmf-sheet{--lmf-mono:var(--font-geist-mono),ui-monospace,"SF Mono",monospace;--lmf-sans:var(--font-geist-sans),system-ui,sans-serif}
 .lmf-pill{position:fixed;right:16px;bottom:16px;z-index:80;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px 0 11px;border:1px solid var(--lm-border-strong);border-radius:var(--lm-radius);background:color-mix(in srgb,var(--lm-paper) 82%,transparent);backdrop-filter:blur(8px);color:var(--lm-text-secondary);font:700 10px/1 var(--lmf-mono);letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:color .15s,border-color .15s}
 .lmf-pill:hover{color:var(--lm-text-primary);border-color:var(--lm-coral)}

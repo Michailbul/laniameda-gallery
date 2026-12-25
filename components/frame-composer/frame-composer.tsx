@@ -32,6 +32,8 @@ const COPY = {
 /** How many of the frame's earlier comments show above the field. */
 const THREAD_SHOWN = 3;
 const EDGE = 8;
+/** The narrowest box that still holds the field and Save. */
+const MIN_WIDTH = 220;
 
 const ago = (at: number) => {
   const mins = Math.floor((Date.now() - at) / 60000);
@@ -115,9 +117,14 @@ export function FrameComposer({
       const box = pictureRect(node);
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const width = Math.round(Math.min(Math.max(box.width - EDGE * 2, 300), 430, vw - EDGE * 2));
+      // Inside the picture. Only a picture too narrow for the field gets a
+      // wider box, centred on it so the overhang reads as meant.
+      const inner = box.width - EDGE * 2;
+      const least = skin === "world" ? 300 : MIN_WIDTH;
+      const width = Math.round(Math.min(Math.max(inner, least), 430, vw - EDGE * 2));
       const height = el.offsetHeight;
-      const left = Math.min(Math.max(box.left + EDGE, EDGE), vw - width - EDGE);
+      const start = skin === "world" || inner >= least ? box.left + EDGE : box.left + (box.width - width) / 2;
+      const left = Math.min(Math.max(start, EDGE), vw - width - EDGE);
       // On the frame's lower edge; a frame shorter than the box lets it run past.
       let top = Math.max(box.bottom - EDGE - height, box.top + EDGE);
       if (box.bottom > 0 && box.top < vh) top = Math.min(Math.max(top, EDGE), vh - height - EDGE);
@@ -133,7 +140,7 @@ export function FrameComposer({
       cancelAnimationFrame(raf);
       marked?.removeAttribute("data-fc-frame");
     };
-  }, []);
+  }, [skin]);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
