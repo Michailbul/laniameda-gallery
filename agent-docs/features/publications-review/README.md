@@ -19,13 +19,14 @@ shows it. Asked for on 28 Dec 2026. No backend, API or MCP change.
   space (about 4.5% trimmed off each side) follows from it but was not seen on a
   9:16 reel. The Shorts screen uses the same trim and is not measured.
 - **Keys on the wall** act on the post under the pointer (else the focused one):
-  2 or D drops it, O opens, E edits on the card, I copies the ID, Z (or Cmd+Z) undoes, / finds.
+  1 or A approves it, 2 or D drops it, O opens, E edits on the card, I copies the ID, Z (or Cmd+Z) undoes, / finds.
 - **Keys in the open post**: arrows (up/down post, left/right slide or 1 s), Space,
-  M sound, F full screen, I copy ID, E edit, P phone view, 2 or D drop, Z undo, Esc
-  close. No key approves a post. Keys rest while he types.
-- **Drop** (`use-drop.ts`) archives. The post stays in its place, greyed, until the
-  page is left; 2 on it again, "Bring back" or Z returns it to the status it had. In
-  the open post it moves on to the next one. In the Archive tab 2 brings a post back
+  M sound, F full screen, I copy ID, E edit, P phone view, 1 or A approve, 2 or D drop, Z undo, Esc
+  close. Private-world posts still require opening and ticking clearance. Keys rest while he types.
+- **Approve & Drop** (`use-drop.ts`): 1 approves for release and 2 archives. On the To review wall
+  both keep their place (green Approved / greyed Dropped) until the page is left so the grid does not jump;
+  pressing the key again, clicking Undo/Bring back, or Z returns the post to its previous status. In
+  the open post both advance to the next post on To review. In the Archive tab 2 brings a post back
   (live if it was posted, approved if it was approved, else to review). A drop does
   not cancel a post already scheduled in the posting tool; the message says so.
   Posts keep their order while the page is open, though the server lists the last

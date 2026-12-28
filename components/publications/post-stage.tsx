@@ -22,7 +22,7 @@ type StageProps = {
   ownerUserId: string; id: string; item: Item | undefined; position: number; total: number;
   view: PhoneView; onView: (view: PhoneView) => void;
   notices: string[]; onDismissNotices: () => void; onMove: (step: number) => void; onClose: () => void;
-  onDirty: (dirty: boolean) => void; nudge: number; dropped: boolean; onDrop: (item: Item) => void;
+  onDirty: (dirty: boolean) => void; nudge: number; dropped: boolean; onDrop: (item: Item) => void; onApprove: (item: Item) => void;
 };
 
 export default function PostStage(props: StageProps) {
@@ -40,7 +40,7 @@ export default function PostStage(props: StageProps) {
   );
 }
 
-function StageBody({ ownerUserId, id, item, position, total, view, onView, notices, onDismissNotices, onMove, onClose, onDirty, nudge, dropped, onDrop }: StageProps) {
+function StageBody({ ownerUserId, id, item, position, total, view, onView, notices, onDismissNotices, onMove, onClose, onDirty, nudge, dropped, onDrop, onApprove }: StageProps) {
   const { isAuthenticated } = useConvexAuth();
   const detail = useQuery(api.socialPublications.get, isAuthenticated ? { ownerUserId, id } : "skip");
   // The list already holds the post, so it opens at once; the full read brings every slide.
@@ -78,8 +78,10 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, notic
         i: () => press("[data-copyid] button"),
         e: () => root.current?.querySelector<HTMLTextAreaElement>(".pr-main")?.focus(),
         p: () => { if (tall) cycleView(); },
+        "1": () => { if (pub && !event.repeat) onApprove(pub); },
         "2": () => { if (pub && !event.repeat) onDrop(pub); },
       };
+      act.a = act["1"];
       act.d = act["2"];
       const run = act[event.key.length === 1 ? event.key.toLowerCase() : event.key];
       if (!run) return;
@@ -88,7 +90,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, notic
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cycleView, onClose, onDrop, onMove, pub, tall, zoom]);
+  }, [cycleView, onApprove, onClose, onDrop, onMove, pub, tall, zoom]);
 
   const frame = pub?.assets[Math.min(slide, pub.assets.length - 1)];
   const place = pub ? [pub.worldName, pub.styleName].filter(Boolean).map((name) => projectName(name!)).join(", ") || (pub.projectSlug ? projectName(pub.projectSlug) : undefined) : undefined;
@@ -154,7 +156,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, notic
                   <ul>{notices.map((line) => <li key={line}>{line}</li>)}</ul>
                 </div>
               ) : null}
-              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} onLive={setText} onDirty={onDirty} dropped={dropped || pub.status === "archived"} onDrop={() => onDrop(pub)} />
+              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} onLive={setText} onDirty={onDirty} dropped={dropped || pub.status === "archived"} onDrop={() => onDrop(pub)} onApprove={() => onApprove(pub)} />
             </>
           ) : <span className="lpb-skel" style={{ height: 240, width: "100%" }} />}
         </aside>
