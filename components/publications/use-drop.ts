@@ -90,5 +90,5 @@ export function useDrop(ownerUserId: string, active: Item[] | undefined) {
     return gone.length ? [...active, ...gone] : active;
   }, [active, activeIds, entries]);
 
-  return { items, dropped, change, undo, toast };
+  return { items, dropped, change, undo, say, toast };
 }

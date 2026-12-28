@@ -8,7 +8,7 @@ import {
   SOCIAL_LIMITS, defaultHandoffTargetFor, lintSocialCopy,
   type SocialFormat, type SocialHandoffTarget, type SocialPlatform,
 } from "@/lib/social-publications";
-import { Field, FORMAT_LABEL, HANDOFF_LABEL, PLATFORM_LABEL, STATUS_LABEL, errorText, fromLocalInput } from "./shared";
+import { DEFAULT_ACCOUNT, Field, FORMAT_LABEL, HANDOFF_LABEL, PLATFORM_LABEL, STATUS_LABEL, errorText, fromLocalInput } from "./shared";
 
 const FORMATS_BY_PLATFORM: Record<SocialPlatform, SocialFormat[]> = {
   instagram: ["carousel", "single_image", "reel", "trial_reel"],
@@ -33,7 +33,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
   const [format, setFormat] = useState<SocialFormat>("carousel");
   const [handoff, setHandoff] = useState<SocialHandoffTarget | null>(null);
   const [world, setWorld] = useState("");
-  const [accountHandle, setAccountHandle] = useState("");
+  const [accountHandle, setAccountHandle] = useState<string | null>(null);
   const [hook, setHook] = useState("");
   const [caption, setCaption] = useState("");
   const [scheduled, setScheduled] = useState("");
@@ -50,6 +50,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const account = accountHandle ?? (platform === "instagram" ? DEFAULT_ACCOUNT.instagram : "");
   const target = handoff ?? defaultHandoffTargetFor(platform);
   const pickPlatform = (next: SocialPlatform) => {
     setPlatform(next);
@@ -72,7 +73,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
         status,
         ...(handoff ? { handoffTarget: handoff } : {}),
         ...(world ? { world } : {}),
-        ...(accountHandle.trim() ? { accountHandle: accountHandle.trim() } : {}),
+        ...(account.trim() ? { accountHandle: account.trim() } : {}),
         ...(hook.trim() ? { hook } : {}),
         ...(caption.trim() ? { caption } : {}),
         ...(scheduledFor ? { scheduledFor } : {}),
@@ -132,7 +133,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
               </select>
             </Field>
             <Field label="Account">
-              <input value={accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} onChange={(event) => setAccountHandle(event.target.value)} placeholder="@laniameda" />
+              <input value={account} maxLength={SOCIAL_LIMITS.accountHandle} onChange={(event) => setAccountHandle(event.target.value)} placeholder="Account name" />
             </Field>
           </div>
           <Field label="Hook" count={[hook.length, SOCIAL_LIMITS.hook]} hint="Optional">

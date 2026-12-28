@@ -5,9 +5,8 @@ import {
   Bookmark, ChartNoAxesColumn, ChevronLeft, ChevronRight, CirclePlus, Clapperboard, Ellipsis, EllipsisVertical, Equal, Forward, Globe,
   HardDrive, Heart, House, MessageCircle, MessageSquareText, Music2, Repeat2, Search, Send, Share, SquarePlay, ThumbsDown, ThumbsUp,
 } from "lucide-react";
-import type { SocialPlatform } from "@/lib/social-publications";
 import { carouselShape, foldText, postedText, postShape } from "@/lib/social-preview";
-import { CopyButton, PlatformIcon, type Item, type LiveFrame } from "./shared";
+import { CopyButton, DEFAULT_ACCOUNT, PlatformIcon, type Item, type LiveFrame } from "./shared";
 import { HoverVideo, Player } from "./post-video";
 
 // One post drawn the way its platform shows it. The icons are pictures, never
@@ -23,10 +22,6 @@ type PreviewProps = {
   onSlide?: (index: number) => void; onZoom?: (frame: LiveFrame) => void;
 };
 
-const DEFAULT_ACCOUNT: Record<SocialPlatform, string> = {
-  instagram: "mbulbulby", x: "michail_bul", linkedin: "Michael Buloichyk", youtube_shorts: "Your channel",
-  threads: "mbulbulby", bluesky: "Your account", mastodon: "Your account",
-};
 const account = (item: Item) => (item.accountHandle || DEFAULT_ACCOUNT[item.platform]).replace(/^@/, "");
 const live = (item: Item): LiveFrame[] => item.assets.filter((frame): frame is LiveFrame => !frame.missing);
 const aspectOf = (frame: LiveFrame | undefined, fallback: number) => (frame?.width && frame?.height ? frame.width / frame.height : fallback);

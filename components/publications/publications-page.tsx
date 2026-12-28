@@ -14,6 +14,7 @@ import {
   CopyButton, Empty, FORMAT_LABEL, PLATFORM_LABEL, PLATFORM_ORDER, PlatformName, PrivacyBadge, STATUS_LABEL, StatusPill,
   isTyping, number, projectName, when, type Item,
 } from "./shared";
+import { QuickEdit, anyDraft, hasDraft } from "./quick-edit";
 import { useDrop } from "./use-drop";
 import "./publications.css";
 import "./post-review.css";
@@ -75,7 +76,6 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   const [query, setQuery] = useState("");
   const [prefs, setPrefs] = usePrefs();
   const [openId, setOpenId] = useState<string | null>(() => (typeof window === "undefined" ? null : readPubParam()));
-  const [focusText, setFocusText] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [notices, setNotices] = useState<{ id: string; lines: string[] } | null>(null);
   const [nudge, setNudge] = useState(0);
@@ -88,7 +88,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   const active = useQuery(api.socialPublications.list, isAuthenticated ? { ownerUserId, status: "active", limit: SOCIAL_LIMITS.listMax } : "skip");
   const archive = useQuery(api.socialPublications.list, isAuthenticated && tab === "archived" ? { ownerUserId, status: "archived", limit: SOCIAL_LIMITS.listMax } : "skip");
   const list = tab === "archived" ? archive : active;
-  const { items: live, dropped, change, undo, toast } = useDrop(ownerUserId, active?.items);
+  const { items: live, dropped, change, undo, say, toast } = useDrop(ownerUserId, active?.items);
 
   // The server puts the last changed post first. Here every post keeps its place
   // while the page is open, and only new ones come in at the front.
@@ -128,9 +128,8 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   const platforms = PLATFORM_ORDER.filter((id) => id === platform || inThisTab.some((item) => item.platform === id));
 
   const setDirty = useCallback((value: boolean) => { dirty.current = value; if (!value) setNudge(0); }, []);
-  const open = useCallback((id: string | null, editText = false) => {
+  const open = useCallback((id: string | null) => {
     if (dirty.current) { setNudge((n) => n + 1); return; }
-    setFocusText(editText);
     setOpenId(id);
     const url = new URL(window.location.href);
     const hadPost = url.searchParams.has("pub");
@@ -158,6 +157,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
     void change(item, drop);
     if (drop && position >= 0) open((walk[position + 1] ?? walk[position - 1])?._id ?? null);
   }, [change, isDropped, open, position, walk]);
+  const openPost = useCallback((id: string) => { if (hasDraft(id)) say(SAVE_FIRST); else open(id); }, [open, say]);
   const bringBack = useCallback((item: Item) => void change(item, false), [change]);
   const point = useCallback((id: string | null) => { pointed.current = id; }, []);
 
@@ -178,11 +178,12 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
       const id = pointed.current ?? document.activeElement?.closest(".pr-tile")?.id.replace(/^post-/, "");
       const item = shown.find((entry) => entry._id === id);
       if (!item) return;
+      const press = (what: string) => document.querySelector<HTMLButtonElement>(`#post-${item._id} [data-${what}`)?.click();
       const act: Record<string, () => void> = {
-        "2": () => void change(item, !isDropped(item)),
-        o: () => open(item._id),
-        e: () => open(item._id, true),
-        i: () => document.querySelector<HTMLButtonElement>(`#post-${item._id} [data-copyid] button`)?.click(),
+        "2": () => { if (hasDraft(item._id)) say(SAVE_FIRST); else void change(item, !isDropped(item)); },
+        o: () => openPost(item._id),
+        e: () => press("edit]"),
+        i: () => press("copyid] button"),
       };
       act.d = act["2"];
       if (!act[key]) return;
@@ -191,7 +192,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [change, isDropped, open, openId, planning, shown, undo]);
+  }, [change, isDropped, openId, openPost, planning, say, shown, undo]);
 
   // The back button closes a post. Text that is not saved yet is never dropped
   // by it, nor by closing the tab.
@@ -206,13 +207,12 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
       }
       setOpenId(readPubParam());
     };
-    const onLeave = (event: BeforeUnloadEvent) => { if (dirty.current) event.preventDefault(); };
+    const onLeave = (event: BeforeUnloadEvent) => { if (dirty.current || anyDraft()) event.preventDefault(); };
     window.addEventListener("popstate", onPop);
     window.addEventListener("beforeunload", onLeave);
     return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("beforeunload", onLeave); };
   }, [openId]);
 
-  const openPost = useCallback((id: string, editText: boolean) => open(id, editText), [open]);
   const reset = () => { setQuery(""); setPlatform("all"); setTab("all"); };
 
   return (
@@ -279,7 +279,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
                 {([["tall", group.tall], ["feed", group.feed]] as const).map(([shape, items]) => (items.length ? (
                   <div key={shape} className="pr-grid" data-shape={shape}>
                     {items.map((item, index) => <PostTile key={item._id} item={item} view={prefs.view} ownerUserId={ownerUserId} eager={groupIndex === 0 && index < 4} dropped={tab !== "archived" && dropped.has(item._id)}
-                      onOpen={openPost} onPoint={point} onBringBack={bringBack} />)}
+                      onOpen={openPost} onPoint={point} onBringBack={bringBack} onSay={say} />)}
                   </div>
                 ) : null))}
               </section>
@@ -290,7 +290,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
 
       {openId ? (
         <PostStage ownerUserId={ownerUserId} id={openId} item={walk[position] ?? live?.find((item) => item._id === openId)} position={position} total={walk.length}
-          view={prefs.view} onView={(view) => setPrefs({ view })} focusText={focusText}
+          view={prefs.view} onView={(view) => setPrefs({ view })}
           notices={notices?.id === openId ? notices.lines : NO_NOTICES} onDismissNotices={() => setNotices(null)}
           onMove={move} onClose={close} onDirty={setDirty} nudge={nudge} dropped={dropped.has(openId)} onDrop={dropOpen} />
       ) : null}
@@ -317,26 +317,41 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
 }
 
 const NO_NOTICES: string[] = [];
-const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, dropped, onOpen, onPoint, onBringBack }: {
+const SAVE_FIRST = "Save or cancel your text on the card first";
+const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, dropped, onOpen, onPoint, onBringBack, onSay }: {
   item: Item; view: PhoneView; ownerUserId: string; eager: boolean; dropped: boolean;
-  onOpen: (id: string, editText: boolean) => void; onPoint: (id: string | null) => void; onBringBack: (item: Item) => void;
+  onOpen: (id: string) => void; onPoint: (id: string | null) => void; onBringBack: (item: Item) => void; onSay: ReturnType<typeof useDrop>["say"];
 }) {
   const { isAuthenticated } = useConvexAuth();
   const [playing, setPlaying] = useState(false);
+  const [editing, setEditing] = useState<{ top?: number } | null>(() => (hasDraft(item._id) ? {} : null));
+  const post = useRef<HTMLDivElement>(null);
   const [slide, setSlide] = useState(0);
   // The list carries four frames a post; the rest are read once he turns a slide.
   const full = useQuery(api.socialPublications.get, isAuthenticated && slide > 0 && item.assetCount > item.assets.length ? { ownerUserId, id: item._id } : "skip");
+  // The words are typed where they are read: over the text itself, or over the
+  // lower part of a post whose text sits at the bottom.
+  const edit = () => {
+    const words = item.platform === "instagram" || item.platform === "youtube_shorts" ? null : post.current?.querySelector(".pr-text");
+    setEditing({ top: words ? words.getBoundingClientRect().top - post.current!.getBoundingClientRect().top : undefined });
+  };
   const date = item.status === "published" ? item.publishedAt : item.scheduledFor;
   return (
-    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)} data-dropped={dropped || undefined}
+    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)} data-dropped={dropped || undefined} data-editing={editing ? "" : undefined}
       onPointerEnter={(event) => { void loadStage(); onPoint(item._id); if (event.pointerType === "mouse") setPlaying(true); }} onPointerLeave={() => { onPoint(null); setPlaying(false); }}>
-      <div className="pr-tile-post"
+      <div ref={post} className="pr-tile-post"
         onClick={(event) => {
-          if ((event.target as HTMLElement).closest("a, button")) return;
+          const target = event.target as HTMLElement;
+          if (editing || target.closest("a, button")) return;
+          if (!dropped && target.closest(".pr-text, .pr-lower")) { edit(); return; }
           setPlaying(false);
-          onOpen(item._id, false);
+          onOpen(item._id);
         }}>
-        <PostPreview item={full ?? item} view={view} playing={playing && !dropped} eager={eager} slide={slide} onSlide={setSlide} />
+        <PostPreview item={full ?? item} view={view} playing={playing && !dropped && !editing} eager={eager} slide={slide} onSlide={setSlide} />
+        {editing ? <QuickEdit ownerUserId={ownerUserId} item={item} top={editing.top} onDone={(saved) => {
+          setEditing(null);
+          if (saved) onSay("Saved", { note: saved.warnings.join(" ") || undefined });
+        }} /> : null}
         {dropped ? <span className="pr-gone">Dropped</span> : null}
       </div>
       <a className="pr-tile-title" href={`/publications?pub=${item._id}`}
@@ -344,7 +359,7 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, droppe
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
           event.preventDefault();
           setPlaying(false);
-          onOpen(item._id, false);
+          onOpen(item._id);
         }}>{item.title}</a>
       <div className="pr-tile-foot">
         <StatusPill status={dropped ? "archived" : item.status} />
@@ -353,7 +368,7 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, droppe
         <span className="pr-tile-acts">
           {dropped || item.status === "archived"
             ? <button type="button" className="pr-copy" onClick={() => onBringBack(item)}><Undo2 size={13} aria-hidden />Bring back</button>
-            : <button type="button" className="pr-copy" onClick={() => { setPlaying(false); onOpen(item._id, true); }}><PencilLine size={13} aria-hidden />Edit text</button>}
+            : <button type="button" className="pr-copy" data-edit onClick={edit}><PencilLine size={13} aria-hidden />Edit text</button>}
           <span data-copyid><CopyButton text={item.pubId} label="Copy ID" /></span>
         </span>
       </div>
