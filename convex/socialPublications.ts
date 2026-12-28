@@ -452,6 +452,7 @@ export const update = ownerMutation({
     hashtags: v.optional(v.array(v.string())),
     scheduledFor: v.optional(v.union(v.number(), v.null())),
     status: v.optional(socialStatusValidator),
+    privacyOverride: v.optional(v.boolean()),
     externalDraftId: v.optional(v.union(v.string(), v.null())),
     externalDraftUrl: v.optional(v.union(v.string(), v.null())),
     notes: v.optional(v.union(v.string(), v.null())),
@@ -528,21 +529,23 @@ export const update = ownerMutation({
       }
     }
 
-    if (args.status !== undefined && args.status !== pub.status) {
-      const ownerCall = isOwnerActor(actor);
-      const isPrivate = patch.privateWorldBlocked ?? pub.privateWorldBlocked;
-      const hasApproval = Boolean(pub.releaseApprovedAt);
+    if (args.privacyOverride !== undefined) {
+      patch.privacyOverride = args.privacyOverride || undefined;
+    }
 
-      if (args.status === "approved" && !ownerCall) {
-        throw new ConvexError("Only Michael can approve a publication for release. Leave status as review.");
+    if (args.status !== undefined && args.status !== pub.status) {
+      const isPrivate = patch.privateWorldBlocked ?? pub.privateWorldBlocked;
+      const hasPrivacyOverride = Boolean(patch.privacyOverride ?? pub.privacyOverride);
+      const isReleaseStatus =
+        args.status === "approved" ||
+        args.status === "handoff_muse" ||
+        args.status === "scheduled" ||
+        args.status === "published";
+
+      if (isReleaseStatus && isPrivate && !hasPrivacyOverride) {
+        throw new ConvexError("This publication belongs to a private world and requires explicit privacyOverride.");
       }
-      if ((args.status === "handoff_muse" || args.status === "scheduled" || args.status === "published") && !ownerCall && !hasApproval) {
-        throw new ConvexError(`Publication must be approved by Michael before moving to ${args.status}.`);
-      }
-      if ((args.status === "approved" || args.status === "handoff_muse" || args.status === "scheduled" || args.status === "published") && isPrivate && !pub.privacyOverride && !ownerCall) {
-        throw new ConvexError("This publication belongs to a private world and requires explicit owner privacy override.");
-      }
-      if (args.status === "approved" && ownerCall && !pub.releaseApprovedAt) {
+      if (isReleaseStatus && !pub.releaseApprovedAt) {
         patch.releaseApprovedAt = Date.now();
         patch.releaseApprovedBy = actor;
       }
@@ -571,9 +574,6 @@ export const approve = ownerMutation({
   handler: async (ctx, args) => {
     const owner = args.ownerUserId!;
     const actor = cleanActor(args.actor, "owner");
-    if (!isOwnerActor(actor)) {
-      throw new ConvexError("Only the gallery owner can approve a publication for release.");
-    }
     const pub = await requirePublication(ctx, owner, args.id);
     if (pub.privateWorldBlocked && !args.privacyOverride && !pub.privacyOverride) {
       throw new ConvexError("This publication is from a private world. Confirm privacyOverride to approve release.");
@@ -581,8 +581,8 @@ export const approve = ownerMutation({
     const now = Date.now();
     await ctx.db.patch(pub._id, {
       status: "approved",
-      releaseApprovedAt: now,
-      releaseApprovedBy: actor,
+      releaseApprovedAt: pub.releaseApprovedAt ?? now,
+      releaseApprovedBy: pub.releaseApprovedBy ?? actor,
       ...(args.scheduledFor !== undefined ? { scheduledFor: args.scheduledFor } : {}),
       ...(args.handoffTarget !== undefined ? { handoffTarget: args.handoffTarget } : {}),
       ...(args.privacyOverride ? { privacyOverride: true } : {}),

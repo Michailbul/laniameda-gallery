@@ -5,6 +5,7 @@ import { AgentAuthError, requireAgentAuth, type AgentTokenScope } from "@/lib/se
 import { getServerConvexClient } from "@/lib/server/convex";
 import { clientErrorMessage } from "@/lib/server/route-error";
 import {
+  socialApproveSchema,
   socialDuplicateCheckSchema,
   socialGetSchema,
   socialListSchema,
@@ -13,7 +14,7 @@ import {
   socialUpdateSchema,
 } from "@/lib/social-publications";
 
-const actions = ["list", "get", "plan", "update", "record_publish", "check_duplicates"] as const;
+const actions = ["list", "get", "plan", "update", "approve", "record_publish", "check_duplicates"] as const;
 
 const scopeFor = (action: (typeof actions)[number]): AgentTokenScope => {
   if (action === "list" || action === "get" || action === "check_duplicates") return "gallery:read";
@@ -119,6 +120,7 @@ export async function POST(request: Request) {
         hashtags: input.hashtags,
         scheduledFor: input.scheduledFor,
         status: input.status,
+        privacyOverride: input.privacyOverride,
         externalDraftId: input.externalDraftId,
         externalDraftUrl: input.externalDraftUrl,
         notes: input.notes,
@@ -126,6 +128,19 @@ export async function POST(request: Request) {
         actor,
       });
       return NextResponse.json({ ok: true, ...result });
+    }
+
+    if (action === "approve") {
+      const input = socialApproveSchema.parse(body);
+      const publication = await client.mutation(api.socialPublications.approve, {
+        ownerUserId,
+        id: input.id,
+        scheduledFor: input.scheduledFor,
+        handoffTarget: input.handoffTarget,
+        privacyOverride: input.privacyOverride,
+        actor,
+      });
+      return NextResponse.json({ ok: true, publication });
     }
 
     const input = socialRecordPublishSchema.parse(body);
