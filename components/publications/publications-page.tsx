@@ -304,7 +304,7 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, onOpen
 function Skeleton() {
   return (
     <div className="pr-grid" data-shape="tall" aria-label="Loading posts">
-      {Array.from({ length: 5 }, (_, index) => <span key={index} className="lpb-skel" style={{ aspectRatio: "9 / 16" }} />)}
+      {Array.from({ length: 5 }, (_, index) => <span key={index} className="lpb-skel" style={{ aspectRatio: "417 / 876" }} />)}
     </div>
   );
 }

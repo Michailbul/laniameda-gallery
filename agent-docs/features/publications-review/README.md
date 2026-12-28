@@ -11,9 +11,13 @@ shows it. Asked for on 28 Dec 2026. No backend, API or MCP change.
   on the right. Typing changes the preview; Save writes only changed fields.
   Unsaved words block closing, moving on, Back and closing the tab. A change an
   agent makes meanwhile is merged field by field.
-- **Reels and Shorts** have three views: on a phone, what is covered, film only.
-  `PhoneCover` in `post-preview.tsx` draws the camera, clock, buttons and text
-  in points of a 393-point-wide phone.
+- **Reels and Shorts** sit inside an iPhone, in the app's own screen, on the wall
+  and in the open post. Three views: on a phone, what is covered, film only.
+  `PhoneCover` in `post-preview.tsx` draws it in points of a 393 x 852 screen.
+  The Instagram positions come from a screenshot of one of Michael's reels: the
+  film gets everything above the bottom bar, centred. That a 9:16 film fills that
+  space (about 4.5% trimmed off each side) follows from it but was not seen on a
+  9:16 reel. The Shorts screen uses the same trim and is not measured.
 - **Keys**: arrows (up/down post, left/right slide or 1 s), Space, M sound,
   F full screen, I copy ID, E edit, P phone view, Esc close.
 - Release step, privacy badge, hand-off, mark published and archive work as before.

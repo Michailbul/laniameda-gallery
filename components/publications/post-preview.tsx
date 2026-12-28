@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  Bookmark, ChartNoAxesColumn, ChevronLeft, ChevronRight, Ellipsis, Forward, Globe, HardDrive, Heart, MessageCircle,
-  Music2, Repeat2, Send, Share, ThumbsDown, ThumbsUp,
+  Bookmark, ChartNoAxesColumn, ChevronLeft, ChevronRight, CirclePlus, Clapperboard, Ellipsis, EllipsisVertical, Equal, Forward, Globe,
+  HardDrive, Heart, House, MessageCircle, MessageSquareText, Music2, Repeat2, Search, Send, Share, SquarePlay, ThumbsDown, ThumbsUp,
 } from "lucide-react";
 import type { SocialPlatform } from "@/lib/social-publications";
 import { carouselShape, foldText, postedText, postShape } from "@/lib/social-preview";
@@ -160,23 +160,30 @@ function FirstComment({ item, name }: { item: Item; name: string }) {
 
 /* ── Reel and Short: a phone in the hand ──────────────────────────────────── */
 
+/**
+ * The film on an iPhone, inside the app. Drawn in points of a 393 x 852 screen.
+ * Measured on a screenshot of one of Michael's reels: the app gives the film
+ * everything above its bottom bar (769 points), centred, and fills that space
+ * with a 9:16 film, so a tall iPhone trims about 4.5% off each side. A film of
+ * another shape is shown whole.
+ */
 function PhonePost({ item, view, open, playing, eager }: PreviewProps) {
   const [frame] = live(item);
   const name = account(item);
   const text = postedText(item.platform, item.caption ?? "", item.hashtags);
+  const aspect = aspectOf(frame, 9 / 16);
   const cover = view === "clean" ? null : <PhoneCover item={item} name={name} text={text} covered={view === "covered"} labels={open} />;
+  const media = frame ? <Media frame={frame} open={open} playing={playing} eager={eager}>{cover}</Media> : <><NotHere item={item} />{cover}</>;
   return (
-    <div className="pr-phone" data-platform={item.platform} data-open={open || undefined}>
-      {frame ? <Media frame={frame} open={open} playing={playing} eager={eager}>{cover}</Media> : <><NotHere item={item} aspect={9 / 16} />{cover}</>}
+    <div className="pr-phone" data-platform={item.platform} data-open={open || undefined} data-iphone={view === "clean" ? undefined : ""}
+      data-fill={(aspect > 0.5 && aspect < 0.6) || undefined}>
+      {/* The player brings its own screen, with the controls under it. */}
+      {open && frame?.kind === "video" && frame.url ? media : <div className="pr-screen">{media}</div>}
     </div>
   );
 }
 
-/**
- * What an iPhone and the app put on top of a 9:16 film. Drawn in points of a
- * 393-point-wide screen (one point = 1/393 of the film's width): the camera
- * cutout ends at 48, the clock's row at 59.
- */
+/** What the iPhone and the app put on and around the film. */
 function PhoneCover({ item, name, text, covered, labels }: { item: Item; name: string; text: string; covered: boolean; labels?: boolean }) {
   const shorts = item.platform === "youtube_shorts";
   return (
@@ -187,16 +194,26 @@ function PhoneCover({ item, name, text, covered, labels }: { item: Item; name: s
       <span className="pr-clock">9:41</span>
       <span className="pr-island" />
       <span className="pr-battery"><s /><s /><s /><b /></span>
+      <span className="pr-back">{shorts ? <><Search /><EllipsisVertical /></> : <ChevronLeft />}</span>
       <span className="pr-rail">
-        {shorts ? <><ThumbsUp /><ThumbsDown /><MessageCircle /><Forward /><Repeat2 /></> : <><Heart /><MessageCircle /><Repeat2 /><Send /><Bookmark /><Ellipsis /></>}
-        <span className="pr-disc"><Music2 /></span>
+        {shorts ? <><ThumbsUp /><ThumbsDown /><MessageSquareText /><Forward /><Repeat2 /></> : <><Heart /><MessageCircle /><Repeat2 /><Send /><Equal /></>}
+        <span className="pr-disc">{shorts ? <Music2 /> : letter(name)}</span>
       </span>
       <span className="pr-lower">
-        <span className="pr-who"><Avatar name={name} /><b>{shorts ? `@${name}` : name}</b><span className="pr-follow">{shorts ? "Subscribe" : "Follow"}</span></span>
+        <span className="pr-who">
+          <Avatar name={name} />
+          <span className="pr-names"><b>{shorts ? `@${name}` : name}</b>{shorts ? null : <span>Original audio</span>}</span>
+          <span className="pr-follow">{shorts ? "Subscribe" : "Follow"}</span>
+        </span>
         {/* A Short shows its title; a Reel shows the start of its caption. */}
         <span className="pr-line">{(shorts ? item.title : text.replace(/\s*\n+\s*/g, " ")) || "No text yet"}</span>
-        <span className="pr-sound"><Music2 />{shorts ? "Original sound" : `${name} · Original audio`}</span>
       </span>
+      <span className="pr-bar-app">
+        {shorts
+          ? <><span><House />Home</span><span data-on><SquarePlay />Shorts</span><span><CirclePlus className="pr-plus" /></span><span><Clapperboard />Subscriptions</span><span><Avatar name={name} />You</span></>
+          : <><span><House /></span><span data-on><SquarePlay /></span><span><Send /></span><span><Search /></span><span><Avatar name={name} /></span></>}
+      </span>
+      <span className="pr-homebar" />
     </div>
   );
 }

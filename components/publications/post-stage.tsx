@@ -132,7 +132,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
                 </p>
               ) : null}
             </>
-          ) : <span className="lpb-skel" style={{ height: "70vh", aspectRatio: "9 / 16" }} />}
+          ) : <span className="lpb-skel" style={{ height: "70vh", aspectRatio: "417 / 876" }} />}
         </div>
 
         <aside className="pr-side">

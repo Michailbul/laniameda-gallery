@@ -12,7 +12,8 @@ Last updated: 2026-12-28
 - `/publications` shows posts big in their platform's own layout, grouped by
   platform, project or status. Films play with sound in the open post, every
   text can be changed there with a live preview, and Copy ID is one click.
-- Reels show what the phone and the app cover. The preview follows what the
+- Reels and Shorts sit inside an iPhone with the app around the film, and can
+  show what the phone and the app cover. The preview follows what the
   posting tool really sends. No backend change.
 - Spec: `agent-docs/features/publications-review/README.md`.
 
