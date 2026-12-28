@@ -166,7 +166,7 @@ export function PostEditor({ ownerUserId, pub, nudge, onLive, onDirty, dropped, 
               {form.scheduled ? <button type="button" className="pr-quiet" onClick={() => set("scheduled")("")}>Clear</button> : null}
             </span>
           </Row>
-          <Row label="Account"><input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder={pub.platform === "instagram" ? DEFAULT_ACCOUNT.instagram : "Add"} onChange={(event) => set("accountHandle")(event.target.value)} /></Row>
+          <Row label="Account"><input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder={pub.platform === "instagram" || pub.platform === "threads" ? DEFAULT_ACCOUNT[pub.platform] : "Add"} onChange={(event) => set("accountHandle")(event.target.value)} /></Row>
           <Row label="Comment word"><input value={form.ctaKeyword} maxLength={SOCIAL_LIMITS.ctaKeyword} placeholder="Add" onChange={(event) => set("ctaKeyword")(event.target.value)} /></Row>
         </div>
         {saved?.warnings.length && !dirty ? <ul className="lpb-lint">{saved.warnings.map((line) => <li key={line}>{line}</li>)}</ul> : null}
