@@ -2,11 +2,19 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-12-25
+Last updated: 2026-12-28
 
 ---
 
 ## ✔ Shipped
+
+### 2026-12-28 — Social review wall (branch `feat/publications-review-redesign`)
+- `/publications` shows posts big in their platform's own layout, grouped by
+  platform, project or status. Films play with sound in the open post, every
+  text can be changed there with a live preview, and Copy ID is one click.
+- Reels show what the phone and the app cover. The preview follows what the
+  posting tool really sends. No backend change.
+- Spec: `agent-docs/features/publications-review/README.md`.
 
 ### 2026-12-25 — New main page and director review (branch `feat/gallery-home-redesign`)
 - Main page without a side panel: worlds and collections as a wall of covers,
