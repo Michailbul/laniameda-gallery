@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useConvexAuth, useQuery } from "convex/react";
-import { ArrowLeft, PencilLine, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, PencilLine, Plus, Search, Undo2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { InboxGate } from "@/components/inbox/inbox-ui";
 import { SOCIAL_LIMITS, type SocialPlatform, type SocialStatus } from "@/lib/social-publications";
@@ -12,8 +12,9 @@ import { groupPosts, inTab, postShape, type GroupBy, type Tab } from "@/lib/soci
 import { PostPreview, type PhoneView } from "./post-preview";
 import {
   CopyButton, Empty, FORMAT_LABEL, PLATFORM_LABEL, PLATFORM_ORDER, PlatformName, PrivacyBadge, STATUS_LABEL, StatusPill,
-  isTyping, number, when, type Item,
+  isTyping, number, projectName, when, type Item,
 } from "./shared";
+import { useDrop } from "./use-drop";
 import "./publications.css";
 import "./post-review.css";
 
@@ -80,14 +81,26 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   const [nudge, setNudge] = useState(0);
   const search = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
+  const pointed = useRef<string | null>(null);
 
   // One read holds every live post, so tabs and platforms switch at once. The
   // archive is its own read, made only when that tab is open.
   const active = useQuery(api.socialPublications.list, isAuthenticated ? { ownerUserId, status: "active", limit: SOCIAL_LIMITS.listMax } : "skip");
   const archive = useQuery(api.socialPublications.list, isAuthenticated && tab === "archived" ? { ownerUserId, status: "archived", limit: SOCIAL_LIMITS.listMax } : "skip");
   const list = tab === "archived" ? archive : active;
+  const { items: live, dropped, change, undo, toast } = useDrop(ownerUserId, active?.items);
 
-  const inThisTab = useMemo(() => (list?.items ?? []).filter((item) => inTab(tab, item.status)), [list, tab]);
+  // The server puts the last changed post first. Here every post keeps its place
+  // while the page is open, and only new ones come in at the front.
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const fresh = (live ?? []).filter((item) => !order.includes(item._id));
+  if (fresh.length) setOrder([...fresh.map((item) => item._id), ...order]);
+
+  const inThisTab = useMemo(() => {
+    if (tab === "archived") return archive?.items ?? [];
+    return (live ?? []).filter((item) => inTab(tab, item.status)).sort((a, b) => order.indexOf(a._id) - order.indexOf(b._id));
+  }, [archive, live, order, tab]);
+  const isDropped = useCallback((item: Item) => item.status === "archived" || (tab !== "archived" && dropped.has(item._id)), [dropped, tab]);
   const found = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return inThisTab;
@@ -104,7 +117,9 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   );
   // The order on screen is the order the arrows walk.
   const shown = useMemo(() => groups.flatMap((group) => [...group.tall, ...group.feed]), [groups]);
-  const position = shown.findIndex((item) => item._id === openId);
+  const walk = useMemo(() => shown.filter((item) => item._id === openId || tab === "archived" || !dropped.has(item._id)), [dropped, openId, shown, tab]);
+  const position = walk.findIndex((item) => item._id === openId);
+  const count = (items: Item[]) => number(tab === "archived" ? items.length : items.filter((item) => !dropped.has(item._id)).length);
 
   const tabCount = (id: Tab) => {
     const counts = active?.countsByStatus ?? {};
@@ -132,18 +147,55 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
     if (!dirty.current && openId) requestAnimationFrame(() => document.getElementById(`post-${openId}`)?.scrollIntoView({ block: "nearest" }));
   }, [open, openId]);
   const move = useCallback((step: number) => {
-    const next = shown[position + step];
+    const next = walk[position + step];
     if (next && position >= 0) open(next._id);
-  }, [open, position, shown]);
+  }, [open, position, walk]);
 
-  // "/" finds, as on every list page; the back button closes a post. Text that
-  // is not saved yet is never dropped by either, nor by closing the tab.
+  // Dropping the open post goes on to the next one; bringing one back stays.
+  const dropOpen = useCallback((item: Item) => {
+    if (dirty.current) { setNudge((n) => n + 1); return; }
+    const drop = !isDropped(item);
+    void change(item, drop);
+    if (drop && position >= 0) open((walk[position + 1] ?? walk[position - 1])?._id ?? null);
+  }, [change, isDropped, open, position, walk]);
+  const bringBack = useCallback((item: Item) => void change(item, false), [change]);
+  const point = useCallback((id: string | null) => { pointed.current = id; }, []);
+
+  // The keys act on the post under the pointer (or the focused one). An open
+  // post has its own keys (post-stage.tsx); undo works in both.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.altKey || event.shiftKey || event.repeat || planning || isTyping(event.target)) return;
+      const key = event.key.toLowerCase();
+      const command = event.metaKey || event.ctrlKey;
+      if (key === "z") {
+        event.preventDefault();
+        if (dirty.current) setNudge((n) => n + 1); else undo();
+        return;
+      }
+      if (command || openId) return;
+      if (key === "/") { event.preventDefault(); search.current?.focus(); return; }
+      const id = pointed.current ?? document.activeElement?.closest(".pr-tile")?.id.replace(/^post-/, "");
+      const item = shown.find((entry) => entry._id === id);
+      if (!item) return;
+      const act: Record<string, () => void> = {
+        "2": () => void change(item, !isDropped(item)),
+        o: () => open(item._id),
+        e: () => open(item._id, true),
+        i: () => document.querySelector<HTMLButtonElement>(`#post-${item._id} [data-copyid] button`)?.click(),
+      };
+      act.d = act["2"];
+      if (!act[key]) return;
       event.preventDefault();
-      search.current?.focus();
+      act[key]();
     };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [change, isDropped, open, openId, planning, shown, undo]);
+
+  // The back button closes a post. Text that is not saved yet is never dropped
+  // by it, nor by closing the tab.
+  useEffect(() => {
     const onPop = () => {
       if (dirty.current && openId) {
         const url = new URL(window.location.href);
@@ -155,10 +207,9 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
       setOpenId(readPubParam());
     };
     const onLeave = (event: BeforeUnloadEvent) => { if (dirty.current) event.preventDefault(); };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("popstate", onPop);
     window.addEventListener("beforeunload", onLeave);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("popstate", onPop); window.removeEventListener("beforeunload", onLeave); };
+    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("beforeunload", onLeave); };
   }, [openId]);
 
   const openPost = useCallback((id: string, editText: boolean) => open(id, editText), [open]);
@@ -191,14 +242,15 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
         </div>
         <div className="pr-bar pr-bar-2">
           <span className="pr-platforms" role="group" aria-label="Platform">
-            <button type="button" data-on={platform === "all" || undefined} aria-pressed={platform === "all"} onClick={() => setPlatform("all")}>All platforms{list ? <i>{number(found.length)}</i> : null}</button>
+            <button type="button" data-on={platform === "all" || undefined} aria-pressed={platform === "all"} onClick={() => setPlatform("all")}>All platforms{list ? <i>{count(found)}</i> : null}</button>
             {platforms.map((id) => (
               <button key={id} type="button" data-on={platform === id || undefined} aria-pressed={platform === id} onClick={() => setPlatform(platform === id ? "all" : id)}>
-                <PlatformName platform={id} size={15} /><i>{number(found.filter((item) => item.platform === id).length)}</i>
+                <PlatformName platform={id} size={15} /><i>{count(found.filter((item) => item.platform === id))}</i>
               </button>
             ))}
           </span>
           <span className="pr-bar-end pr-look">
+            <span className="pr-keys">Point at a post<span><kbd>2</kbd>{tab === "archived" ? "bring back" : "drop"}</span><span><kbd>O</kbd>open</span><span><kbd>E</kbd>edit</span><span><kbd>Z</kbd>undo</span></span>
             <label className="lpb-filter">Group by
               <select value={prefs.group} onChange={(event) => setPrefs({ group: event.target.value as GroupBy })}>
                 {GROUPS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
@@ -222,11 +274,12 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
             {groups.map((group, groupIndex) => (
               <section key={group.key} className="pr-group">
                 <h2>
-                  {prefs.group === "platform" ? <PlatformName platform={group.key as SocialPlatform} size={22} /> : prefs.group === "status" ? STATUS_LABEL[group.key as SocialStatus] : projectName(group.key)}<i>{number(group.tall.length + group.feed.length)}</i>
+                  {prefs.group === "platform" ? <PlatformName platform={group.key as SocialPlatform} size={22} /> : prefs.group === "status" ? STATUS_LABEL[group.key as SocialStatus] : projectName(group.key)}<i>{count([...group.tall, ...group.feed])}</i>
                 </h2>
                 {([["tall", group.tall], ["feed", group.feed]] as const).map(([shape, items]) => (items.length ? (
                   <div key={shape} className="pr-grid" data-shape={shape}>
-                    {items.map((item, index) => <PostTile key={item._id} item={item} view={prefs.view} ownerUserId={ownerUserId} eager={groupIndex === 0 && index < 4} onOpen={openPost} />)}
+                    {items.map((item, index) => <PostTile key={item._id} item={item} view={prefs.view} ownerUserId={ownerUserId} eager={groupIndex === 0 && index < 4} dropped={tab !== "archived" && dropped.has(item._id)}
+                      onOpen={openPost} onPoint={point} onBringBack={bringBack} />)}
                   </div>
                 ) : null))}
               </section>
@@ -236,11 +289,20 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
       </div>
 
       {openId ? (
-        <PostStage ownerUserId={ownerUserId} id={openId} item={shown[position] ?? active?.items.find((item) => item._id === openId)} position={position} total={shown.length}
+        <PostStage ownerUserId={ownerUserId} id={openId} item={walk[position] ?? live?.find((item) => item._id === openId)} position={position} total={walk.length}
           view={prefs.view} onView={(view) => setPrefs({ view })} focusText={focusText}
           notices={notices?.id === openId ? notices.lines : NO_NOTICES} onDismissNotices={() => setNotices(null)}
-          onMove={move} onClose={close} onDirty={setDirty} nudge={nudge} />
+          onMove={move} onClose={close} onDirty={setDirty} nudge={nudge} dropped={dropped.has(openId)} onDrop={dropOpen} />
       ) : null}
+
+      <div className="pr-toasts" role="status" data-open={openId ? "" : undefined}>
+        {toast ? (
+          <div key={toast.key} className="pr-toast" data-bad={toast.bad || undefined}>
+            <span>{toast.text}{toast.note ? <small>{toast.note}</small> : null}</span>
+            {toast.undo ? <button type="button" onClick={undo}>Undo<kbd>Z</kbd></button> : null}
+          </div>
+        ) : null}
+      </div>
 
       {planning ? (
         <PlanDialog ownerUserId={ownerUserId} onClose={() => setPlanning(false)}
@@ -255,14 +317,9 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
 }
 
 const NO_NOTICES: string[] = [];
-/** "car-film" and "GOTHIC ROMANCE" read as names. */
-const projectName = (key: string) => {
-  const words = key.replace(/[-_]+/g, " ").trim().toLowerCase();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "No project";
-};
-
-const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, onOpen }: {
-  item: Item; view: PhoneView; ownerUserId: string; eager: boolean; onOpen: (id: string, editText: boolean) => void;
+const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, dropped, onOpen, onPoint, onBringBack }: {
+  item: Item; view: PhoneView; ownerUserId: string; eager: boolean; dropped: boolean;
+  onOpen: (id: string, editText: boolean) => void; onPoint: (id: string | null) => void; onBringBack: (item: Item) => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
   const [playing, setPlaying] = useState(false);
@@ -271,15 +328,16 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, onOpen
   const full = useQuery(api.socialPublications.get, isAuthenticated && slide > 0 && item.assetCount > item.assets.length ? { ownerUserId, id: item._id } : "skip");
   const date = item.status === "published" ? item.publishedAt : item.scheduledFor;
   return (
-    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)}
-      onPointerEnter={(event) => { void loadStage(); if (event.pointerType === "mouse") setPlaying(true); }} onPointerLeave={() => setPlaying(false)}>
-      <div className="pr-tile-post" data-playing={playing || undefined}
+    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)} data-dropped={dropped || undefined}
+      onPointerEnter={(event) => { void loadStage(); onPoint(item._id); if (event.pointerType === "mouse") setPlaying(true); }} onPointerLeave={() => { onPoint(null); setPlaying(false); }}>
+      <div className="pr-tile-post"
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a, button")) return;
           setPlaying(false);
           onOpen(item._id, false);
         }}>
-        <PostPreview item={full ?? item} view={view} playing={playing} eager={eager} slide={slide} onSlide={setSlide} />
+        <PostPreview item={full ?? item} view={view} playing={playing && !dropped} eager={eager} slide={slide} onSlide={setSlide} />
+        {dropped ? <span className="pr-gone">Dropped</span> : null}
       </div>
       <a className="pr-tile-title" href={`/publications?pub=${item._id}`}
         onClick={(event) => {
@@ -289,12 +347,14 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, onOpen
           onOpen(item._id, false);
         }}>{item.title}</a>
       <div className="pr-tile-foot">
-        <StatusPill status={item.status} />
+        <StatusPill status={dropped ? "archived" : item.status} />
         {item.privateWorldBlocked ? <PrivacyBadge cleared={Boolean(item.privacyOverride)} /> : null}
         {date ? <span className="pr-mono">{when(date)}</span> : null}
         <span className="pr-tile-acts">
-          <button type="button" className="pr-copy" onClick={() => { setPlaying(false); onOpen(item._id, true); }}><PencilLine size={13} aria-hidden />Edit text</button>
-          <CopyButton text={item.pubId} label="Copy ID" />
+          {dropped || item.status === "archived"
+            ? <button type="button" className="pr-copy" onClick={() => onBringBack(item)}><Undo2 size={13} aria-hidden />Bring back</button>
+            : <button type="button" className="pr-copy" onClick={() => { setPlaying(false); onOpen(item._id, true); }}><PencilLine size={13} aria-hidden />Edit text</button>}
+          <span data-copyid><CopyButton text={item.pubId} label="Copy ID" /></span>
         </span>
       </div>
     </article>

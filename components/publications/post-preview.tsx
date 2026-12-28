@@ -130,16 +130,20 @@ function Carousel({ item, open, playing, eager, slide = 0, onSlide, onZoom, shap
 const TOKEN = /(https?:\/\/[^\s]+|[#@][\p{L}\p{N}_]+)/u;
 const linked = (text: string) => text.split(TOKEN).map((part, index) => (index % 2 ? <em key={index}>{part}</em> : part));
 
-function PostText({ item, text, more, open, lead }: { item: Item; text: string; more: string; open?: boolean; lead?: string }) {
+/** The text as the timeline cuts it. Pointing at it lays the whole text on top. */
+function PostText({ item, text, all = text, more, open, playing, lead }: { item: Item; text: string; all?: string; more: string; open?: boolean; playing?: boolean; lead?: string }) {
   const [full, setFull] = useState(false);
   const fold = foldText(item.platform, text);
   if (!text) return <p className="pr-text pr-none">{lead ? <b>{lead} </b> : null}No text yet</p>;
+  const name = lead ? <b>{lead} </b> : null;
+  const cut = (Boolean(fold) && !full) || all !== text;
   return (
-    <p className="pr-text">
-      {lead ? <b>{lead} </b> : null}
+    <div className="pr-text" data-cut={cut || undefined}>
+      {name}
       {linked(full || !fold ? text : `${fold}… `)}
       {fold && !full ? (open ? <button type="button" className="pr-more" onClick={() => setFull(true)}>{more}</button> : <span className="pr-more">{more}</span>) : null}
-    </p>
+      {cut && (open || playing) ? <div className="pr-full">{name}{linked(all)}</div> : null}
+    </div>
   );
 }
 
@@ -205,8 +209,8 @@ function PhoneCover({ item, name, text, covered, labels }: { item: Item; name: s
           <span className="pr-names"><b>{shorts ? `@${name}` : name}</b>{shorts ? null : <span>Original audio</span>}</span>
           <span className="pr-follow">{shorts ? "Subscribe" : "Follow"}</span>
         </span>
-        {/* A Short shows its title; a Reel shows the start of its caption. */}
-        <span className="pr-line">{(shorts ? item.title : text.replace(/\s*\n+\s*/g, " ")) || "No text yet"}</span>
+        {/* A Short shows its title; a Reel shows the start of its caption. Pointing at it opens the whole text. */}
+        <span className="pr-line">{(shorts ? item.title : text) || "No text yet"}{shorts && text ? <span className="pr-desc">{text}</span> : null}</span>
       </span>
       <span className="pr-bar-app">
         {shorts
@@ -235,7 +239,7 @@ function InstagramPost(props: PreviewProps) {
         {count > 1 ? <span className="pr-dots">{Array.from({ length: Math.min(count, 10) }, (_, i) => <i key={i} data-on={i === Math.min(props.slide ?? 0, 9) || undefined} />)}</span> : null}
         <Bookmark className="pr-end" />
       </div>
-      <PostText item={item} text={postedText("instagram", item.caption ?? "", item.hashtags)} more="more" open={open} lead={name} />
+      <PostText item={item} text={postedText("instagram", item.caption ?? "", item.hashtags)} more="more" open={open} playing={props.playing} lead={name} />
       {open && item.firstComment ? <p className="pr-text pr-reply"><b>{name}</b> {linked(item.firstComment)}</p> : null}
     </div>
   );
@@ -257,7 +261,7 @@ function TextPost(props: PreviewProps) {
         <span className="pr-names"><b>{x ? "Michael Buloichyk" : name}</b><span>@{name} · now</span></span>
         <span className="pr-end"><PlatformIcon platform={item.platform} size={18} /></span>
       </div>
-      <PostText item={item} text={parts[0] ?? item.caption ?? ""} more="Show more" open={open} />
+      <PostText item={item} text={parts[0] ?? item.caption ?? ""} all={open || parts.length < 2 ? undefined : parts.join("\n\n")} more="Show more" open={open} playing={props.playing} />
       <MediaGrid {...props} frames={frames} />
       <div className="pr-icons"><MessageCircle /><Repeat2 /><Heart />{x ? <ChartNoAxesColumn /> : null}<Bookmark /><Share /></div>
       {(open ? parts.slice(1) : []).map((part, index) => (
@@ -299,7 +303,7 @@ function LinkedInPost(props: PreviewProps) {
         <span className="pr-names"><b>{name}</b><span>Now · <Globe className="pr-globe" /></span></span>
         <Ellipsis className="pr-end" />
       </div>
-      <PostText item={item} text={item.caption ?? ""} more="more" open={open} />
+      <PostText item={item} text={item.caption ?? ""} more="more" open={open} playing={props.playing} />
       {item.format === "carousel" && frames.length > 1
         ? <div className="pr-media"><Carousel {...props} shape={aspectOf(frames[0], 0.8)} /></div>
         : <MediaGrid {...props} frames={frames} />}
@@ -320,7 +324,7 @@ function YouTubePost(props: PreviewProps) {
       <MediaGrid {...props} frames={frames} />
       <h3>{item.title}</h3>
       <div className="pr-head"><Avatar name={name} /><b>{name}</b><span className="pr-follow">Subscribe</span></div>
-      <div className="pr-about"><PostText item={item} text={item.caption ?? ""} more="more" open={open} /></div>
+      <div className="pr-about"><PostText item={item} text={item.caption ?? ""} more="more" open={open} playing={props.playing} /></div>
       {open ? <FirstComment item={item} name={name} /> : null}
     </div>
   );

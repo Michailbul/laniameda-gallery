@@ -18,9 +18,22 @@ shows it. Asked for on 28 Dec 2026. No backend, API or MCP change.
   film gets everything above the bottom bar, centred. That a 9:16 film fills that
   space (about 4.5% trimmed off each side) follows from it but was not seen on a
   9:16 reel. The Shorts screen uses the same trim and is not measured.
-- **Keys**: arrows (up/down post, left/right slide or 1 s), Space, M sound,
-  F full screen, I copy ID, E edit, P phone view, Esc close.
-- Release step, privacy badge, hand-off, mark published and archive work as before.
+- **Keys on the wall** act on the post under the pointer (else the focused one):
+  2 or D drops it, O opens, E edits, I copies the ID, Z (or Cmd+Z) undoes, / finds.
+- **Keys in the open post**: arrows (up/down post, left/right slide or 1 s), Space,
+  M sound, F full screen, I copy ID, E edit, P phone view, 2 or D drop, Z undo, Esc
+  close. No key approves a post. Keys rest while he types.
+- **Drop** (`use-drop.ts`) archives. The post stays in its place, greyed, until the
+  page is left; 2 on it again, "Bring back" or Z returns it to the status it had. In
+  the open post it moves on to the next one. In the Archive tab 2 brings a post back
+  (live if it was posted, approved if it was approved, else to review). A drop does
+  not cancel a post already scheduled in the posting tool; the message says so.
+  Posts keep their order while the page is open, though the server lists the last
+  changed first.
+- **Whole text on hover**: pointing at a cut caption lays the full text on top, on the
+  wall and in the open post, and nothing moves.
+- **The open post has no boxes**: the words are plain text to click and type in.
+- Release step, privacy badge, hand-off and mark published work as before.
 
 ## The preview tells the truth about posting
 It follows what the posting tool sends, not what would look nice:
@@ -34,7 +47,7 @@ It follows what the posting tool sends, not what would look nice:
 ## Files
 `components/publications/`: `publications-page` (wall), `post-stage` (open post),
 `post-preview` (platform layouts), `post-video` (hover film and player),
-`post-editor` (words, release, hand-off), `plan-dialog`, `shared`.
+`post-editor` (words, release, hand-off), `use-drop` (drop and undo), `plan-dialog`, `shared`.
 `lib/social-preview.ts` holds the pure rules, tested in `tests/social-preview.test.ts`.
 
 ## Speed

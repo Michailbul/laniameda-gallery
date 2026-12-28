@@ -31,6 +31,11 @@ export const HANDOFF_LABEL: Record<SocialHandoffTarget, string> = {
 };
 
 export const number = (value: number) => value.toLocaleString("en-US");
+/** "car-film" and "GOTHIC ROMANCE" read as names. */
+export const projectName = (key: string) => {
+  const words = key.replace(/[-_]+/g, " ").trim().toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "No project";
+};
 export const bareAsset = (id: string) => id.replace(/^asset:/i, "");
 export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && (target as HTMLInputElement).type !== "range");

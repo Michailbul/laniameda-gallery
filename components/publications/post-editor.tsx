@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, Copy, Plus, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { SOCIAL_LIMITS, lintSocialCopy, type SocialPlatform } from "@/lib/social-publications";
 import { TEXT_LIMIT, parseHashtags, postedText } from "@/lib/social-preview";
-import { CopyButton, Field, HANDOFF_LABEL, PLATFORM_LABEL, day, errorText, fromLocalInput, number, toLocalInput, useCopy, when, type Detail } from "./shared";
+import { CopyButton, HANDOFF_LABEL, PLATFORM_LABEL, day, errorText, fromLocalInput, number, toLocalInput, useCopy, when, type Detail } from "./shared";
 import type { LiveText } from "./post-preview";
 
 // The words and decisions of one open post: every text field, the release,
@@ -35,9 +35,9 @@ const same = (a: PostForm, b: PostForm, key: keyof PostForm) =>
 const HASHTAG_HINT: Partial<Record<SocialPlatform, string>> = { instagram: "Go under the caption", youtube_shorts: "Hidden tags" };
 const THREADED: SocialPlatform[] = ["x", "threads", "bluesky", "mastodon"];
 
-export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty }: {
+export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty, dropped, onDrop }: {
   ownerUserId: string; pub: Detail; nudge: number; focusText: boolean;
-  onLive: (text: LiveText | null) => void; onDirty: (dirty: boolean) => void;
+  onLive: (text: LiveText | null) => void; onDirty: (dirty: boolean) => void; dropped: boolean; onDrop: () => void;
 }) {
   const update = useMutation(api.socialPublications.update);
   const [base, setBase] = useState(() => ({ revision: pub.revision, form: formFrom(pub) }));
@@ -112,76 +112,78 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
   };
 
   const youtube = pub.platform === "youtube_shorts";
-  const title = (
-    <Field label={youtube ? "Title" : "Name in this list"} hint={youtube ? "Shown on YouTube" : "Never posted"} count={[form.title.length, youtube ? 100 : SOCIAL_LIMITS.title]}
-      lint={youtube && form.title.length > 100 ? ["Too long for YouTube: 100 characters at most."] : undefined}>
-      <textarea className="pr-grow" rows={1} value={form.title} maxLength={SOCIAL_LIMITS.title} onChange={(event) => set("title")(event.target.value.replace(/\n/g, " "))} />
-    </Field>
+  const postsTags = HASHTAG_HINT[pub.platform];
+  const longTitle = youtube && form.title.length > 100;
+  const titleBox = (className: string) => (
+    <textarea className={`pr-grow ${className}`} rows={1} aria-label={youtube ? "Title" : "Name in this list"} value={form.title} maxLength={SOCIAL_LIMITS.title} placeholder="Name this post"
+      onChange={(event) => set("title")(event.target.value.replace(/\n/g, " "))} />
   );
 
   return (
     <>
-      <form className="lpb-form pr-form" onSubmit={save}
+      {/* The words read like the post itself: no boxes, click anywhere and type. */}
+      <form className="pr-form" onSubmit={save}
         onKeyDown={(event) => { if ((event.key === "s" || event.key === "Enter") && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save(); } }}>
-        {youtube ? title : null}
-        <div className="pr-caption">
-          <Field label={youtube ? "Description" : "Caption"} count={[posted.length, limit.max]} lint={[...over, ...captionNotes]}>
-            <textarea ref={caption} className="pr-grow pr-main" rows={5} value={form.caption} maxLength={SOCIAL_LIMITS.caption} onChange={(event) => set("caption")(event.target.value)} />
-          </Field>
-          <CopyButton text={posted} label="Copy text" title="Copy the text as it is posted" className="pr-copy pr-copy-in" />
-        </div>
-        <Field label="Hashtags" hint={HASHTAG_HINT[pub.platform] ?? `Not posted on ${PLATFORM_LABEL[pub.platform]}`} lint={tags.length > SOCIAL_LIMITS.hashtags ? [`Only the first ${SOCIAL_LIMITS.hashtags} are kept.`] : undefined}>
-          <textarea className="pr-grow" rows={1} value={form.hashtags} placeholder="#blender3d #cgi" onChange={(event) => set("hashtags")(event.target.value)} />
-        </Field>
-        <Field label="First comment" hint={pub.platform === "instagram" ? undefined : "Add it by hand: the posting tool leaves it out"} count={[form.firstComment.length, SOCIAL_LIMITS.firstComment]}>
-          <textarea className="pr-grow" rows={2} value={form.firstComment} maxLength={SOCIAL_LIMITS.firstComment} onChange={(event) => set("firstComment")(event.target.value)} />
-        </Field>
-        {THREADED.includes(pub.platform) || form.threadItems.length ? (
-          <div className="pr-thread">
-            <span className="lpb-label">Thread{form.threadItems.length ? ` · ${form.threadItems.length} ${form.threadItems.length === 1 ? "part" : "parts"}` : ""}</span>
+        {youtube ? titleBox("pr-headline") : null}
+        {longTitle ? <span className="lpb-lint-inline">Too long for YouTube: 100 characters at most.</span> : null}
+        <textarea ref={caption} className="pr-grow pr-main" rows={1} aria-label={youtube ? "Description" : "Caption"} value={form.caption} maxLength={SOCIAL_LIMITS.caption}
+          placeholder={youtube ? "Write the description" : "Write the caption"} onChange={(event) => set("caption")(event.target.value)} />
+        <textarea className="pr-grow pr-tags" rows={1} aria-label="Hashtags" value={form.hashtags} placeholder="Add hashtags" onChange={(event) => set("hashtags")(event.target.value)} />
+        <p className="pr-meta">
+          <span data-over={posted.length > limit.max || undefined}>{number(posted.length)} of {number(limit.max)}</span>
+          {tags.length && !postsTags ? <span>Hashtags are not posted on {PLATFORM_LABEL[pub.platform]}</span> : tags.length && youtube ? <span>Hashtags go in as hidden tags</span> : null}
+          <CopyButton text={posted} label="Copy text" title="Copy the text as it is posted" className="pr-quiet" />
+        </p>
+        {over.length || captionNotes.length || tags.length > SOCIAL_LIMITS.hashtags
+          ? <span className="lpb-lint-inline">{[...over, ...captionNotes, ...(tags.length > SOCIAL_LIMITS.hashtags ? [`Only the first ${SOCIAL_LIMITS.hashtags} hashtags are kept.`] : [])].join(" ")}</span> : null}
+
+        {form.threadItems.length ? (
+          <div className="pr-block">
+            <h3>Thread, {form.threadItems.length} {form.threadItems.length === 1 ? "part" : "parts"}</h3>
             {form.threadItems.map((part, index) => (
-              <span key={index} className="pr-thread-part lpb-field">
-                <textarea className="pr-grow" rows={2} aria-label={`Thread part ${index + 1}`} value={part} maxLength={SOCIAL_LIMITS.threadItemText}
+              <span key={index} className="pr-thread-part">
+                <span className="pr-mono">{index + 1}</span>
+                <textarea className="pr-grow" rows={1} aria-label={`Thread part ${index + 1}`} value={part} maxLength={SOCIAL_LIMITS.threadItemText} placeholder="Write this part"
                   onChange={(event) => set("threadItems")(form.threadItems.map((old, at) => (at === index ? event.target.value : old)))} />
                 <button type="button" className="lpb-icon" aria-label={`Remove part ${index + 1}`} onClick={() => set("threadItems")(form.threadItems.filter((_, at) => at !== index))}><X size={14} /></button>
               </span>
             ))}
             {lostCaption ? <span className="lpb-lint-inline">The posting tool sends only these parts, not the caption above. Put the caption in as part 1.</span> : null}
-            {form.threadItems.length < SOCIAL_LIMITS.threadItems ? (
-              <button type="button" className="lpb-btn lpb-btn-ghost pr-start" onClick={() => set("threadItems")(form.threadItems.length ? [...form.threadItems, ""] : [form.caption, ""])}><Plus size={13} aria-hidden />{form.threadItems.length ? "Add a part" : "Make it a thread"}</button>
-            ) : null}
           </div>
         ) : null}
-        <Field label="Hook" hint="The first line, kept as a note" count={[form.hook.length, SOCIAL_LIMITS.hook]}>
-          <textarea className="pr-grow" rows={1} value={form.hook} maxLength={SOCIAL_LIMITS.hook} onChange={(event) => set("hook")(event.target.value)} />
-        </Field>
-        {youtube ? null : title}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Account">
-            <input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder="Not set" onChange={(event) => set("accountHandle")(event.target.value)} />
-          </Field>
-          <Field label="Comment word" hint="People type it to get a reply">
-            <input value={form.ctaKeyword} maxLength={SOCIAL_LIMITS.ctaKeyword} placeholder="WORLD" onChange={(event) => set("ctaKeyword")(event.target.value)} />
-          </Field>
+        {THREADED.includes(pub.platform) && form.threadItems.length < SOCIAL_LIMITS.threadItems ? (
+          <button type="button" className="pr-quiet pr-start" onClick={() => set("threadItems")(form.threadItems.length ? [...form.threadItems, ""] : [form.caption, ""])}><Plus size={13} aria-hidden />{form.threadItems.length ? "Add a part" : "Make it a thread"}</button>
+        ) : null}
+
+        <label className="pr-block">
+          <h3>First comment{form.firstComment && pub.platform !== "instagram" ? <span>You add it by hand on {PLATFORM_LABEL[pub.platform]}</span> : null}</h3>
+          <textarea className="pr-grow" rows={1} value={form.firstComment} maxLength={SOCIAL_LIMITS.firstComment} placeholder="Add a first comment" onChange={(event) => set("firstComment")(event.target.value)} />
+        </label>
+        <label className="pr-block">
+          <h3>Notes for you and the agents</h3>
+          <textarea className="pr-grow" rows={1} value={form.notes} maxLength={SOCIAL_LIMITS.notes} placeholder="Add a note" onChange={(event) => set("notes")(event.target.value)} />
+        </label>
+
+        <div className="pr-rows">
+          {youtube ? null : <Row label="Name in this list">{titleBox("")}</Row>}
+          <Row label="Opening line"><textarea className="pr-grow" rows={1} value={form.hook} maxLength={SOCIAL_LIMITS.hook} placeholder="Add" onChange={(event) => set("hook")(event.target.value)} /></Row>
+          <Row label="Planned for">
+            <span className="pr-when" data-empty={form.scheduled ? undefined : ""}>
+              <input type="datetime-local" aria-label="Planned for" value={form.scheduled} onChange={(event) => set("scheduled")(event.target.value)} />
+              {form.scheduled ? <button type="button" className="pr-quiet" onClick={() => set("scheduled")("")}>Clear</button> : null}
+            </span>
+          </Row>
+          <Row label="Account"><input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder="Add" onChange={(event) => set("accountHandle")(event.target.value)} /></Row>
+          <Row label="Comment word"><input value={form.ctaKeyword} maxLength={SOCIAL_LIMITS.ctaKeyword} placeholder="Add" onChange={(event) => set("ctaKeyword")(event.target.value)} /></Row>
         </div>
-        <Field label="Planned for">
-          <span className="flex items-center gap-2">
-            <input type="datetime-local" value={form.scheduled} onChange={(event) => set("scheduled")(event.target.value)} className="flex-1" />
-            {form.scheduled ? <button type="button" className="lpb-btn lpb-btn-ghost" onClick={() => set("scheduled")("")}>Clear</button> : null}
-          </span>
-        </Field>
-        <Field label="Notes" hint="For you and the agents" count={[form.notes.length, SOCIAL_LIMITS.notes]}>
-          <textarea className="pr-grow" rows={2} value={form.notes} maxLength={SOCIAL_LIMITS.notes} onChange={(event) => set("notes")(event.target.value)} />
-        </Field>
         {saved?.warnings.length && !dirty ? <ul className="lpb-lint">{saved.warnings.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       </form>
 
       <Handoff pub={pub} />
       {pub.status !== "published" ? <PublishForm key={`publish-${pub._id}`} ownerUserId={ownerUserId} pub={pub} /> : null}
-      {pub.status !== "archived" ? <ArchiveAction ownerUserId={ownerUserId} pub={pub} /> : null}
       <p className="pr-trail">Planned by {pub.createdBy ?? "unknown"}, {day(pub.createdAt)}. Last change by {pub.updatedBy ?? "unknown"}, {when(pub.updatedAt)}.</p>
 
-      {/* Always in reach: saving while there is something to save, else the release. */}
+      {/* Always in reach: saving while there is something to save, else the decision. */}
       <div className="pr-foot" data-dirty={dirty || undefined} data-nudge={nudge % 2 ? "a" : nudge ? "b" : undefined}>
         {dirty ? (
           <div className="pr-foot-row">
@@ -189,23 +191,18 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
             <button type="button" className="lpb-btn lpb-btn-ghost" onClick={() => { setForm(base.form); setError(null); }}>Discard</button>
             <button type="button" className="lpb-btn pr-accent" disabled={busy} onClick={() => void save()}>{busy ? "Saving" : "Save"}</button>
           </div>
-        ) : <ReleaseBar key={pub._id} ownerUserId={ownerUserId} pub={pub} saved={Boolean(saved)} />}
+        ) : <ReleaseBar key={pub._id} ownerUserId={ownerUserId} pub={pub} saved={Boolean(saved)} dropped={dropped} onDrop={onDrop} />}
       </div>
     </>
   );
 }
 
-function Section({ kicker, children }: { kicker: string; children: ReactNode }) {
-  return (
-    <section className="lpb-section">
-      <h3 className="lpb-kicker mb-3">{kicker}</h3>
-      {children}
-    </section>
-  );
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="pr-row"><span>{label}</span>{children}</label>;
 }
 
 /* Release approval: the one owner decision agents wait on. */
-function ReleaseBar({ ownerUserId, pub, saved }: { ownerUserId: string; pub: Detail; saved: boolean }) {
+function ReleaseBar({ ownerUserId, pub, saved, dropped, onDrop }: { ownerUserId: string; pub: Detail; saved: boolean; dropped: boolean; onDrop: () => void }) {
   const approve = useMutation(api.socialPublications.approve);
   const [clearPrivate, setClearPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -213,16 +210,18 @@ function ReleaseBar({ ownerUserId, pub, saved }: { ownerUserId: string; pub: Det
   const needsClearance = Boolean(pub.privateWorldBlocked && !pub.privacyOverride);
   const savedMark = saved ? <span className="lpb-saved"><Check size={12} aria-hidden />Saved</span> : null;
 
+  const drop = <button type="button" className="lpb-btn lpb-btn-ghost pr-drop" onClick={onDrop}>{dropped ? "Bring back" : "Drop"}<kbd>2</kbd></button>;
+
+  if (dropped || pub.status === "published") {
+    return <div className="pr-foot-row"><span>{dropped ? "Dropped. It is in the archive." : "This post is live."}</span>{savedMark}{drop}</div>;
+  }
   if (pub.releaseApprovedAt) {
     return (
       <div className="pr-foot-row">
         <span><b>Approved for release</b><span className="lpb-sub">{when(pub.releaseApprovedAt)}{pub.releaseApprovedBy ? ` · ${pub.releaseApprovedBy}` : ""}{pub.privacyOverride ? " · private world cleared" : ""}</span></span>
-        {savedMark}
+        {savedMark}{drop}
       </div>
     );
-  }
-  if (pub.status === "published" || pub.status === "archived") {
-    return <div className="pr-foot-row"><span>{pub.status === "published" ? "This post is live." : "This post is archived."}</span>{savedMark}</div>;
   }
 
   const run = async () => {
@@ -249,8 +248,8 @@ function ReleaseBar({ ownerUserId, pub, saved }: { ownerUserId: string; pub: Det
         </label>
       ) : null}
       <div className="pr-foot-row">
-        <span>{error ? <span className="lpb-error">{error}</span> : "Agents hold this post until you release it."}</span>
-        {savedMark}
+        <span>{error ? <span className="lpb-error">{error}</span> : "Waits for your release"}</span>
+        {savedMark}{drop}
         <button type="button" className="lpb-btn lpb-btn-ink" disabled={busy || (needsClearance && !clearPrivate)} onClick={run}>
           {busy ? "Approving" : "Approve for release"}
         </button>
@@ -281,20 +280,13 @@ function Handoff({ pub }: { pub: Detail }) {
   if (pub.publishedAt) rows.push({ label: "Went live", value: <span>{when(pub.publishedAt)}</span> });
 
   return (
-    <Section kicker="Handoff">
-      <dl className="lpb-rows">
-        {rows.map((row) => (
-          <div key={row.label} className="lpb-row">
-            <dt>{row.label}</dt>
-            <dd>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </Section>
+    <div className="pr-rows">
+      {rows.map((row) => <div key={row.label} className="pr-row"><span>{row.label}</span><span className="pr-value">{row.value}</span></div>)}
+    </div>
   );
 }
 
-/* ── Publish + archive ────────────────────────────────────────────────────── */
+/* ── Recording a live post ─────────────────────────────────────────────────── */
 
 function PublishForm({ ownerUserId, pub }: { ownerUserId: string; pub: Detail }) {
   const recordPublish = useMutation(api.socialPublications.recordPublish);
@@ -322,42 +314,16 @@ function PublishForm({ ownerUserId, pub }: { ownerUserId: string; pub: Detail })
   };
 
   return (
-    <Section kicker="Mark published">
-      <form className="lpb-form" onSubmit={submit}>
-        <Field label="Live post URL">
-          <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder={`https://… the post on ${PLATFORM_LABEL[pub.platform]}`} />
-        </Field>
-        <Field label="External post id" hint="Optional">
-          <input value={externalId} maxLength={SOCIAL_LIMITS.externalId} onChange={(event) => setExternalId(event.target.value)} />
-        </Field>
-        {!pub.releaseApprovedAt ? <p className="lpb-sub !mt-0">This post was never approved. Recording it marks it live anyway.</p> : null}
-        {error ? <p className="lpb-error">{error}</p> : null}
-        <button type="submit" className="lpb-btn lpb-btn-teal self-start" disabled={!validUrl || busy}>{busy ? "Recording" : "Mark published"}</button>
-      </form>
-    </Section>
-  );
-}
-
-function ArchiveAction({ ownerUserId, pub }: { ownerUserId: string; pub: Detail }) {
-  const remove = useMutation(api.socialPublications.remove);
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async () => {
-    if (!armed) { setArmed(true); return; }
-    setBusy(true); setError(null);
-    try { await remove({ ownerUserId, id: pub._id }); setArmed(false); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
-  };
-  return (
-    <Section kicker="Archive">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="lpb-btn lpb-btn-line" data-armed={armed || undefined} disabled={busy} onClick={run}>
-          {busy ? "Archiving" : armed ? "Confirm archive" : "Archive post"}
-        </button>
-        {armed && !busy ? <button type="button" className="lpb-btn lpb-btn-ghost" onClick={() => setArmed(false)}>Keep it</button> : null}
-        <span className="lpb-sub !mt-0">Hidden from active lists. Agents stop working on it.</span>
-      </div>
-      {error ? <p className="lpb-error mt-2">{error}</p> : null}
-    </Section>
+    <form className="pr-rows" onSubmit={submit}>
+      <Row label="Already posted?"><input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="Paste its link" /></Row>
+      {url.trim() ? (
+        <>
+          <Row label="Post ID"><input value={externalId} maxLength={SOCIAL_LIMITS.externalId} placeholder="Optional" onChange={(event) => setExternalId(event.target.value)} /></Row>
+          {!pub.releaseApprovedAt ? <p className="pr-meta">This post was never approved. Recording it marks it live anyway.</p> : null}
+          {error ? <p className="lpb-error">{error}</p> : null}
+          <button type="submit" className="lpb-btn lpb-btn-teal self-start" disabled={!validUrl || busy}>{busy ? "Recording" : "Mark published"}</button>
+        </>
+      ) : null}
+    </form>
   );
 }

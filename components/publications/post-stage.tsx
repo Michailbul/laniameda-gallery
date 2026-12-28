@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 import { postShape } from "@/lib/social-preview";
 import { PostEditor } from "./post-editor";
 import { PostPreview, type LiveText, type PhoneView } from "./post-preview";
-import { CopyButton, Empty, FORMAT_LABEL, PlatformName, PrivacyBadge, StatusPill, bareAsset, isTyping, type Item, type LiveFrame } from "./shared";
+import { CopyButton, Empty, FORMAT_LABEL, PlatformName, PrivacyBadge, StatusPill, bareAsset, isTyping, projectName, type Item, type LiveFrame } from "./shared";
 
 // One post, full screen: the post as it will look on its platform on the left,
 // its words and its release on the right. Up and down walk the list behind it.
@@ -22,7 +22,7 @@ type StageProps = {
   ownerUserId: string; id: string; item: Item | undefined; position: number; total: number;
   view: PhoneView; onView: (view: PhoneView) => void; focusText: boolean;
   notices: string[]; onDismissNotices: () => void; onMove: (step: number) => void; onClose: () => void;
-  onDirty: (dirty: boolean) => void; nudge: number;
+  onDirty: (dirty: boolean) => void; nudge: number; dropped: boolean; onDrop: (item: Item) => void;
 };
 
 export default function PostStage(props: StageProps) {
@@ -40,7 +40,7 @@ export default function PostStage(props: StageProps) {
   );
 }
 
-function StageBody({ ownerUserId, id, item, position, total, view, onView, focusText, notices, onDismissNotices, onMove, onClose, onDirty, nudge }: StageProps) {
+function StageBody({ ownerUserId, id, item, position, total, view, onView, focusText, notices, onDismissNotices, onMove, onClose, onDirty, nudge, dropped, onDrop }: StageProps) {
   const { isAuthenticated } = useConvexAuth();
   const detail = useQuery(api.socialPublications.get, isAuthenticated ? { ownerUserId, id } : "skip");
   // The list already holds the post, so it opens at once; the full read brings every slide.
@@ -78,7 +78,9 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
         i: () => press("[data-copyid] button"),
         e: () => root.current?.querySelector<HTMLTextAreaElement>(".pr-main")?.focus(),
         p: () => { if (tall) cycleView(); },
+        "2": () => { if (pub && !event.repeat) onDrop(pub); },
       };
+      act.d = act["2"];
       const run = act[event.key.length === 1 ? event.key.toLowerCase() : event.key];
       if (!run) return;
       event.preventDefault();
@@ -86,10 +88,10 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cycleView, onClose, onMove, tall, zoom]);
+  }, [cycleView, onClose, onDrop, onMove, pub, tall, zoom]);
 
   const frame = pub?.assets[Math.min(slide, pub.assets.length - 1)];
-  const place = pub ? [pub.worldName, pub.styleName].filter(Boolean).join(" / ") || pub.projectSlug : undefined;
+  const place = pub ? [pub.worldName, pub.styleName].filter(Boolean).map((name) => projectName(name!)).join(", ") || (pub.projectSlug ? projectName(pub.projectSlug) : undefined) : undefined;
 
   const views = tall ? (
     <span className="pr-seg" role="group" aria-label="What to show over the film">
@@ -139,7 +141,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
           {pub ? (
             <>
               <div className="pr-side-head">
-                <StatusPill status={pub.status} />
+                <StatusPill status={dropped ? "archived" : pub.status} />
                 {pub.privateWorldBlocked ? <PrivacyBadge cleared={Boolean(pub.privacyOverride)} /> : null}
                 {place ? <span className="pr-place">{place}</span> : null}
               </div>
@@ -152,7 +154,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
                   <ul>{notices.map((line) => <li key={line}>{line}</li>)}</ul>
                 </div>
               ) : null}
-              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} focusText={focusText} onLive={setText} onDirty={onDirty} />
+              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} focusText={focusText} onLive={setText} onDirty={onDirty} dropped={dropped || pub.status === "archived"} onDrop={() => onDrop(pub)} />
             </>
           ) : <span className="lpb-skel" style={{ height: 240, width: "100%" }} />}
         </aside>
