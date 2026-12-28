@@ -195,10 +195,18 @@ export const socialUpdateSchema = z.object({
   hashtags: z.array(z.string().min(1).max(60)).max(SOCIAL_LIMITS.hashtags).optional(),
   scheduledFor: z.number().int().positive().nullable().optional(),
   status: z.enum(SOCIAL_STATUSES).optional(),
+  privacyOverride: z.boolean().optional(),
   externalDraftId: z.string().max(SOCIAL_LIMITS.externalId).nullable().optional(),
   externalDraftUrl: z.string().max(SOCIAL_LIMITS.url).nullable().optional(),
   notes: z.string().max(SOCIAL_LIMITS.notes).nullable().optional(),
   expectedRevision: z.number().int().nonnegative().optional(),
+});
+
+export const socialApproveSchema = z.object({
+  id: z.string().min(1),
+  scheduledFor: z.number().int().positive().optional(),
+  handoffTarget: z.enum(SOCIAL_HANDOFF_TARGETS).optional(),
+  privacyOverride: z.boolean().optional(),
 });
 
 export const socialRecordPublishSchema = z.object({

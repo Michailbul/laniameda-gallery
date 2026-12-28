@@ -41,7 +41,7 @@ import {
   worldFileSchema, worldJournalSchema, worldMarkSchema, worldMoveSchema, worldOpenSchema, worldProfileSchema, worldRecountSchema, worldShelfSchema, worldUndoSchema,
 } from "../../lib/world-contract";
 import {
-  socialDuplicateCheckSchema, socialGetSchema, socialListSchema, socialPlanSchema, socialRecordPublishSchema, socialUpdateSchema,
+  socialApproveSchema, socialDuplicateCheckSchema, socialGetSchema, socialListSchema, socialPlanSchema, socialRecordPublishSchema, socialUpdateSchema,
 } from "../../lib/social-publications";
 
 // The gallery's MCP tool surface, shared by the local stdio server (server.ts)
@@ -547,15 +547,21 @@ export function registerGalleryTools(mcpServer: McpServer, options: GalleryToolO
   server.registerTool("plan_social_post", {
     title: "Plan Social Publication",
     annotations: pubWrite,
-    description: "Create a planned social post in the gallery (/publications) as draft or review. Links ordered gallery assetIds, world, style, projectSlug, platform, format, copy, hook, thread items, CTA keyword, and optional schedule. Idempotent on ingestKey. Automatically checks duplicates on that platform, lints copy against banned clichés, and flags private worlds (Haryyy, Retro Cyberpunk, Painted Nights). Agents never self-approve release: Michael approves in /publications.",
+    description: "Create a planned social post in the gallery (/publications) as draft or review. Links ordered gallery assetIds, world, style, projectSlug, platform, format, copy, hook, thread items, CTA keyword, and optional schedule. Idempotent on ingestKey. Automatically checks duplicates on that platform, lints copy against banned clichés, and flags private worlds (Haryyy, Retro Cyberpunk, Painted Nights). Approve for release via approve_social_post or update_social_post when Michael authorizes release.",
     inputSchema: socialPlanSchema.shape,
   }, publications("plan"));
   server.registerTool("update_social_post", {
     title: "Update Social Publication",
     annotations: pubWrite,
-    description: "Edit a planned social publication's copy, ordered assets, schedule, external Typefully draft URL/ID, local Muse handoff path, or status. Moving to handoff_muse or scheduled requires Michael's release approval first; agents cannot set status to approved.",
+    description: "Edit a planned social publication's copy, ordered assets, schedule, external Typefully draft URL/ID, local Muse handoff path, or status (including approved, handoff_muse, scheduled, or published; moving to a release status stamps release approval automatically, and private worlds require privacyOverride: true).",
     inputSchema: socialUpdateSchema.shape,
   }, publications("update"));
+  server.registerTool("approve_social_post", {
+    title: "Approve Social Publication",
+    annotations: pubWrite,
+    description: "Approve a planned social publication for release (stamps releaseApprovedAt/releaseApprovedBy and sets status to approved). Optionally sets scheduledFor, handoffTarget, or privacyOverride (required for private worlds).",
+    inputSchema: socialApproveSchema.shape,
+  }, publications("approve"));
   server.registerTool("record_social_publish", {
     title: "Record Published Social Post",
     annotations: pubWrite,

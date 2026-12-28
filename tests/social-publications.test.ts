@@ -26,7 +26,7 @@ test("social publication MCP tools register with proper annotations and route to
   });
 
   const readTools = ["list_social_posts", "get_social_post", "check_social_duplicates"];
-  const writeTools = ["plan_social_post", "update_social_post", "record_social_publish"];
+  const writeTools = ["plan_social_post", "update_social_post", "approve_social_post", "record_social_publish"];
 
   for (const name of readTools) {
     expect(tools.has(name)).toBe(true);
@@ -45,6 +45,10 @@ test("social publication MCP tools register with proper annotations and route to
     assetIds: ["asset:a1", "asset:a2"],
   });
   await tools.get("list_social_posts")!.handler({ platform: "instagram", status: "approved" });
+  await tools.get("approve_social_post")!.handler({
+    id: "pub:p1",
+    scheduledFor: 1766500000000,
+  });
   await tools.get("record_social_publish")!.handler({
     id: "pub:p1",
     publishedUrl: "https://www.instagram.com/p/example/",
@@ -65,6 +69,10 @@ test("social publication MCP tools register with proper annotations and route to
     {
       path: "/api/agent/publications",
       input: { action: "list", platform: "instagram", status: "approved" },
+    },
+    {
+      path: "/api/agent/publications",
+      input: { action: "approve", id: "pub:p1", scheduledFor: 1766500000000 },
     },
     {
       path: "/api/agent/publications",
