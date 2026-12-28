@@ -19,7 +19,7 @@ shows it. Asked for on 28 Dec 2026. No backend, API or MCP change.
   space (about 4.5% trimmed off each side) follows from it but was not seen on a
   9:16 reel. The Shorts screen uses the same trim and is not measured.
 - **Keys on the wall** act on the post under the pointer (else the focused one):
-  2 or D drops it, O opens, E edits, I copies the ID, Z (or Cmd+Z) undoes, / finds.
+  2 or D drops it, O opens, E edits on the card, I copies the ID, Z (or Cmd+Z) undoes, / finds.
 - **Keys in the open post**: arrows (up/down post, left/right slide or 1 s), Space,
   M sound, F full screen, I copy ID, E edit, P phone view, 2 or D drop, Z undo, Esc
   close. No key approves a post. Keys rest while he types.
@@ -32,6 +32,14 @@ shows it. Asked for on 28 Dec 2026. No backend, API or MCP change.
   changed first.
 - **Whole text on hover**: pointing at a cut caption lays the full text on top, on the
   wall and in the open post, and nothing moves.
+- **Editing on the card** (`quick-edit.tsx`): clicking the text (or E, or "Edit text")
+  turns it into the full text, ready to type, in the same place. Title too on YouTube,
+  hashtags on Instagram, every part of a thread. Save or Cmd+Enter saves; Escape never
+  throws words away. Unsaved words survive a tab change or search and block dropping and
+  opening that post. If an agent changed the same text meanwhile, the first Save says so
+  and the second keeps his.
+- **Accounts**: a post without one shows `DEFAULT_ACCOUNT` (`shared.tsx`), on Instagram
+  mbulbulby, and Plan post starts with it. "laniameda" is never an account name.
 - **The open post has no boxes**: the words are plain text to click and type in.
 - Release step, privacy badge, hand-off and mark published work as before.
 
@@ -47,7 +55,7 @@ It follows what the posting tool sends, not what would look nice:
 ## Files
 `components/publications/`: `publications-page` (wall), `post-stage` (open post),
 `post-preview` (platform layouts), `post-video` (hover film and player),
-`post-editor` (words, release, hand-off), `use-drop` (drop and undo), `plan-dialog`, `shared`.
+`post-editor` (words, release, hand-off), `use-drop` (drop and undo), `quick-edit` (words on the card), `plan-dialog`, `shared`.
 `lib/social-preview.ts` holds the pure rules, tested in `tests/social-preview.test.ts`.
 
 ## Speed

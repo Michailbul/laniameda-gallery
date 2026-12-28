@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { ArrowUpRight, Check, Copy, Plus, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { SOCIAL_LIMITS, lintSocialCopy, type SocialPlatform } from "@/lib/social-publications";
 import { TEXT_LIMIT, parseHashtags, postedText } from "@/lib/social-preview";
-import { CopyButton, HANDOFF_LABEL, PLATFORM_LABEL, day, errorText, fromLocalInput, number, toLocalInput, useCopy, when, type Detail } from "./shared";
+import { CopyButton, DEFAULT_ACCOUNT, HANDOFF_LABEL, PLATFORM_LABEL, day, errorText, fromLocalInput, number, toLocalInput, useCopy, when, type Detail } from "./shared";
 import type { LiveText } from "./post-preview";
 
 // The words and decisions of one open post: every text field, the release,
@@ -35,8 +35,8 @@ const same = (a: PostForm, b: PostForm, key: keyof PostForm) =>
 const HASHTAG_HINT: Partial<Record<SocialPlatform, string>> = { instagram: "Go under the caption", youtube_shorts: "Hidden tags" };
 const THREADED: SocialPlatform[] = ["x", "threads", "bluesky", "mastodon"];
 
-export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty, dropped, onDrop }: {
-  ownerUserId: string; pub: Detail; nudge: number; focusText: boolean;
+export function PostEditor({ ownerUserId, pub, nudge, onLive, onDirty, dropped, onDrop }: {
+  ownerUserId: string; pub: Detail; nudge: number;
   onLive: (text: LiveText | null) => void; onDirty: (dirty: boolean) => void; dropped: boolean; onDrop: () => void;
 }) {
   const update = useMutation(api.socialPublications.update);
@@ -45,7 +45,6 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ warnings: string[] } | null>(null);
-  const caption = useRef<HTMLTextAreaElement>(null);
 
   // An agent (or another tab) changed the post: take its values for every
   // field left untouched here, keep what is being typed.
@@ -67,12 +66,6 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
       hashtags: parseHashtags(form.hashtags), threadItems: form.threadItems.filter((part) => part.trim()),
     } : null);
   }, [dirty, form, onLive]);
-  useEffect(() => {
-    if (!focusText) return;
-    const el = caption.current;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
-  }, [focusText]);
 
   const tags = useMemo(() => parseHashtags(form.hashtags), [form.hashtags]);
   const posted = postedText(pub.platform, form.caption, tags);
@@ -126,7 +119,7 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
         onKeyDown={(event) => { if ((event.key === "s" || event.key === "Enter") && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save(); } }}>
         {youtube ? titleBox("pr-headline") : null}
         {longTitle ? <span className="lpb-lint-inline">Too long for YouTube: 100 characters at most.</span> : null}
-        <textarea ref={caption} className="pr-grow pr-main" rows={1} aria-label={youtube ? "Description" : "Caption"} value={form.caption} maxLength={SOCIAL_LIMITS.caption}
+        <textarea className="pr-grow pr-main" rows={1} aria-label={youtube ? "Description" : "Caption"} value={form.caption} maxLength={SOCIAL_LIMITS.caption}
           placeholder={youtube ? "Write the description" : "Write the caption"} onChange={(event) => set("caption")(event.target.value)} />
         <textarea className="pr-grow pr-tags" rows={1} aria-label="Hashtags" value={form.hashtags} placeholder="Add hashtags" onChange={(event) => set("hashtags")(event.target.value)} />
         <p className="pr-meta">
@@ -173,7 +166,7 @@ export function PostEditor({ ownerUserId, pub, nudge, focusText, onLive, onDirty
               {form.scheduled ? <button type="button" className="pr-quiet" onClick={() => set("scheduled")("")}>Clear</button> : null}
             </span>
           </Row>
-          <Row label="Account"><input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder="Add" onChange={(event) => set("accountHandle")(event.target.value)} /></Row>
+          <Row label="Account"><input value={form.accountHandle} maxLength={SOCIAL_LIMITS.accountHandle} placeholder={pub.platform === "instagram" ? DEFAULT_ACCOUNT.instagram : "Add"} onChange={(event) => set("accountHandle")(event.target.value)} /></Row>
           <Row label="Comment word"><input value={form.ctaKeyword} maxLength={SOCIAL_LIMITS.ctaKeyword} placeholder="Add" onChange={(event) => set("ctaKeyword")(event.target.value)} /></Row>
         </div>
         {saved?.warnings.length && !dirty ? <ul className="lpb-lint">{saved.warnings.map((line) => <li key={line}>{line}</li>)}</ul> : null}

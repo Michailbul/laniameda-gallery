@@ -21,6 +21,11 @@ export const PLATFORM_LABEL: Record<SocialPlatform, string> = {
   instagram: "Instagram", x: "X", linkedin: "LinkedIn", youtube_shorts: "YouTube",
   threads: "Threads", bluesky: "Bluesky", mastodon: "Mastodon",
 };
+/** The account a post goes out from when it names none. */
+export const DEFAULT_ACCOUNT: Record<SocialPlatform, string> = {
+  instagram: "mbulbulby", x: "michail_bul", linkedin: "Michael Buloichyk", youtube_shorts: "Your channel",
+  threads: "mbulbulby", bluesky: "Your account", mastodon: "Your account",
+};
 export const PLATFORM_ORDER: SocialPlatform[] = ["instagram", "x", "youtube_shorts", "linkedin", "threads", "bluesky", "mastodon"];
 export const FORMAT_LABEL: Record<SocialFormat, string> = {
   carousel: "Carousel", single_image: "Single image", reel: "Reel", trial_reel: "Trial reel",

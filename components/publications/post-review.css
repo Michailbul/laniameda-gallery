@@ -68,6 +68,22 @@ html[data-home="page"] .pr :is(.lpb-status, .lpb-status[data-s]) { height: 20px;
 .pr-toast[data-bad] { background: var(--h-danger); color: #fff; }
 @keyframes pr-toast { from { opacity: 0; transform: translateY(8px); } }
 
+/* Typing on the card. */
+@media (hover: hover) { .pr-tile:not([data-dropped]) :is(.pr-text, .pr-lower) { cursor: text; } }
+.pr-tile[data-editing] { position: relative; z-index: 6; content-visibility: visible; }
+.pr-tile[data-editing] .pr-tile-post { cursor: default; }
+.pr-quick { position: absolute; inset: auto 0 0; z-index: 7; display: flex; flex-direction: column; border-radius: 12px; background: #000; box-shadow: 0 0 60px 20px rgba(0, 0, 0, 0.8); cursor: auto; }
+.pr-quick[data-at="top"] { bottom: auto; }
+.pr-tile[data-shape="tall"] .pr-quick { inset: auto 3.4% 11.5%; border-radius: 18px; background: rgba(8, 8, 9, 0.96); }
+.pr-quick-words { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; max-height: min(66vh, 720px); padding: 14px 16px 6px; scrollbar-width: thin; }
+.pr-quick textarea { display: block; flex-shrink: 0; width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--h-text); font: 400 16px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; caret-color: var(--h-accent); field-sizing: content; resize: none; }
+.pr-quick .pr-quick-title { font-size: 19px; font-weight: 600; line-height: 1.3; }
+.pr-quick .pr-tags { color: #a5b4fc; }
+.pr-quick textarea::placeholder { color: var(--h-faint); opacity: 1; }
+.pr-quick-foot { display: flex; align-items: center; gap: 6px; padding: 8px 10px 10px 16px; }
+.pr-quick-foot > span { flex: 1; color: var(--h-faint); font: 400 12.5px/1.35 var(--h-font); font-variant-numeric: tabular-nums; }
+.pr-quick-foot > span[data-bad] { color: #e8a838; }
+
 /* ── The film or picture inside a post ───────────────────────────────────── */
 .pr-media > *, .pr-slide { background: #000; }
 .pr-single, .pr-slide, .pr-quad > div { position: relative; overflow: hidden; }

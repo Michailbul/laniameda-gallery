@@ -20,7 +20,7 @@ const VIEWS: { id: PhoneView; label: string; title: string }[] = [
 
 type StageProps = {
   ownerUserId: string; id: string; item: Item | undefined; position: number; total: number;
-  view: PhoneView; onView: (view: PhoneView) => void; focusText: boolean;
+  view: PhoneView; onView: (view: PhoneView) => void;
   notices: string[]; onDismissNotices: () => void; onMove: (step: number) => void; onClose: () => void;
   onDirty: (dirty: boolean) => void; nudge: number; dropped: boolean; onDrop: (item: Item) => void;
 };
@@ -40,7 +40,7 @@ export default function PostStage(props: StageProps) {
   );
 }
 
-function StageBody({ ownerUserId, id, item, position, total, view, onView, focusText, notices, onDismissNotices, onMove, onClose, onDirty, nudge, dropped, onDrop }: StageProps) {
+function StageBody({ ownerUserId, id, item, position, total, view, onView, notices, onDismissNotices, onMove, onClose, onDirty, nudge, dropped, onDrop }: StageProps) {
   const { isAuthenticated } = useConvexAuth();
   const detail = useQuery(api.socialPublications.get, isAuthenticated ? { ownerUserId, id } : "skip");
   // The list already holds the post, so it opens at once; the full read brings every slide.
@@ -154,7 +154,7 @@ function StageBody({ ownerUserId, id, item, position, total, view, onView, focus
                   <ul>{notices.map((line) => <li key={line}>{line}</li>)}</ul>
                 </div>
               ) : null}
-              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} focusText={focusText} onLive={setText} onDirty={onDirty} dropped={dropped || pub.status === "archived"} onDrop={() => onDrop(pub)} />
+              <PostEditor key={pub._id} ownerUserId={ownerUserId} pub={pub} nudge={nudge} onLive={setText} onDirty={onDirty} dropped={dropped || pub.status === "archived"} onDrop={() => onDrop(pub)} />
             </>
           ) : <span className="lpb-skel" style={{ height: 240, width: "100%" }} />}
         </aside>

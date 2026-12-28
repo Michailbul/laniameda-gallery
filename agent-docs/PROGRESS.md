@@ -12,7 +12,7 @@ Last updated: 2026-12-28
 - `/publications`: 2 or D drops the post under the pointer or the open one, Z undoes.
   Dropped posts stay greyed in place until the page is left.
 - The open post is plain text beside the film instead of form boxes; pointing at a
-  cut caption shows all of it. Spec: `agent-docs/features/publications-review/README.md`.
+  cut caption shows all of it, clicking it edits it right on the card. Spec: `agent-docs/features/publications-review/README.md`.
 
 ### 2026-12-28 — Social review wall (branch `feat/publications-review-redesign`)
 - `/publications` shows posts big in their platform's own layout, grouped by
