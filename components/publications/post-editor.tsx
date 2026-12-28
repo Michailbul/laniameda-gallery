@@ -35,9 +35,9 @@ const same = (a: PostForm, b: PostForm, key: keyof PostForm) =>
 const HASHTAG_HINT: Partial<Record<SocialPlatform, string>> = { instagram: "Go under the caption", youtube_shorts: "Hidden tags" };
 const THREADED: SocialPlatform[] = ["x", "threads", "bluesky", "mastodon"];
 
-export function PostEditor({ ownerUserId, pub, nudge, onLive, onDirty, dropped, onDrop }: {
+export function PostEditor({ ownerUserId, pub, nudge, onLive, onDirty, dropped, onDrop, onApprove }: {
   ownerUserId: string; pub: Detail; nudge: number;
-  onLive: (text: LiveText | null) => void; onDirty: (dirty: boolean) => void; dropped: boolean; onDrop: () => void;
+  onLive: (text: LiveText | null) => void; onDirty: (dirty: boolean) => void; dropped: boolean; onDrop: () => void; onApprove: () => void;
 }) {
   const update = useMutation(api.socialPublications.update);
   const [base, setBase] = useState(() => ({ revision: pub.revision, form: formFrom(pub) }));
@@ -184,7 +184,7 @@ export function PostEditor({ ownerUserId, pub, nudge, onLive, onDirty, dropped, 
             <button type="button" className="lpb-btn lpb-btn-ghost" onClick={() => { setForm(base.form); setError(null); }}>Discard</button>
             <button type="button" className="lpb-btn pr-accent" disabled={busy} onClick={() => void save()}>{busy ? "Saving" : "Save"}</button>
           </div>
-        ) : <ReleaseBar key={pub._id} ownerUserId={ownerUserId} pub={pub} saved={Boolean(saved)} dropped={dropped} onDrop={onDrop} />}
+        ) : <ReleaseBar key={pub._id} ownerUserId={ownerUserId} pub={pub} saved={Boolean(saved)} dropped={dropped} onDrop={onDrop} onApprove={onApprove} />}
       </div>
     </>
   );
@@ -195,12 +195,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /* Release approval: the one owner decision agents wait on. */
-function ReleaseBar({ ownerUserId, pub, saved, dropped, onDrop }: { ownerUserId: string; pub: Detail; saved: boolean; dropped: boolean; onDrop: () => void }) {
+function ReleaseBar({ ownerUserId, pub, saved, dropped, onDrop, onApprove }: { ownerUserId: string; pub: Detail; saved: boolean; dropped: boolean; onDrop: () => void; onApprove: () => void }) {
   const approve = useMutation(api.socialPublications.approve);
   const [clearPrivate, setClearPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const needsClearance = Boolean(pub.privateWorldBlocked && !pub.privacyOverride);
+  const isApproved = pub.status === "approved" || pub.status === "handoff_muse" || pub.status === "scheduled";
   const savedMark = saved ? <span className="lpb-saved"><Check size={12} aria-hidden />Saved</span> : null;
 
   const drop = <button type="button" className="lpb-btn lpb-btn-ghost pr-drop" onClick={onDrop}>{dropped ? "Bring back" : "Drop"}<kbd>2</kbd></button>;
@@ -208,19 +209,20 @@ function ReleaseBar({ ownerUserId, pub, saved, dropped, onDrop }: { ownerUserId:
   if (dropped || pub.status === "published") {
     return <div className="pr-foot-row"><span>{dropped ? "Dropped. It is in the archive." : "This post is live."}</span>{savedMark}{drop}</div>;
   }
-  if (pub.releaseApprovedAt) {
+  if (isApproved) {
     return (
       <div className="pr-foot-row">
-        <span><b>Approved for release</b><span className="lpb-sub">{when(pub.releaseApprovedAt)}{pub.releaseApprovedBy ? ` · ${pub.releaseApprovedBy}` : ""}{pub.privacyOverride ? " · private world cleared" : ""}</span></span>
+        <span><b>Approved for release</b><span className="lpb-sub">{pub.releaseApprovedAt ? when(pub.releaseApprovedAt) : ""}{pub.releaseApprovedBy ? ` · ${pub.releaseApprovedBy}` : ""}{pub.privacyOverride ? " · private world cleared" : ""}</span></span>
         {savedMark}{drop}
       </div>
     );
   }
 
   const run = async () => {
+    if (!needsClearance) { onApprove(); return; }
     setBusy(true); setError(null);
     try {
-      await approve({ ownerUserId, id: pub._id, ...(needsClearance ? { privacyOverride: true } : {}) });
+      await approve({ ownerUserId, id: pub._id, privacyOverride: true });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -243,8 +245,8 @@ function ReleaseBar({ ownerUserId, pub, saved, dropped, onDrop }: { ownerUserId:
       <div className="pr-foot-row">
         <span>{error ? <span className="lpb-error">{error}</span> : "Waits for your release"}</span>
         {savedMark}{drop}
-        <button type="button" className="lpb-btn lpb-btn-ink" disabled={busy || (needsClearance && !clearPrivate)} onClick={run}>
-          {busy ? "Approving" : "Approve for release"}
+        <button type="button" className="lpb-btn lpb-btn-ink pr-drop" disabled={busy || (needsClearance && !clearPrivate)} onClick={run}>
+          {busy ? "Approving" : "Approve for release"}{needsClearance ? null : <kbd>1</kbd>}
         </button>
       </div>
     </>

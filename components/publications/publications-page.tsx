@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useConvexAuth, useQuery } from "convex/react";
-import { ArrowLeft, PencilLine, Plus, Search, Undo2, X } from "lucide-react";
+import { ArrowLeft, Check, PencilLine, Plus, Search, Undo2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { InboxGate } from "@/components/inbox/inbox-ui";
 import { SOCIAL_LIMITS, type SocialPlatform, type SocialStatus } from "@/lib/social-publications";
@@ -88,7 +88,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   const active = useQuery(api.socialPublications.list, isAuthenticated ? { ownerUserId, status: "active", limit: SOCIAL_LIMITS.listMax } : "skip");
   const archive = useQuery(api.socialPublications.list, isAuthenticated && tab === "archived" ? { ownerUserId, status: "archived", limit: SOCIAL_LIMITS.listMax } : "skip");
   const list = tab === "archived" ? archive : active;
-  const { items: live, dropped, change, undo, say, toast } = useDrop(ownerUserId, active?.items);
+  const { items: live, dropped, approved, change, setApproved, undo, say, toast } = useDrop(ownerUserId, active?.items);
 
   // The server puts the last changed post first. Here every post keeps its place
   // while the page is open, and only new ones come in at the front.
@@ -98,8 +98,8 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
 
   const inThisTab = useMemo(() => {
     if (tab === "archived") return archive?.items ?? [];
-    return (live ?? []).filter((item) => inTab(tab, item.status)).sort((a, b) => order.indexOf(a._id) - order.indexOf(b._id));
-  }, [archive, live, order, tab]);
+    return (live ?? []).filter((item) => inTab(tab, item.status) || (tab === "review" && approved.has(item._id))).sort((a, b) => order.indexOf(a._id) - order.indexOf(b._id));
+  }, [approved, archive, live, order, tab]);
   const isDropped = useCallback((item: Item) => item.status === "archived" || (tab !== "archived" && dropped.has(item._id)), [dropped, tab]);
   const found = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -117,9 +117,12 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
   );
   // The order on screen is the order the arrows walk.
   const shown = useMemo(() => groups.flatMap((group) => [...group.tall, ...group.feed]), [groups]);
-  const walk = useMemo(() => shown.filter((item) => item._id === openId || tab === "archived" || !dropped.has(item._id)), [dropped, openId, shown, tab]);
+  const walk = useMemo(
+    () => shown.filter((item) => item._id === openId || tab === "archived" || (!dropped.has(item._id) && !(tab === "review" && approved.has(item._id)))),
+    [approved, dropped, openId, shown, tab],
+  );
   const position = walk.findIndex((item) => item._id === openId);
-  const count = (items: Item[]) => number(tab === "archived" ? items.length : items.filter((item) => !dropped.has(item._id)).length);
+  const count = (items: Item[]) => number(tab === "archived" ? items.length : items.filter((item) => !dropped.has(item._id) && !(tab === "review" && approved.has(item._id))).length);
 
   const tabCount = (id: Tab) => {
     const counts = active?.countsByStatus ?? {};
@@ -150,13 +153,24 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
     if (next && position >= 0) open(next._id);
   }, [open, position, walk]);
 
-  // Dropping the open post goes on to the next one; bringing one back stays.
+  // Dropping or approving the open post goes on to the next one; bringing one back stays.
   const dropOpen = useCallback((item: Item) => {
     if (dirty.current) { setNudge((n) => n + 1); return; }
     const drop = !isDropped(item);
     void change(item, drop);
     if (drop && position >= 0) open((walk[position + 1] ?? walk[position - 1])?._id ?? null);
   }, [change, isDropped, open, position, walk]);
+  const approvePost = useCallback((item: Item) => {
+    if (hasDraft(item._id)) { say(SAVE_FIRST); return; }
+    void setApproved(item, !approved.has(item._id));
+  }, [approved, say, setApproved]);
+  const approveOpen = useCallback((item: Item) => {
+    if (dirty.current) { setNudge((n) => n + 1); return; }
+    if (approved.has(item._id)) { void setApproved(item, false); return; }
+    void setApproved(item, true).then((ok) => {
+      if (ok && tab === "review" && position >= 0) open((walk[position + 1] ?? walk[position - 1])?._id ?? null);
+    });
+  }, [approved, open, position, setApproved, tab, walk]);
   const openPost = useCallback((id: string) => { if (hasDraft(id)) say(SAVE_FIRST); else open(id); }, [open, say]);
   const bringBack = useCallback((item: Item) => void change(item, false), [change]);
   const point = useCallback((id: string | null) => { pointed.current = id; }, []);
@@ -180,11 +194,13 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
       if (!item) return;
       const press = (what: string) => document.querySelector<HTMLButtonElement>(`#post-${item._id} [data-${what}`)?.click();
       const act: Record<string, () => void> = {
+        "1": () => approvePost(item),
         "2": () => { if (hasDraft(item._id)) say(SAVE_FIRST); else void change(item, !isDropped(item)); },
         o: () => openPost(item._id),
         e: () => press("edit]"),
         i: () => press("copyid] button"),
       };
+      act.a = act["1"];
       act.d = act["2"];
       if (!act[key]) return;
       event.preventDefault();
@@ -192,7 +208,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [change, isDropped, openId, openPost, planning, say, shown, undo]);
+  }, [approvePost, change, isDropped, openId, openPost, planning, say, shown, undo]);
 
   // The back button closes a post. Text that is not saved yet is never dropped
   // by it, nor by closing the tab.
@@ -250,7 +266,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
             ))}
           </span>
           <span className="pr-bar-end pr-look">
-            <span className="pr-keys">Point at a post<span><kbd>2</kbd>{tab === "archived" ? "bring back" : "drop"}</span><span><kbd>O</kbd>open</span><span><kbd>E</kbd>edit</span><span><kbd>Z</kbd>undo</span></span>
+            <span className="pr-keys">Point at a post<span><kbd>1</kbd>approve</span><span><kbd>2</kbd>{tab === "archived" ? "bring back" : "drop"}</span><span><kbd>O</kbd>open</span><span><kbd>E</kbd>edit</span><span><kbd>Z</kbd>undo</span></span>
             <label className="lpb-filter">Group by
               <select value={prefs.group} onChange={(event) => setPrefs({ group: event.target.value as GroupBy })}>
                 {GROUPS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
@@ -278,8 +294,9 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
                 </h2>
                 {([["tall", group.tall], ["feed", group.feed]] as const).map(([shape, items]) => (items.length ? (
                   <div key={shape} className="pr-grid" data-shape={shape}>
-                    {items.map((item, index) => <PostTile key={item._id} item={item} view={prefs.view} ownerUserId={ownerUserId} eager={groupIndex === 0 && index < 4} dropped={tab !== "archived" && dropped.has(item._id)}
-                      onOpen={openPost} onPoint={point} onBringBack={bringBack} onSay={say} />)}
+                    {items.map((item, index) => <PostTile key={item._id} item={item} view={prefs.view} ownerUserId={ownerUserId} eager={groupIndex === 0 && index < 4}
+                      dropped={tab !== "archived" && dropped.has(item._id)} approved={tab === "review" && approved.has(item._id)}
+                      onOpen={openPost} onPoint={point} onBringBack={bringBack} onApprove={approvePost} onSay={say} />)}
                   </div>
                 ) : null))}
               </section>
@@ -292,7 +309,7 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
         <PostStage ownerUserId={ownerUserId} id={openId} item={walk[position] ?? live?.find((item) => item._id === openId)} position={position} total={walk.length}
           view={prefs.view} onView={(view) => setPrefs({ view })}
           notices={notices?.id === openId ? notices.lines : NO_NOTICES} onDismissNotices={() => setNotices(null)}
-          onMove={move} onClose={close} onDirty={setDirty} nudge={nudge} dropped={dropped.has(openId)} onDrop={dropOpen} />
+          onMove={move} onClose={close} onDirty={setDirty} nudge={nudge} dropped={dropped.has(openId)} onDrop={dropOpen} onApprove={approveOpen} />
       ) : null}
 
       <div className="pr-toasts" role="status" data-open={openId ? "" : undefined}>
@@ -318,9 +335,9 @@ function Publications({ ownerUserId }: { ownerUserId: string }) {
 
 const NO_NOTICES: string[] = [];
 const SAVE_FIRST = "Save or cancel your text on the card first";
-const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, dropped, onOpen, onPoint, onBringBack, onSay }: {
-  item: Item; view: PhoneView; ownerUserId: string; eager: boolean; dropped: boolean;
-  onOpen: (id: string) => void; onPoint: (id: string | null) => void; onBringBack: (item: Item) => void; onSay: ReturnType<typeof useDrop>["say"];
+const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, dropped, approved, onOpen, onPoint, onBringBack, onApprove, onSay }: {
+  item: Item; view: PhoneView; ownerUserId: string; eager: boolean; dropped: boolean; approved: boolean;
+  onOpen: (id: string) => void; onPoint: (id: string | null) => void; onBringBack: (item: Item) => void; onApprove: (item: Item) => void; onSay: ReturnType<typeof useDrop>["say"];
 }) {
   const { isAuthenticated } = useConvexAuth();
   const [playing, setPlaying] = useState(false);
@@ -336,8 +353,9 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, droppe
     setEditing({ top: words ? words.getBoundingClientRect().top - post.current!.getBoundingClientRect().top : undefined });
   };
   const date = item.status === "published" ? item.publishedAt : item.scheduledFor;
+  const canApprove = !dropped && !approved && (item.status === "draft" || item.status === "review");
   return (
-    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)} data-dropped={dropped || undefined} data-editing={editing ? "" : undefined}
+    <article id={`post-${item._id}`} className="pr-tile" data-shape={postShape(item)} data-dropped={dropped || undefined} data-approved={approved && !dropped ? "" : undefined} data-editing={editing ? "" : undefined}
       onPointerEnter={(event) => { void loadStage(); onPoint(item._id); if (event.pointerType === "mouse") setPlaying(true); }} onPointerLeave={() => { onPoint(null); setPlaying(false); }}>
       <div ref={post} className="pr-tile-post"
         onClick={(event) => {
@@ -352,7 +370,7 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, droppe
           setEditing(null);
           if (saved) onSay("Saved", { note: saved.warnings.join(" ") || undefined });
         }} /> : null}
-        {dropped ? <span className="pr-gone">Dropped</span> : null}
+        {dropped ? <span className="pr-gone">Dropped</span> : approved ? <span className="pr-gone" data-ok>Approved</span> : null}
       </div>
       <a className="pr-tile-title" href={`/publications?pub=${item._id}`}
         onClick={(event) => {
@@ -362,13 +380,17 @@ const PostTile = memo(function PostTile({ item, view, ownerUserId, eager, droppe
           onOpen(item._id);
         }}>{item.title}</a>
       <div className="pr-tile-foot">
-        <StatusPill status={dropped ? "archived" : item.status} />
+        <StatusPill status={dropped ? "archived" : approved ? "approved" : item.status} />
         {item.privateWorldBlocked ? <PrivacyBadge cleared={Boolean(item.privacyOverride)} /> : null}
         {date ? <span className="pr-mono">{when(date)}</span> : null}
         <span className="pr-tile-acts">
           {dropped || item.status === "archived"
             ? <button type="button" className="pr-copy" onClick={() => onBringBack(item)}><Undo2 size={13} aria-hidden />Bring back</button>
-            : <button type="button" className="pr-copy" data-edit onClick={edit}><PencilLine size={13} aria-hidden />Edit text</button>}
+            : <>
+                {canApprove ? <button type="button" className="pr-copy pr-ok" data-approve onClick={() => onApprove(item)}><Check size={13} aria-hidden />Approve</button> : null}
+                {approved ? <button type="button" className="pr-copy" onClick={() => onApprove(item)}><Undo2 size={13} aria-hidden />Undo</button> : null}
+                <button type="button" className="pr-copy" data-edit onClick={edit}><PencilLine size={13} aria-hidden />Edit text</button>
+              </>}
           <span data-copyid><CopyButton text={item.pubId} label="Copy ID" /></span>
         </span>
       </div>

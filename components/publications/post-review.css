@@ -46,17 +46,21 @@ html[data-home="page"] .lpb-bar > .pr-bar-2 { min-height: 0; padding-top: 0; pad
 .pr-copy { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--h-muted); font: 500 12.5px/1 var(--h-font); white-space: nowrap; }
 .pr-copy:hover { background: var(--h-hover); color: var(--h-text); }
 .pr-copy[data-done] { color: #4fbf9f; }
+.pr-copy.pr-ok { color: #6ee7b7; }
+.pr-copy.pr-ok:hover { background: rgba(79, 191, 159, 0.14); color: #a7f3d0; }
 html[data-home="page"] .pr :is(.lpb-status, .lpb-status[data-s]) { height: 20px; padding: 0; border: 0; color: var(--h-text); }
 .pr kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: var(--h-press); color: var(--h-text); font: 500 11px/1 var(--h-font); }
 .pr-keys { display: inline-flex; align-items: center; gap: 14px; margin-right: 10px; color: var(--h-faint); font: 400 12.5px/1 var(--h-font); white-space: nowrap; }
 .pr-keys > span { display: inline-flex; align-items: center; gap: 6px; color: var(--h-muted); }
 .pr button:focus-visible, .pr a:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
 
-/* A dropped post keeps its place, greyed, until the page is left. */
+/* A dropped or approved post keeps its place on the review wall until the page is left. */
 .pr-tile-post > :first-child { transition: opacity 0.2s, filter 0.2s; }
 .pr-tile[data-dropped] .pr-tile-post > :first-child { opacity: 0.22; filter: grayscale(1); }
+.pr-tile[data-approved] .pr-tile-post > :first-child { opacity: 0.42; }
 .pr-tile[data-dropped] .pr-tile-title { color: var(--h-faint); }
 .pr-gone { position: absolute; top: 50%; left: 50%; z-index: 4; color: #fff; font: 600 26px/1 var(--h-font); letter-spacing: -0.01em; text-shadow: 0 1px 12px #000; transform: translate(-50%, -50%); animation: pr-gone 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
+.pr-gone[data-ok] { color: #6ee7b7; }
 @keyframes pr-gone { from { opacity: 0; transform: translate(-50%, -50%) scale(1.5); } }
 .pr-toasts { position: fixed; bottom: 28px; left: 50%; z-index: 45; transform: translateX(-50%); pointer-events: none; }
 .pr-toasts[data-open] { top: 5px; bottom: auto; }
@@ -336,6 +340,7 @@ html[data-home="page"] .pr-row .lpb-path { padding: 0; background: none; font-si
 .pr-foot[data-nudge="a"] { animation: pr-nudge-a 0.35s; }
 .pr-foot[data-nudge="b"] { animation: pr-nudge-b 0.35s; }
 .pr-drop { gap: 8px; }
+.lpb-btn-ink.pr-drop kbd { background: rgba(0, 0, 0, 0.14); color: inherit; }
 html[data-home="page"] .pr-foot .lpb-btn { height: 36px; }
 .lpb-btn.pr-accent { border-color: var(--h-accent); background: var(--h-accent); color: var(--h-on-accent); }
 .lpb-btn.pr-accent:not(:disabled):hover { background: color-mix(in srgb, var(--h-accent) 86%, #fff); }
