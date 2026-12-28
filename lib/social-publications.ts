@@ -119,9 +119,9 @@ export const lintSocialCopy = (text?: string | null): string[] => {
 };
 
 export const defaultHandoffTargetFor = (platform: SocialPlatform): SocialHandoffTarget => {
-  if (platform === "instagram") return "muse";
+  if (platform === "instagram" || platform === "threads") return "muse";
   if (platform === "youtube_shorts") return "youtube";
-  if (platform === "x" || platform === "linkedin" || platform === "threads" || platform === "bluesky" || platform === "mastodon") {
+  if (platform === "x" || platform === "linkedin" || platform === "bluesky" || platform === "mastodon") {
     return "typefully";
   }
   return "manual";

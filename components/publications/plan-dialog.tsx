@@ -50,7 +50,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const account = accountHandle ?? (platform === "instagram" ? DEFAULT_ACCOUNT.instagram : "");
+  const account = accountHandle ?? (platform === "instagram" || platform === "threads" ? DEFAULT_ACCOUNT[platform] : "");
   const target = handoff ?? defaultHandoffTargetFor(platform);
   const pickPlatform = (next: SocialPlatform) => {
     setPlatform(next);
@@ -71,7 +71,7 @@ export function PlanDialog({ ownerUserId, onClose, onCreated }: {
         platform,
         format,
         status,
-        ...(handoff ? { handoffTarget: handoff } : {}),
+        handoffTarget: target,
         ...(world ? { world } : {}),
         ...(account.trim() ? { accountHandle: account.trim() } : {}),
         ...(hook.trim() ? { hook } : {}),
