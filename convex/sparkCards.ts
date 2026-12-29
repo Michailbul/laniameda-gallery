@@ -6,7 +6,7 @@ import { archivedAssetLookup, isHiddenSkillExampleAsset } from "./assetVisibilit
 import { resolveUserIdCandidates } from "./authz";
 import { canonicalTagKey, findTagIdsByCanonicalKeys } from "./helpers";
 import { buildR2PublicUrl, resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
-import { sparkCardContentFields, sparkCardMarkFields, sparkMarksValidator, sparkSourceContentFields } from "./sparkCardValidators";
+import { sparkCardContentFields, sparkCardMarkFields, sparkMarksValidator, sparkPhotoFields, sparkSourceContentFields } from "./sparkCardValidators";
 import {
   ROMANCE_FOLDER_NAMES, ROMANCE_TAG_KEYS, backdropBadge, backdropWeight, isBackdropShape, isExcludedTag, isExcludedText,
   isRomanticTag, pickBackdropPool, tidyCaption,
@@ -29,7 +29,7 @@ const marksOf = (card: Doc<"sparkCards">): Marks => ({
 });
 
 /** An owner id is stored as "telegram:<id>" or "<id>"; read both spellings. */
-const findCard = async (ctx: QueryCtx | MutationCtx, owner: string, cardKey: string) => {
+export const findCard = async (ctx: QueryCtx | MutationCtx, owner: string, cardKey: string) => {
   for (const spelling of resolveUserIdCandidates(owner)) {
     const card = await ctx.db.query("sparkCards").withIndex("by_owner_cardKey", (q) => q.eq("ownerUserId", spelling).eq("cardKey", cardKey)).unique();
     if (card) return card;
@@ -193,6 +193,20 @@ export const upsertBatch = ownerMutation({
 const READ = { featured: 120, superLiked: 120, liked: 200, perTag: 40, perFolder: 40 } as const;
 const MAX_FOLDERS = 10;
 
+/** An asset as a picture behind the cards; null when its file is gone. */
+export const backdropPhoto = async (ctx: QueryCtx, asset: Doc<"assets">) => {
+  const url = await resolveAssetUrl(ctx, asset);
+  if (!url) return null;
+  const grid = [...(asset.thumbVariants ?? [])].sort((a, b) => b.width - a.width)[0];
+  return {
+    assetId: asset._id, url,
+    thumbUrl: (grid ? buildR2PublicUrl(grid.r2Key) : undefined) ?? await resolveAssetThumbUrl(ctx, asset) ?? url,
+    width: asset.width ?? 0, height: asset.height ?? 0,
+    caption: tidyCaption(asset.description ?? asset.agentDescription ?? asset.name),
+    galleryUrl: `/?asset=${asset._id}`,
+  };
+};
+
 /**
  * Michael's own landscape pictures to stand behind the cards: romance first,
  * then featured and super liked, then his likes. `seed` deals another pool of
@@ -200,10 +214,7 @@ const MAX_FOLDERS = 10;
  */
 export const listBackdropPool = ownerQuery({
   args: { ownerUserId: v.string(), seed: v.optional(v.number()) },
-  returns: v.array(v.object({
-    assetId: v.id("assets"), url: v.string(), thumbUrl: v.string(), width: v.number(), height: v.number(),
-    weight: v.number(), badge: v.string(), caption: v.string(), galleryUrl: v.string(),
-  })),
+  returns: v.array(v.object(sparkPhotoFields)),
   handler: async (ctx, args) => {
     const owners = resolveUserIdCandidates(args.ownerUserId);
     const found = new Map<Id<"assets">, Doc<"assets">>();
@@ -263,16 +274,8 @@ export const listBackdropPool = ownerQuery({
     });
 
     const pool = await Promise.all(pickBackdropPool(candidates, args.seed ?? 0).map(async ({ asset, weight, badge }) => {
-      const url = await resolveAssetUrl(ctx, asset);
-      if (!url) return null;
-      const grid = [...(asset.thumbVariants ?? [])].sort((a, b) => b.width - a.width)[0];
-      return {
-        assetId: asset._id, url, weight, badge,
-        thumbUrl: (grid ? buildR2PublicUrl(grid.r2Key) : undefined) ?? await resolveAssetThumbUrl(ctx, asset) ?? url,
-        width: asset.width!, height: asset.height!,
-        caption: tidyCaption(asset.description ?? asset.agentDescription ?? asset.name),
-        galleryUrl: `/?asset=${asset._id}`,
-      };
+      const photo = await backdropPhoto(ctx, asset);
+      return photo && { ...photo, weight, badge };
     }));
     return pool.filter((item) => item !== null);
   },

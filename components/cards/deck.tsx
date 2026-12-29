@@ -2,21 +2,35 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { deckTextSize, isPoster } from "@/lib/spark-cards";
+import type { Song } from "./spotify-player";
 import { Words, classes, langOf, type SparkCard } from "./words";
 
 /** One place in the deck; `stamp` changes with every flip, so the same card can flip in again. */
 export type DeckPlace = { ids: string[]; index: number; direction: 1 | -1; stamp: number };
 
-export function Deck({ ref, card, place, kept, hidden, showHidden, inert, autoPhoto, photosOn, actions }: {
+/** The three things a remix throws together. A locked one stays while the others change. */
+export type Axis = "words" | "image" | "music";
+export type Locks = Record<Axis, boolean>;
+
+function Lock({ axis, locks, onLock }: { axis: Axis; locks: Locks; onLock: (axis: Axis) => void }) {
+  return <button type="button" className={classes("sc-lock", locks[axis] && "sc-on")} aria-pressed={locks[axis]} aria-label={`Lock ${axis}`}
+    title={locks[axis] ? `Let the ${axis} change again` : `Keep the ${axis} while the rest changes`} onClick={() => onLock(axis)}>{locks[axis] ? "LOCKED" : "LOCK"}</button>;
+}
+
+export function Deck({ ref, card, place, kept, hidden, showHidden, inert, photosOn, locks, song, hasSongs, actions }: {
   ref: Ref<HTMLElement>; card: SparkCard; place: DeckPlace; kept: boolean; hidden: boolean; showHidden: boolean; inert: boolean;
-  autoPhoto: boolean; photosOn: boolean;
-  actions: { flip: (by: 1 | -1) => void; keep: () => void; hide: () => void; note: () => void; exit: () => void; newPhoto: () => void; toggleAuto: () => void; peek: () => void };
+  photosOn: boolean; locks: Locks; song: Song | null; hasSongs: boolean;
+  actions: {
+    flip: (by: 1 | -1) => void; remix: () => void; lock: (axis: Axis) => void; newPhoto: () => void; newSong: () => void; songs: () => void;
+    keep: () => void; hide: () => void; note: () => void; save: () => void; copy: () => void; exit: () => void; peek: () => void;
+  };
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState(0);
   const poster = isPoster(card);
+  const withSong = song !== null;
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,26 +61,29 @@ export function Deck({ ref, card, place, kept, hidden, showHidden, inert, autoPh
       if (right > left) el.style.width = `${Math.ceil(right - left) + 2}px`;
     }
     const rect = el.getBoundingClientRect();
+    // The shade ends where the controls and the player begin.
+    const top = rect.top - 80, bottom = Math.min(rect.top + Math.min(rect.height, window.innerHeight) + 80, box.getBoundingClientRect().bottom);
     Object.assign(shadow.style, {
-      left: `${rect.left - 90}px`, top: `${rect.top - 80}px`, width: `${rect.width + 180}px`,
-      height: `${Math.min(rect.height, window.innerHeight) + 160}px`, opacity: isPoster(card) ? "0" : "1",
+      left: `${rect.left - 90}px`, top: `${top}px`, width: `${rect.width + 180}px`,
+      height: `${Math.max(0, bottom - top)}px`, opacity: isPoster(card) ? "0" : "1",
     });
     el.dataset.flip = place.direction < 0 ? "left" : "right";
-  }, [card, place.stamp, place.direction, viewport]);
+  }, [card, place.stamp, place.direction, viewport, withSong]);
 
-  return <section ref={ref} className="sc-deck" role="dialog" aria-modal="true" aria-label="Deck" tabIndex={-1} inert={inert}
+  return <section ref={ref} className="sc-deck" role="dialog" aria-modal="true" aria-label="Deck" aria-owns={withSong ? "sc-dock" : undefined} tabIndex={-1} inert={inert}
     // Mouse clicks leave no focus behind on the buttons, so Space keeps flipping.
     onClick={(event) => { if (event.detail && (event.target as HTMLElement).closest("button")) event.currentTarget.focus(); }}>
     <div ref={shade} className={classes("sc-shade", card.kind !== "line" && "sc-read")} />
     <div className="sc-d-prog"><i style={{ width: `${((place.index + 1) / place.ids.length) * 100}%` }} /></div>
     <div className="sc-d-top">
-      <b>{place.index + 1} / {place.ids.length}</b>
+      <div className="sc-d-info">
+        <b>{place.index + 1} / {place.ids.length}</b>
+        {card.standout && <span className="sc-dot" />}
+        <button type="button" title="Open the full note (O)" onClick={actions.note}>{card.sourceLabel} · {card.date} ↗</button>
+      </div>
       <div className="sc-d-tools">
-        {photosOn && <>
-          <button type="button" className={classes("sc-act sc-sw", autoPhoto && "sc-on")} aria-pressed={autoPhoto} title="Change the photo with every card" onClick={actions.toggleAuto}>AUTO BG</button>
-          <button type="button" className="sc-act" title="New photo, same words" onClick={actions.newPhoto}>BG ↻<i>B</i></button>
-          <button type="button" className="sc-act" title="See the whole photo" onClick={actions.peek}>PEEK<i>P</i></button>
-        </>}
+        <button type="button" className="sc-act" title="Your songs and saved combos" onClick={actions.songs}>SONGS</button>
+        {photosOn && <button type="button" className="sc-act" title="See the whole photo" onClick={actions.peek}>PEEK<i>P</i></button>}
         <button type="button" className="sc-act" onClick={actions.exit}>EXIT<i>ESC</i></button>
       </div>
     </div>
@@ -76,18 +93,31 @@ export function Deck({ ref, card, place, kept, hidden, showHidden, inert, autoPh
         <Words card={card} />
       </article>
     </div>
-    <div className="sc-d-bar">
-      <div className="sc-d-info">
-        {card.standout && <span className="sc-dot" />}
-        <button type="button" title="Open the full note (O)" onClick={actions.note}>{card.sourceLabel} · {card.date} ↗</button>
+    <div className={classes("sc-d-bar", withSong && "sc-with-song")}>
+      <div className="sc-axes">
+        <div className="sc-axis" role="group" aria-label="Words">
+          <button type="button" className="sc-back1" title="The words before (←)" aria-label="The words before" onClick={() => actions.flip(-1)}>←</button>
+          <button type="button" title="New random words (W or →)" onClick={() => actions.flip(1)}>WORDS ↻<i>W</i></button>
+          <Lock axis="words" locks={locks} onLock={actions.lock} />
+        </div>
+        <div className="sc-axis" role="group" aria-label="Image">
+          <button type="button" title="New random gallery image (B)" onClick={actions.newPhoto}>IMAGE ↻<i>B</i></button>
+          <Lock axis="image" locks={locks} onLock={actions.lock} />
+        </div>
+        <div className="sc-axis" role="group" aria-label="Music">
+          {hasSongs
+            ? <><button type="button" title={song ? `Now: ${song.title}. New random song (M)` : "Random song (M)"} onClick={actions.newSong}>MUSIC ↻<i>M</i></button>
+              <Lock axis="music" locks={locks} onLock={actions.lock} /></>
+            : <button type="button" title="Paste Spotify links (M)" onClick={actions.songs}>ADD SONGS<i>M</i></button>}
+        </div>
+        <button type="button" className="sc-big sc-solid sc-remix" title="Change everything that is not locked" onClick={actions.remix}>REMIX<i>SPACE</i></button>
       </div>
       <div className="sc-d-ctl">
-        <button type="button" className="sc-big" aria-label="Previous card" onClick={() => actions.flip(-1)}>←</button>
-        <button type="button" className="sc-big" aria-label={hidden ? "Bring back" : "Hide"} onClick={actions.hide}>{hidden ? "↺" : "✕"}</button>
-        <button type="button" className={classes("sc-big sc-keepbig", kept && "sc-on")} aria-pressed={kept} onClick={actions.keep}>{kept ? "KEPT" : "KEEP"}</button>
-        <button type="button" className="sc-big" aria-label="Next card" onClick={() => actions.flip(1)}>→</button>
+        <button type="button" className="sc-big" title={hidden ? "Bring back (2)" : "Hide (2)"} aria-label={hidden ? "Bring back" : "Hide"} onClick={actions.hide}>{hidden ? "↺" : "✕"}</button>
+        <button type="button" className={classes("sc-big sc-keepbig", kept && "sc-on")} title="Keep these words (1)" aria-pressed={kept} onClick={actions.keep}>{kept ? "KEPT" : "KEEP"}</button>
+        <button type="button" className="sc-big sc-save" title="Save these words, this image and this song together" onClick={actions.save}>SAVE COMBO<i>S</i></button>
+        <button type="button" className="sc-big" title="Copy the words with links to the image and the song" onClick={actions.copy}>COPY COMBO</button>
       </div>
-      <div className="sc-d-hint"><b>SPACE</b>next<b>1</b>keep<b>2</b>hide<b>O</b>note<b>R</b>shuffle</div>
     </div>
   </section>;
 }

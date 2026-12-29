@@ -3,18 +3,26 @@
 import "@/app/tokens.css";
 import "./cards.css";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { OptimisticLocalStore } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { InboxGate, errorText } from "@/components/inbox/inbox-ui";
 import { FLASH_CHARS, naturalOrder, shuffled } from "@/lib/spark-cards";
+import { comboText, drawSong } from "@/lib/spark-music";
 import { createBackdrop, type Backdrop, type Photo } from "./backdrop";
-import { Deck, type DeckPlace } from "./deck";
+import { Deck, type Axis, type DeckPlace, type Locks } from "./deck";
+import type { DrawerTab, SparkCombo } from "./music-drawer";
 import { NoteSheet, type NoteState } from "./note-sheet";
+import type { Playing, Song, SparkTrack } from "./spotify-player";
 import { Wall, type CardAction } from "./wall";
 import { classes, type SparkCard, type SparkMarks } from "./words";
+
+// Spotify and the drawer load when they are first asked for.
+const MusicDock = dynamic(() => import("./spotify-player").then((module) => module.MusicDock), { ssr: false });
+const MusicDrawer = dynamic(() => import("./music-drawer").then((module) => module.MusicDrawer), { ssr: false });
 
 export function SparkCardsPage() {
   return <InboxGate title="Spark Cards" prompt="Sign in to open your cards">{(ownerUserId) => <SparkCards ownerUserId={ownerUserId} />}</InboxGate>;
@@ -25,15 +33,14 @@ export function SparkCardsPage() {
 const LOOK_KEY = "lm-spark-cards-look-v1";
 const MODES = ["soft", "vivid", "off"] as const;
 type Mode = (typeof MODES)[number];
-type Look = { columns: 2 | 3 | 4; mode: Mode; auto: boolean; recent: string[] };
+type Look = { columns: 2 | 3 | 4; mode: Mode; recent: string[] };
 
 const readLook = (): Look => {
-  const look: Look = { columns: 3, mode: "soft", auto: true, recent: [] };
+  const look: Look = { columns: 3, mode: "soft", recent: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Partial<Look>;
     if (saved.columns === 2 || saved.columns === 3 || saved.columns === 4) look.columns = saved.columns;
     if (saved.mode && MODES.includes(saved.mode)) look.mode = saved.mode;
-    if (typeof saved.auto === "boolean") look.auto = saved.auto;
     if (Array.isArray(saved.recent)) look.recent = saved.recent.filter((id) => typeof id === "string");
   } catch { /* storage is off: the defaults are fine */ }
   return look;
@@ -77,15 +84,19 @@ const changeMark = (store: OptimisticLocalStore, ownerUserId: string, cardKey: s
   store.setQuery(api.sparkCards.listMarks, { ownerUserId }, [...marks.filter((mark) => mark.cardKey !== cardKey), next]);
 };
 
-/** The live marks. Read with useQueries, so a failed read leaves the page standing. */
-const useMarks = (ownerUserId: string, on: boolean): SparkMarks[] | undefined => {
+const LIST_MARKS = api.sparkCards.listMarks;
+const LIST_TRACKS = api.sparkMusic.listTracks;
+const LIST_COMBOS = api.sparkMusic.listCombos;
+
+/** A live read of the owner's own rows. Through useQueries, so a failed read leaves the page standing. */
+const useLive = <Query extends FunctionReference<"query", "public", { ownerUserId: string }>>(query: Query, ownerUserId: string, on: boolean): FunctionReturnType<Query> | undefined => {
   const request = useMemo(() => {
     const queries: RequestForQueries = {};
-    if (on) queries.marks = { query: api.sparkCards.listMarks, args: { ownerUserId } };
+    if (on) queries.rows = { query, args: { ownerUserId } };
     return queries;
-  }, [on, ownerUserId]);
-  const result: unknown = useQueries(request).marks;
-  return result instanceof Error ? undefined : (result as SparkMarks[] | undefined);
+  }, [on, ownerUserId, query]);
+  const result: unknown = useQueries(request).rows;
+  return result instanceof Error ? undefined : (result as FunctionReturnType<Query> | undefined);
 };
 
 type DeckData = FunctionReturnType<typeof api.sparkCards.listDeck>;
@@ -106,7 +117,7 @@ function SparkCards({ ownerUserId }: { ownerUserId: string }) {
     return () => { live = false; };
   }, [attempt, convex, isAuthenticated, ownerUserId]);
 
-  const marks = useMarks(ownerUserId, isAuthenticated);
+  const marks = useLive(LIST_MARKS, ownerUserId, isAuthenticated);
   if (data && data !== "failed" && data.cards.length > 0) return <Cards ownerUserId={ownerUserId} data={data} liveMarks={marks} />;
   return <div className="spark" data-bg="off">
     <div className="sc-empty" role="status">
@@ -147,6 +158,12 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
   const [deck, setDeck] = useState<DeckPlace | null>(null);
   const [note, setNote] = useState<{ cardKey: string; comment: boolean } | null>(null);
   const [notes, setNotes] = useState<Record<string, NoteState>>({});
+  const [locks, setLocks] = useState<Locks>({ words: false, image: false, music: false });
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  const [smallDock, setSmallDock] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerTab | null>(null);
+  const tracks: SparkTrack[] | undefined = useLive(LIST_TRACKS, ownerUserId, true);
+  const combos: SparkCombo[] | undefined = useLive(LIST_COMBOS, ownerUserId, drawer === "combos");
   const [toast, setToast] = useState<{ text: string; key: number; on: boolean }>({ text: "", key: 0, on: false });
 
   const head = useRef<HTMLElement>(null);
@@ -161,6 +178,9 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
   const returnFocus = useRef<Element | null>(null);
   const peekFocus = useRef<Element | null>(null);
   const heldP = useRef(0);
+  const played = useRef<string[]>([]);
+  /** A saved combo's photo, asked for before the photos were in. */
+  const askedPhoto = useRef<Photo | null>(null);
 
   const say = (text: string) => setToast((last) => ({ text, key: last.key + 1, on: true }));
   useEffect(() => {
@@ -279,7 +299,9 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     backdrop.current = engine;
     const onResize = () => engine.resize();
     window.addEventListener("resize", onResize);
-    void engine.next();
+    if (askedPhoto.current) engine.show(askedPhoto.current);
+    else void engine.next();
+    askedPhoto.current = null;
     return () => { engine.stop(); backdrop.current = null; window.removeEventListener("resize", onResize); };
   }, [photos]);
 
@@ -298,9 +320,10 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     if (!wantPhotos && !peek) setMode("soft");
     void backdrop.current?.next();
   };
-  const toggleAuto = () => {
-    setLook((last) => ({ ...last, auto: !last.auto }));
-    say(look.auto ? "Photo stays while you flip" : "New photo with every card");
+  const showPhoto = (wanted: Photo) => {
+    if (!wantPhotos) setMode("soft");
+    if (backdrop.current) backdrop.current.show(wanted);
+    else askedPhoto.current = wanted;
   };
   const openPeek = (on: boolean) => {
     if (on === peek || (on && !photosOn)) return;
@@ -314,12 +337,37 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
   }, [peek]);
 
+  /* ── Music ── */
+
+  const play = (song: Song) => {
+    played.current = [...played.current.filter((id) => id !== song.spotifyId), song.spotifyId];
+    setPlaying((last) => ({ song, stamp: (last?.stamp ?? 0) + 1 }));
+  };
+  const openDrawer = (tab: DrawerTab) => {
+    if (!drawer && !note) returnFocus.current = document.activeElement;
+    setDrawer(tab);
+  };
+  /** A song he has not heard this round. With no songs yet, the place to paste them. */
+  const newSong = () => {
+    if (!tracks) { say("Your songs are still loading"); return; }
+    const drawn = drawSong(tracks, played.current);
+    if (!drawn) { openDrawer("songs"); return; }
+    if (tracks.length === 1 && playing) say("That is your only song. Add more in SONGS");
+    played.current = drawn.played;
+    play(drawn.song);
+  };
+  const toggleLock = (axis: Axis) => setLocks((last) => ({ ...last, [axis]: !last[axis] }));
+
   /* ── Deck ── */
 
+  /** The cards on the wall in random order, from this one on: every step is a surprise, none comes twice, ← goes back. */
+  const dealDeck = (cardKey?: string | null) => {
+    const ids = shuffled(visible.map((card) => card.cardKey).filter((id) => id !== cardKey));
+    setDeck((last) => ({ ids: cardKey ? [cardKey, ...ids] : ids, index: 0, direction: 1, stamp: (last?.stamp ?? 0) + 1 }));
+  };
   const openDeck = (cardKey?: string | null) => {
     if (!visible.length) { say("No cards to flip through"); return; }
-    const ids = visible.map((card) => card.cardKey);
-    setDeck({ ids, index: Math.max(0, cardKey ? ids.indexOf(cardKey) : 0), direction: 1, stamp: 0 });
+    dealDeck(cardKey);
   };
   const deckOpen = deck !== null;
   useEffect(() => { if (deckOpen) deckBox.current?.focus({ preventScroll: true }); }, [deckOpen]);
@@ -337,7 +385,14 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
   };
   const flip = (by: 1 | -1) => {
     setDeck((last) => last && { ...last, index: (last.index + by + last.ids.length) % last.ids.length, direction: by, stamp: last.stamp + 1 });
-    if (photoOn && look.auto) void backdrop.current?.next();
+  };
+  /** Everything that is not locked, at once. */
+  const remix = () => {
+    const words = !locks.words, image = !locks.image && photoOn, music = !locks.music && !!tracks?.length && !(tracks.length === 1 && playing);
+    if (words) flip(1);
+    if (image) newPhoto();
+    if (music) newSong();
+    if (!words && !image && !music) say("Everything is locked. Unlock one to remix");
   };
   const hideInDeck = () => { if (deck && hide(deck.ids[deck.index])) flip(1); };
   const shuffle = () => {
@@ -345,6 +400,32 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     if (deck && list.length) setDeck({ ids: list.map((card) => card.cardKey), index: 0, direction: 1, stamp: deck.stamp + 1 });
     if (photoOn) void backdrop.current?.next();
     say("Shuffled");
+  };
+
+  /* ── Combos: these words, this photo, this song ── */
+
+  const saveComboMutation = useMutation(api.sparkMusic.saveCombo);
+  const saveCombo = () => {
+    if (!deck) return;
+    const assetId = photoOn ? photo?.assetId : undefined, spotifyId = playing?.song.spotifyId;
+    if (!assetId && !spotifyId) { say("Add a photo or a song first"); return; }
+    saveComboMutation({ ownerUserId, cardKey: deck.ids[deck.index], assetId, spotifyId })
+      .then(({ created }) => say(created ? "Combo saved" : "This combo is already saved"), refused);
+  };
+  const copyCombo = (cardKey: string, shown: Photo | null, song: Song | null) => {
+    const card = byKey.get(cardKey);
+    if (!card) { say("This card is no longer here"); return; }
+    copy(comboText({ hook: card.hook, text: card.text, imageUrl: shown ? new URL(shown.galleryUrl, window.location.origin).href : undefined, song }), "Combo copied");
+  };
+  const replay = (combo: SparkCombo) => {
+    if (!byKey.has(combo.cardKey)) { say("This card is no longer here"); return; }
+    dealDeck(combo.cardKey);
+    if (combo.photo) showPhoto(combo.photo);
+    else { askedPhoto.current = null; if (wantPhotos) setLook((last) => ({ ...last, mode: "off" })); }
+    if (combo.song) play(combo.song);
+    else setPlaying(null);
+    setDrawer(null);
+    requestAnimationFrame(() => deckBox.current?.focus({ preventScroll: true }));
   };
 
   /* ── Full note ── */
@@ -362,8 +443,9 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     readNote(byKey.get(cardKey)!.sourceKey);
     setNote({ cardKey, comment: withComment });
   };
-  const closeNote = () => {
+  const closeSheet = () => {
     setNote(null);
+    setDrawer(null);
     requestAnimationFrame(() => {
       const back = deckOpen ? deckBox.current : returnFocus.current;
       if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
@@ -398,14 +480,14 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     const go = (run: () => void) => { event.preventDefault(); run(); };
     if (code === "Escape") {
       if (peek) return go(() => openPeek(false));
-      if (typing) return go(() => { active!.blur(); if (note) document.querySelector<HTMLElement>(".sc-sheet")?.focus(); });
-      if (note) return go(closeNote);
+      if (typing) return go(() => { active!.blur(); if (note || drawer) document.querySelector<HTMLElement>(".sc-sheet")?.focus(); });
+      if (note || drawer) return go(closeSheet);
       if (deck) return go(closeDeck);
       return;
     }
     if (typing) return;
     const one = code === "Digit1" || code === "Numpad1", two = code === "Digit2" || code === "Numpad2";
-    if (event.repeat && (one || two || ["KeyR", "KeyF", "KeyB", "KeyV", "KeyP"].includes(code))) return;
+    if (event.repeat && (one || two || ["KeyR", "KeyF", "KeyB", "KeyV", "KeyP", "KeyM", "KeyS", "Space"].includes(code))) return;
 
     if (note) {
       if (one) go(() => keep(note.cardKey));
@@ -413,9 +495,11 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
       else if (code === "ArrowRight") go(() => stepNote(1));
       else if (code === "ArrowLeft") go(() => stepNote(-1));
       else if (code === "KeyC") go(() => document.querySelector<HTMLElement>(".sc-m-field")?.focus());
-      else if (code === "KeyO") go(closeNote);
+      else if (code === "KeyO") go(closeSheet);
       return;
     }
+    if (drawer) return;
+    if (code === "KeyM") return go(newSong);
     if (code === "KeyP") return go(() => { heldP.current = peek ? 0 : event.timeStamp; openPeek(!peek); });
     if (code === "KeyB") return go(newPhoto);
     if (peek) return;
@@ -424,7 +508,9 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     if (deck) {
       const cardKey = deck.ids[deck.index];
       const onButton = active?.tagName === "BUTTON" && active.matches(":focus-visible");
-      if (code === "ArrowRight" || (code === "Space" && !onButton)) go(() => flip(event.shiftKey ? -1 : 1));
+      if (code === "Space") { if (!onButton) go(event.shiftKey ? () => flip(-1) : remix); }
+      else if (code === "ArrowRight" || code === "KeyW") go(() => flip(1));
+      else if (code === "KeyS") go(saveCombo);
       else if (code === "ArrowLeft") go(() => flip(-1));
       else if (one) go(() => keep(cardKey));
       else if (two) go(hideInDeck);
@@ -459,7 +545,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     return () => { document.removeEventListener("keydown", down); document.removeEventListener("keyup", up); };
   }, []);
 
-  const covered = deckOpen || note !== null || peek;
+  const covered = deckOpen || note !== null || peek || drawer !== null;
   useEffect(() => {
     if (!covered) return;
     const before = document.body.style.overflow;
@@ -474,7 +560,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
   const strip = filters.source === "all" || notebooks.some((book) => book.sourceKey === filters.source) ? notebooks
     : [{ sourceKey: filters.source, label: cards.find((card) => card.sourceKey === filters.source)?.sourceLabel ?? filters.source, count: perSource.get(filters.source) ?? 0 }, ...notebooks];
 
-  return <div className="spark" data-bg={mode} data-decked={deckOpen || undefined} data-peek={peek || undefined} data-lock={covered || undefined}>
+  return <div className="spark" data-bg={mode} data-decked={deckOpen || undefined} data-peek={peek || undefined} data-drawer={drawer !== null || undefined} data-lock={covered || undefined}>
     <div className="sc-bg" aria-hidden>
       <div ref={plateA} className="sc-plate" /><div ref={plateB} className="sc-plate" />
       <div className="sc-veil sc-w" /><div className="sc-veil sc-d" />
@@ -530,6 +616,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
           {THEMES.map(([value, label]) => <button key={value} type="button" className={classes(filters.theme === value && "sc-on")} aria-pressed={filters.theme === value} onClick={() => filter({ theme: value })}>{label}</button>)}
         </div>
         <span className="sc-bgs">
+          <button type="button" className="sc-act sc-music" title="Your songs and saved combos" onClick={() => openDrawer("songs")}>{tracks?.length === 0 ? "ADD SONGS" : tracks ? `MUSIC · ${tracks.length}` : "MUSIC"}</button>
           <button type="button" className="sc-act" title="New gallery photo behind the cards" onClick={newPhoto}>BG ↻<i>B</i></button>
           <button type="button" className="sc-act sc-mode" title="Photo strength: soft, vivid, off" onClick={cycleMode}>BG: {look.mode.toUpperCase().padEnd(5, "\u00a0")}<i>V</i></button>
         </span>
@@ -546,7 +633,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     <div className="sc-keys" inert={covered}>
       <div className="sc-hints">
         <span><b>1</b>keep</span><span><b>2</b>hide</span><span><b>O</b>full note</span><span><b>C</b>comment</span><span><b>F</b>deck</span>
-        <span><b>R</b>shuffle</span><span><b>/</b>search</span><span><b>B</b>new bg</span><span><b>V</b>bg mode</span><span><b>P</b>peek</span>
+        <span><b>R</b>shuffle</span><span><b>/</b>search</span><span><b>B</b>new bg</span><span><b>M</b>new song</span><span><b>V</b>bg mode</span><span><b>P</b>peek</span>
       </div>
       {photoOn && photo && <span className="sc-end">
         <button type="button" title="See the whole photo (P)" onClick={() => openPeek(true)}>{photo.badge} · PEEK</button>
@@ -559,11 +646,16 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     </button>
 
     {deck && deckCard && <Deck ref={deckBox} card={deckCard} place={deck} kept={isKept(deckCard.cardKey)} hidden={isHidden(deckCard.cardKey)} showHidden={filters.view === "hidden"}
-      inert={note !== null || peek} autoPhoto={look.auto} photosOn={photoOn}
+      inert={note !== null || peek || drawer !== null} photosOn={photoOn} locks={locks} song={playing?.song ?? null} hasSongs={tracks?.length !== 0}
       actions={{
-        flip, keep: () => keep(deckCard.cardKey), hide: hideInDeck, note: () => openNote(deckCard.cardKey),
-        exit: closeDeck, newPhoto, toggleAuto, peek: () => openPeek(true),
+        flip, remix, lock: toggleLock, newPhoto, newSong, songs: () => openDrawer("songs"),
+        keep: () => keep(deckCard.cardKey), hide: hideInDeck, note: () => openNote(deckCard.cardKey),
+        save: saveCombo, copy: () => copyCombo(deckCard.cardKey, photoOn ? photo : null, playing?.song ?? null),
+        exit: closeDeck, peek: () => openPeek(true),
       }} />}
+
+    {playing && <MusicDock playing={playing} small={smallDock && !deckOpen} locked={locks.music} onReturn={() => deckBox.current?.focus({ preventScroll: true })}
+      actions={{ next: newSong, lock: () => toggleLock("music"), songs: () => openDrawer("songs"), resize: setSmallDock, stop: () => setPlaying(null) }} />}
 
     <section ref={peekBox} className="sc-peekbox" role="dialog" aria-modal="true" aria-label="Gallery photo" tabIndex={-1} inert={!peek}
       onClick={(event) => { if (!(event.target as HTMLElement).closest(".sc-p-bar")) openPeek(false); }}>
@@ -580,9 +672,12 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
       comment={marks.get(note.cardKey)?.comment ?? ""} focusComment={note.comment} onComment={(text) => comment(note.cardKey, text)}
       actions={{
         step: stepNote, keep: () => keep(note.cardKey), hide: () => { hide(note.cardKey); },
-        copy: () => copy(noteCard.text, "Words copied"), close: closeNote,
+        copy: () => copy(noteCard.text, "Words copied"), close: closeSheet,
         all: () => { setNote(null); setDeck(null); show({ ...OPEN, source: noteCard.sourceKey }); },
       }} />}
+
+    {drawer && <MusicDrawer ownerUserId={ownerUserId} tab={drawer} tracks={tracks} combos={combos} byKey={byKey} playingId={playing?.song.spotifyId} say={say}
+      actions={{ tab: setDrawer, play, replay, copy, copyCombo: (combo) => copyCombo(combo.cardKey, combo.photo, combo.song), close: closeSheet }} />}
 
     <div className={classes("sc-toast", toast.on && "sc-on")} role="status">{toast.text}</div>
   </div>;
