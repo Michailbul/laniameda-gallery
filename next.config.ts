@@ -85,6 +85,12 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "*.convex.cloud",
       },
+      // The gallery's own R2 bucket: /cards shows its photos full screen as
+      // right-sized WebP and reads their brightness, which needs our origin.
+      {
+        protocol: "https",
+        hostname: "pub-ad6ed85f12d147539181afa324bead00.r2.dev",
+      },
     ],
   },
 };

@@ -125,6 +125,8 @@ import type * as skillMigration from "../skillMigration.js";
 import type * as skills from "../skills.js";
 import type * as socialPublicationValidators from "../socialPublicationValidators.js";
 import type * as socialPublications from "../socialPublications.js";
+import type * as sparkCardValidators from "../sparkCardValidators.js";
+import type * as sparkCards from "../sparkCards.js";
 import type * as stacks from "../stacks.js";
 import type * as stories from "../stories.js";
 import type * as storyValidators from "../storyValidators.js";
@@ -280,6 +282,8 @@ declare const fullApi: ApiFromModules<{
   skills: typeof skills;
   socialPublicationValidators: typeof socialPublicationValidators;
   socialPublications: typeof socialPublications;
+  sparkCardValidators: typeof sparkCardValidators;
+  sparkCards: typeof sparkCards;
   stacks: typeof stacks;
   stories: typeof stories;
   storyValidators: typeof storyValidators;

@@ -2,11 +2,19 @@
 
 > What's been built. For all pending/future work see `agent-docs/BACKLOG.md`.
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ---
 
 ## ✔ Shipped
+
+### 2026-12-29 — Spark Cards (branch `feat/inspiration-cards-mode`)
+- `/cards`: Michael's notes as a wall of cards and a full-screen deck, over his
+  own gallery pictures. Owner only; the words live in Convex, never in the repo
+  or the page's code. Keeps, hides and comments follow him across devices.
+- Tables `sparkSources`, `sparkCards`; `convex/sparkCards.ts`; seeded by
+  `scripts/seed-spark-cards.ts` from a file outside the repo.
+- Spec: `agent-docs/features/spark-cards/README.md`.
 
 ### 2026-12-28 — Social review: drop with a key, no boxes, whole text on hover
 - `/publications`: 2 or D drops the post under the pointer or the open one, Z undoes.
