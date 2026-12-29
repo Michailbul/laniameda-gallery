@@ -421,7 +421,9 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     if (!byKey.has(combo.cardKey)) { say("This card is no longer here"); return; }
     dealDeck(combo.cardKey);
     if (combo.photo) showPhoto(combo.photo);
+    else { askedPhoto.current = null; if (wantPhotos) setLook((last) => ({ ...last, mode: "off" })); }
     if (combo.song) play(combo.song);
+    else setPlaying(null);
     setDrawer(null);
     requestAnimationFrame(() => deckBox.current?.focus({ preventScroll: true }));
   };

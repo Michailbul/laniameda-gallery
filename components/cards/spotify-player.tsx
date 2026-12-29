@@ -53,8 +53,11 @@ function SpotifyPlayer({ playing }: { playing: Playing }) {
       loaded.current = spotifyUri;
       // "dark" is what the API turns into theme=0 in the address.
       spotify.createController(slot, { uri: spotifyUri, width: "100%", height: String(HEIGHT), theme: "dark" }, (made) => {
+        if (!live) { made.destroy(); return; }
         controller.current = made;
         host.current?.querySelector("iframe")?.setAttribute("title", "Spotify player");
+        const wanted = latest.current.song.spotifyUri;
+        if (loaded.current !== wanted) { loaded.current = wanted; made.loadUri(wanted); }
         made.play();
       });
     });
