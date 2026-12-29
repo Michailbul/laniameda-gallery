@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { imageEditFields } from "./mjImageEditValidators";
 import { v } from "convex/values";
 import { presetFiltersValidator, storyFields } from "./storyValidators";
-import { sparkCardContentFields, sparkCardMarkFields, sparkSourceContentFields } from "./sparkCardValidators";
+import { sparkCardContentFields, sparkCardMarkFields, sparkComboFields, sparkSourceContentFields, sparkTrackFields } from "./sparkCardValidators";
 import {
   characterCostumeValidator, characterLaneValidator, characterLinkRoleValidator, characterStatusValidator,
 } from "./characterValidators";
@@ -374,6 +374,14 @@ export default defineSchema({
     .index("by_owner_keptAt", ["ownerUserId", "keptAt"])
     .index("by_owner_hiddenAt", ["ownerUserId", "hiddenAt"])
     .index("by_owner_commentedAt", ["ownerUserId", "commentedAt"]),
+  // The music side of Spark Cards (convex/sparkMusic.ts): his Spotify songs,
+  // and the words + picture + song trios he saved. Private like the cards.
+  sparkTracks: defineTable({ ownerUserId: v.string(), ...sparkTrackFields })
+    .index("by_owner", ["ownerUserId"])
+    .index("by_owner_spotifyId", ["ownerUserId", "spotifyId"]),
+  sparkCombos: defineTable({ ownerUserId: v.string(), ...sparkComboFields })
+    .index("by_owner", ["ownerUserId"])
+    .index("by_owner_createdAt", ["ownerUserId", "createdAt"]),
   // Named people of a world. `code` (DA-CH-001) is the stable ID agents and
   // storybook CAST blocks cite; costumes are -C01, -C02 variants on the row.
   characters: defineTable({

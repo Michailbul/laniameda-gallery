@@ -8,6 +8,13 @@ Last updated: 2026-12-29
 
 ## ✔ Shipped
 
+### 2026-12-29 — Spark Cards: music and remix (branch `feat/spark-cards-music-remix`)
+- `/cards` deck mixes three things: words, a gallery image and a Spotify song.
+  Space changes all of them, a lock holds any one, S saves the trio.
+- A drawer keeps his songs (paste many links at once) and saved combos, which
+  replay in the deck. The player stays on while he flips or browses the wall.
+- Tables `sparkTracks`, `sparkCombos`; `convex/sparkMusic.ts`.
+
 ### 2026-12-29 — Spark Cards (branch `feat/inspiration-cards-mode`)
 - `/cards`: Michael's notes as a wall of cards and a full-screen deck, over his
   own gallery pictures. Owner only; the words live in Convex, never in the repo

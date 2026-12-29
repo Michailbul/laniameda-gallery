@@ -1263,6 +1263,20 @@ public record unless he asks.
   cards, weighted 6 to 2 (featured or super liked and romantic, liked and
   romantic, featured or super liked, romantic, liked). Bounded index reads; the
   rules are in `lib/spark-backdrops.ts`.
+- `sparkTracks` (`convex/sparkMusic.ts`): one Spotify song in his pool.
+  `ownerUserId`, `spotifyId` (22 characters), `spotifyUri`, `spotifyUrl`,
+  `title`, `artist?`, `coverUrl?`, `note?`, `createdAt`, `updatedAt`. Spotify's
+  public oEmbed gives title and cover but no artist, so `artist` is usually empty.
+- `sparkCombos`: words, picture and song saved together. `ownerUserId`,
+  `cardKey`, `assetId?`, `spotifyId?`, `note?`, `createdAt`.
+- `sparkMusic:listTracks`; `importTracks {text, note?}` (action: any pasted text
+  with Spotify track links, at most 100 songs) returns `{added, existing,
+  invalid}` and never doubles a song or overwrites its note; `updateTrackNote
+  {spotifyId, note}` (empty removes the note); `removeTrack {spotifyId}`.
+- `sparkMusic:listCombos` (newest 200, each with its picture and song),
+  `saveCombo {cardKey, assetId?, spotifyId?, note?}` (needs a picture or a song;
+  the same trio is kept once), `removeCombo {comboId}`. Same privacy as the
+  cards. Songs and combos are Michael's picks: change them only when he asks.
 
 `galleryPresets` stores owner, name/normalizedName, timestamps, and typed filters:
 `selectedFilterIds` / `excludedFilterIds` reference menuFilters, optional folder

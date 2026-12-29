@@ -41,8 +41,36 @@ flip through for a spark, over pictures from his own gallery.
   a 64 px copy through our own origin; R2 sends no CORS headers) so words read
   on a sunlit frame as on a dark one. Baked-in black bars are zoomed past.
 
+## Remix: words, image and music
+
+- The deck has three axes. Each has its own button and a lock; `Space` or REMIX
+  changes everything that is not locked. An axis button always changes its own
+  axis, locked or not. Locks start open on every visit.
+- The deck deals the cards on the wall in random order from the opened one, so a
+  step is a surprise, none repeats within a round, and `←` goes back.
+- Songs: `sparkTracks`. Pasted links go through `importTracks`, which asks
+  Spotify's public oEmbed for title and cover (no key; it gives no artist). When
+  Spotify does not answer the song is saved as "Spotify track" and named on the
+  next paste; a 404 counts as not a song.
+- `drawSong` (`lib/spark-music.ts`) plays every song once before any repeats.
+- Combos: `sparkCombos`. The same trio is kept once. REPLAY IN DECK brings back
+  the exact picture through `Backdrop.show`, even when it is not in the pool.
+
+## The player
+
+- `components/cards/spotify-player.tsx`: Spotify's Embed IFrame API, loaded with
+  the first song. One controller for the visit; a new song goes into the same
+  frame with `loadUri`. The API's dark option is `theme: "dark"` (it writes
+  `theme=0`). If the script is blocked or silent for 7 s, a plain embed.
+- The player must never move in the document: a moved frame starts over. It is
+  one fixed element that CSS places on the wall or in the deck.
+- A click in the frame takes the keyboard; it comes back when the pointer leaves.
+- Without a Spotify login in the browser, Spotify plays a 30 second preview.
+
 ## Keys (by physical position, so the Russian layout works)
 
-`1` keep · `2` hide · `O` full note · `C` comment · `F` deck · `R` shuffle ·
-`/` search · `B` new photo · `V` soft, vivid, off · `P` peek (tap or hold) ·
-`Space` `→` `←` flip · `Esc` back.
+Everywhere: `B` new photo · `M` new song (opens the paste box when there are no
+songs) · `V` soft, vivid, off · `P` peek (tap or hold) · `1` keep · `2` hide ·
+`O` full note · `C` comment · `R` shuffle · `Esc` back.
+Wall: `F` deck · `/` search.
+Deck: `Space` remix · `W` or `→` new words · `←` the words before · `S` save combo.

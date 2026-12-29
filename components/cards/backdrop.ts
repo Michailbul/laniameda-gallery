@@ -1,7 +1,9 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 
-export type Photo = FunctionReturnType<typeof api.sparkCards.listBackdropPool>[number];
+type PoolPhoto = FunctionReturnType<typeof api.sparkCards.listBackdropPool>[number];
+/** From the pool, or from a saved combo. */
+export type Photo = Omit<PoolPhoto, "weight"> & { weight: number };
 
 const FADE_MS = 750;
 export const RECENT_PHOTOS = 16;
@@ -88,6 +90,8 @@ export function createBackdrop(a: HTMLElement, b: HTMLElement, options: {
   let whole = false;
   let stopped = false;
   let ready: Promise<Loaded | null> | null = null;
+  /** One exact photo to show before drawing goes on. */
+  let asked: Photo | null = null;
 
   /** Weighted draw. Skips the last 16 shown, and near-twins of the last few (several stills share one scene). */
   const draw = () => {
@@ -100,7 +104,7 @@ export function createBackdrop(a: HTMLElement, b: HTMLElement, options: {
   };
 
   const lineUp = (): Promise<Loaded | null> => {
-    const photo = draw();
+    const photo = asked ?? draw();
     ready = !photo ? Promise.resolve(null) : (async () => {
       try {
         const [img, grade] = await Promise.all([load(photo.thumbUrl), Promise.race([measure(photo), settle(1500)])]);
@@ -109,6 +113,7 @@ export function createBackdrop(a: HTMLElement, b: HTMLElement, options: {
       } catch {
         // Gone from storage: drop it and take another.
         photos = photos.filter((other) => other !== photo);
+        if (asked === photo) asked = null;
         return stopped ? null : lineUp();
       }
     })();
@@ -142,6 +147,7 @@ export function createBackdrop(a: HTMLElement, b: HTMLElement, options: {
     if (!loaded || stopped) { fading = false; return; }
     const source = sharp ? await Promise.race([loadSharp(loaded.photo).catch(() => null), settle(SHARP_WAIT_MS)]) : null;
     if (stopped) return;
+    if (asked === loaded.photo) asked = null;
     const old = plates[front];
     const plate = plates[1 - front];
     const grade = (name: string, target: number) => plate.el.style.setProperty(name, Math.min(1.3, target / loaded.light).toFixed(2));
@@ -171,6 +177,13 @@ export function createBackdrop(a: HTMLElement, b: HTMLElement, options: {
 
   return {
     next,
+    /** Brings back one exact photo, from the pool or not. */
+    show(photo: Photo) {
+      if (!fading && plates[front].photo?.assetId === photo.assetId) return;
+      asked = photo;
+      void lineUp();
+      void next();
+    },
     showing: () => plates[front].photo,
     /** Vivid, deck and peek show the photo without blur. */
     setSharp(on: boolean) {

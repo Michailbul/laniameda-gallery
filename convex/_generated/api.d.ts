@@ -127,6 +127,7 @@ import type * as socialPublicationValidators from "../socialPublicationValidator
 import type * as socialPublications from "../socialPublications.js";
 import type * as sparkCardValidators from "../sparkCardValidators.js";
 import type * as sparkCards from "../sparkCards.js";
+import type * as sparkMusic from "../sparkMusic.js";
 import type * as stacks from "../stacks.js";
 import type * as stories from "../stories.js";
 import type * as storyValidators from "../storyValidators.js";
@@ -284,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   socialPublications: typeof socialPublications;
   sparkCardValidators: typeof sparkCardValidators;
   sparkCards: typeof sparkCards;
+  sparkMusic: typeof sparkMusic;
   stacks: typeof stacks;
   stories: typeof stories;
   storyValidators: typeof storyValidators;
