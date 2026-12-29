@@ -208,12 +208,12 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     const kept = !isKept(cardKey);
     saveKeep({ ownerUserId, cardKey, kept }).catch(refused);
     if (kept) { pulse(cardElement(cardKey)); pulse(deckBox.current?.querySelector(".sc-d-card")); }
-    say(kept ? `${cardKey} KEPT` : `${cardKey} no longer kept`);
+    say(kept ? "Kept" : "Removed from kept");
   };
   const hide = (cardKey: string) => {
     const hidden = !isHidden(cardKey);
     saveHide({ ownerUserId, cardKey, hidden }).catch(refused);
-    say(hidden ? `${cardKey} hidden` : `${cardKey} is back`);
+    say(hidden ? "Hidden" : "Back on the wall");
     return hidden;
   };
   const comment = (cardKey: string, text: string) =>
@@ -379,8 +379,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
   };
 
   const act = (cardKey: string, action: CardAction) => {
-    if (action === "id") copy(cardKey, `${cardKey} copied`);
-    else if (action === "copy") copy(byKey.get(cardKey)!.text, `${cardKey} words copied`);
+    if (action === "copy") copy(byKey.get(cardKey)!.text, "Words copied");
     else if (action === "keep") keep(cardKey);
     else if (action === "hide") hide(cardKey);
     else if (action === "note") openNote(cardKey);
@@ -562,7 +561,7 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
     {deck && deckCard && <Deck ref={deckBox} card={deckCard} place={deck} kept={isKept(deckCard.cardKey)} hidden={isHidden(deckCard.cardKey)} showHidden={filters.view === "hidden"}
       inert={note !== null || peek} autoPhoto={look.auto} photosOn={photoOn}
       actions={{
-        flip, keep: () => keep(deckCard.cardKey), hide: hideInDeck, note: () => openNote(deckCard.cardKey), copyId: () => copy(deckCard.cardKey, `${deckCard.cardKey} copied`),
+        flip, keep: () => keep(deckCard.cardKey), hide: hideInDeck, note: () => openNote(deckCard.cardKey),
         exit: closeDeck, newPhoto, toggleAuto, peek: () => openPeek(true),
       }} />}
 
@@ -580,8 +579,8 @@ function Cards({ ownerUserId, data, liveMarks }: { ownerUserId: string; data: De
       position={notePosition >= 0 ? `${notePosition + 1} / ${noteList.length}` : ""} kept={isKept(note.cardKey)} hidden={isHidden(note.cardKey)}
       comment={marks.get(note.cardKey)?.comment ?? ""} focusComment={note.comment} onComment={(text) => comment(note.cardKey, text)}
       actions={{
-        step: stepNote, keep: () => keep(note.cardKey), hide: () => { hide(note.cardKey); }, copyId: () => copy(note.cardKey, `${note.cardKey} copied`),
-        copy: () => copy(noteCard.text, `${note.cardKey} words copied`), close: closeNote,
+        step: stepNote, keep: () => keep(note.cardKey), hide: () => { hide(note.cardKey); },
+        copy: () => copy(noteCard.text, "Words copied"), close: closeNote,
         all: () => { setNote(null); setDeck(null); show({ ...OPEN, source: noteCard.sourceKey }); },
       }} />}
 

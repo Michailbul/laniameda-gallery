@@ -10,7 +10,7 @@ export type DeckPlace = { ids: string[]; index: number; direction: 1 | -1; stamp
 export function Deck({ ref, card, place, kept, hidden, showHidden, inert, autoPhoto, photosOn, actions }: {
   ref: Ref<HTMLElement>; card: SparkCard; place: DeckPlace; kept: boolean; hidden: boolean; showHidden: boolean; inert: boolean;
   autoPhoto: boolean; photosOn: boolean;
-  actions: { flip: (by: 1 | -1) => void; keep: () => void; hide: () => void; note: () => void; copyId: () => void; exit: () => void; newPhoto: () => void; toggleAuto: () => void; peek: () => void };
+  actions: { flip: (by: 1 | -1) => void; keep: () => void; hide: () => void; note: () => void; exit: () => void; newPhoto: () => void; toggleAuto: () => void; peek: () => void };
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -79,8 +79,7 @@ export function Deck({ ref, card, place, kept, hidden, showHidden, inert, autoPh
     <div className="sc-d-bar">
       <div className="sc-d-info">
         {card.standout && <span className="sc-dot" />}
-        <button type="button" title="Copy ID" onClick={actions.copyId}>{card.cardKey}</button>
-        <button type="button" title="Open the full note (O)" onClick={actions.note}>from {card.sourceKey} · {card.sourceLabel} ↗</button>
+        <button type="button" title="Open the full note (O)" onClick={actions.note}>{card.sourceLabel} · {card.date} ↗</button>
       </div>
       <div className="sc-d-ctl">
         <button type="button" className="sc-big" aria-label="Previous card" onClick={() => actions.flip(-1)}>←</button>

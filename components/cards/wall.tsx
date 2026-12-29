@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, type MouseEvent 
 import { WALL_GAP, cardShape, columnCount, isPoster, masonry } from "@/lib/spark-cards";
 import { Words, classes, langOf, scoped, type SparkCard, type SparkMarks } from "./words";
 
-export type CardAction = "id" | "copy" | "keep" | "hide" | "note" | "open";
+export type CardAction = "copy" | "keep" | "hide" | "note" | "open";
 
 const WallCard = memo(function WallCard({ card, kept, hidden, dimmed, comment }: {
   card: SparkCard; kept: boolean; hidden: boolean; dimmed: boolean; comment: string;
@@ -14,9 +14,8 @@ const WallCard = memo(function WallCard({ card, kept, hidden, dimmed, comment }:
     <Words card={card} />
     {comment && <div className="sc-cmt">{comment}</div>}
     <div className="sc-foot">
-      <button type="button" className="sc-cid" data-a="id" tabIndex={-1} title="Copy ID">{card.cardKey}</button>
       {card.standout && <span className="sc-dot" title="Standout" />}
-      <button type="button" className="sc-src" data-a="note" tabIndex={-1} title={`${card.sourceLabel} · ${card.date}`}>from {card.sourceKey} ↗</button>
+      <button type="button" className="sc-src" data-a="note" tabIndex={-1} title={`${card.sourceLabel} · ${card.date}`}>{card.sourceLabel} ↗</button>
       <button type="button" className="sc-cp" data-a="copy" tabIndex={-1}>COPY</button>
       <button type="button" className="sc-x" data-a="hide" tabIndex={-1} title={hidden ? "Bring back (2)" : "Hide (2)"} aria-label={hidden ? "Bring back" : "Hide"}>{hidden ? "↺" : "✕"}</button>
       <button type="button" className="sc-k" data-a="keep" tabIndex={-1} aria-pressed={kept}>{kept ? "KEPT" : "KEEP"}</button>

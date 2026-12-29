@@ -32,7 +32,8 @@ function NoteText({ note, words }: { note: NoteState; words: string }) {
 
 /** The comment saves itself: shortly after the last key, and at once when the sheet moves on or the page is left. */
 function CommentBox({ ref, saved, onSave }: { ref: Ref<HTMLTextAreaElement>; saved: string; onSave: (comment: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState(saved);
+  // null means no unsaved local edit — live `saved` from Convex flows straight through.
+  const [draft, setDraft] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "saved" | "failed">("idle");
   const pending = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const save = useRef(onSave);
@@ -60,11 +61,19 @@ function CommentBox({ ref, saved, onSave }: { ref: Ref<HTMLTextAreaElement>; sav
   const change = (text: string) => {
     setDraft(text);
     if (pending.current) clearTimeout(pending.current.timer);
-    pending.current = { text, timer: setTimeout(() => { void flush.current()?.then((ok) => setState(ok ? "saved" : "failed")); }, SAVE_AFTER_MS) };
+    pending.current = {
+      text,
+      timer: setTimeout(() => {
+        void flush.current()?.then((ok) => {
+          setState(ok ? "saved" : "failed");
+          if (ok && !pending.current) setDraft(null);
+        });
+      }, SAVE_AFTER_MS),
+    };
   };
 
   return <>
-    <textarea ref={ref} className="sc-m-field" value={draft} maxLength={4000} placeholder="Your comment on this card" aria-label="Your comment on this card"
+    <textarea ref={ref} className="sc-m-field" value={draft ?? saved} maxLength={4000} placeholder="Your comment on this card" aria-label="Your comment on this card"
       onChange={(event) => change(event.target.value)} />
     <span className={classes("sc-m-saved", state !== "idle" && "sc-on", state === "failed" && "sc-bad")} role="status">{state === "failed" ? "not saved" : "saved"}</span>
   </>;
@@ -74,7 +83,7 @@ function CommentBox({ ref, saved, onSave }: { ref: Ref<HTMLTextAreaElement>; sav
 export function NoteSheet({ card, note, total, position, kept, hidden, comment, focusComment, onComment, actions }: {
   card: SparkCard; note: NoteState; total: number; position: string; kept: boolean; hidden: boolean; comment: string; focusComment: boolean;
   onComment: (comment: string) => Promise<boolean>;
-  actions: { step: (by: 1 | -1) => void; keep: () => void; hide: () => void; copyId: () => void; copy: () => void; all: () => void; close: () => void };
+  actions: { step: (by: 1 | -1) => void; keep: () => void; hide: () => void; copy: () => void; all: () => void; close: () => void };
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -96,8 +105,8 @@ export function NoteSheet({ card, note, total, position, kept, hidden, comment, 
   return <div className="sc-modal" onMouseDown={(event) => { if (event.target === event.currentTarget) actions.close(); }}>
     <div ref={sheet} className="sc-sheet" role="dialog" aria-modal="true" aria-label="Full note" tabIndex={-1}>
       <div className="sc-m-head">
-        <button type="button" className="sc-m-id" title="Copy ID" onClick={actions.copyId}>{card.cardKey}</button>
-        <span>{card.sourceKey} · {card.date}</span>
+        <span className="sc-m-label" title={card.sourceLabel}>{card.sourceLabel}</span>
+        <span>{card.date}</span>
         <span className="sc-sp" />
         <button type="button" className="sc-act" title={`${cards} from this note`} onClick={actions.all}>ALL FROM THIS NOTE</button>
         <button type="button" className="sc-act" onClick={actions.copy}>COPY CARD</button>

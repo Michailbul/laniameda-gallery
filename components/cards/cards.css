@@ -126,11 +126,10 @@ html:has(.spark) .lmf-pill{display:none}
 .sc-dot{width:5px;height:5px;border-radius:50%;background:var(--ember);flex:none}
 .sc-foot button{color:var(--q);padding:5px 0;transition:color .1s}
 .sc-foot button:hover{color:var(--fg)}
-.sc-foot .sc-cid{cursor:copy}
-.sc-foot .sc-src{margin-left:5px;overflow:hidden;text-overflow:ellipsis}
+.sc-foot .sc-src{min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .sc-foot .sc-cp{margin-left:auto}
 .sc-foot .sc-x{width:20px;text-align:center;font-size:11px}
-.sc-foot .sc-src,.sc-foot .sc-cp,.sc-foot .sc-x,.sc-foot .sc-k{opacity:0;transition:opacity .1s,color .1s}
+.sc-foot .sc-cp,.sc-foot .sc-x,.sc-foot .sc-k{opacity:0;transition:opacity .1s,color .1s}
 .sc-card:hover .sc-foot button,.sc-card:focus-visible .sc-foot button,.sc-card:focus-within .sc-foot button{opacity:1}
 .sc-keep,.sc-foot .sc-k{font:500 10px/1 var(--mono);letter-spacing:.07em;border:1px solid var(--rule,var(--line-2));border-radius:999px;padding:4px 8px;color:var(--fg,var(--linen))}
 .sc-foot .sc-k:hover{border-color:var(--fg)}
