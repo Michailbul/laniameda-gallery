@@ -1236,6 +1236,34 @@ revision and preserves the prior content in `storyRevisions`.
 `storyRevisions` stores full previous story fields plus `storyId`, `revision`,
 and `savedAt`; access requires ownership of the current story.
 
+### Spark Cards (29 Dec 2026; `/cards`, `convex/sparkCards.ts`)
+
+Michael's own notes cut into cards to flip through. Strictly private: signed
+owner token only, never public, never in semantic search or agent listings.
+Never copy a card's or a note's words into the repo, a task, a prompt or a
+public record unless he asks.
+
+- `sparkSources`: one full note. `ownerUserId`, `sourceKey` (`N-013`), `label`,
+  `date`, `chars`, `cardCount`, `text`, `createdAt`, `updatedAt`.
+- `sparkCards`: one card. `ownerUserId`, `cardKey` (`C-001`), `sourceKey`,
+  `sourceLabel`, `date`, `kind` (story/line/verse/monologue), `hook?`, `text`,
+  `chars`, `standout`, `lang` (en/ru/mixed), `theme` (love/cinema/art/inner),
+  `punch?`, `readSec`, `sortOrder`, `updatedAt`, and his marks: `keptAt?`,
+  `hiddenAt?`, `comment?` (`commentedAt?` indexes the commented ones).
+- Reads: `sparkCards:listDeck` (every card in order plus the 20 notes with the
+  most cards), `sparkCards:listMarks` (kept, hidden and commented cards only;
+  the page stays subscribed to this one), `sparkCards:getSourceNote {sourceKey}`.
+- Marks: `toggleKeep {cardKey, kept}`, `toggleHide {cardKey, hidden}`,
+  `setComment {cardKey, comment}`. Each says the state wanted, so a retry is
+  harmless; keep and hide exclude each other. They are Michael's decisions:
+  an agent changes them only when he asks.
+- `upsertBatch {sources, cards}` (at most 200 records) writes the words by key
+  and never touches the marks; `scripts/seed-spark-cards.ts --file <path>`.
+- `listBackdropPool {seed?}`: up to 80 of his landscape pictures behind the
+  cards, weighted 6 to 2 (featured or super liked and romantic, liked and
+  romantic, featured or super liked, romantic, liked). Bounded index reads; the
+  rules are in `lib/spark-backdrops.ts`.
+
 `galleryPresets` stores owner, name/normalizedName, timestamps, and typed filters:
 `selectedFilterIds` / `excludedFilterIds` reference menuFilters, optional folder
 and media kind, boolean `onlyLiked`, `includeSkills`, `flattenStacks`, and sort

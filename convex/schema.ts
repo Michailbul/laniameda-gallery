@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { imageEditFields } from "./mjImageEditValidators";
 import { v } from "convex/values";
 import { presetFiltersValidator, storyFields } from "./storyValidators";
+import { sparkCardContentFields, sparkCardMarkFields, sparkSourceContentFields } from "./sparkCardValidators";
 import {
   characterCostumeValidator, characterLaneValidator, characterLinkRoleValidator, characterStatusValidator,
 } from "./characterValidators";
@@ -351,6 +352,28 @@ export default defineSchema({
     ownerUserId: v.string(), storyId: v.id("stories"), ...storyFields,
     revision: v.number(), savedAt: v.number(),
   }).index("by_story_revision", ["storyId", "revision"]),
+  // Spark Cards (/cards, convex/sparkCards.ts): Michael's own notes cut into
+  // cards. Strictly private: read only with his signed token, never public,
+  // never in semantic search, and the words are never committed to the repo.
+  sparkSources: defineTable({
+    ownerUserId: v.string(), ...sparkSourceContentFields,
+    createdAt: v.number(), updatedAt: v.number(),
+  })
+    .index("by_owner", ["ownerUserId"])
+    .index("by_owner_sourceKey", ["ownerUserId", "sourceKey"]),
+  sparkCards: defineTable({
+    ownerUserId: v.string(), ...sparkCardContentFields, ...sparkCardMarkFields,
+    // Set while a comment stands, so the marks read finds it by index.
+    commentedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["ownerUserId", "sortOrder"])
+    .index("by_owner_cardKey", ["ownerUserId", "cardKey"])
+    .index("by_owner_sourceKey", ["ownerUserId", "sourceKey"])
+    // The live marks: three small sets, read without the 395 card texts.
+    .index("by_owner_keptAt", ["ownerUserId", "keptAt"])
+    .index("by_owner_hiddenAt", ["ownerUserId", "hiddenAt"])
+    .index("by_owner_commentedAt", ["ownerUserId", "commentedAt"]),
   // Named people of a world. `code` (DA-CH-001) is the stable ID agents and
   // storybook CAST blocks cite; costumes are -C01, -C02 variants on the row.
   characters: defineTable({

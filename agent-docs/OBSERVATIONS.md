@@ -44,6 +44,11 @@ Technical notes and lessons learned. Update this when you hit a quirk.
   spawn `bunx convex@1.50.0 dev --once --codegen disable --env-file <file>`
   with `buildSanitizedConvexEnv` (as `scripts/convex-dev.ts` does). Upgrading
   the `convex` dependency removes the need.
+- Slow home network (29 Dec 2026): Node gives each address 250 ms to connect,
+  then fails with an ETIMEDOUT AggregateError. Locally that shows as
+  `/api/auth/me` 500, `/_next/image` 500 or "Failed to fetch <font> from Google
+  Fonts" in a build, while curl works. Run with
+  `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=6000`.
 - Provider secrets (3 Nov 2026): `providerCredentials.sealed` is opened only in
   "use node" code (`convex/providerVault.ts`). The seal key derives from
   PROVIDER_KEYS_SECRET, falling back to AGENT_TOKEN_ISSUER_SECRET; rotating

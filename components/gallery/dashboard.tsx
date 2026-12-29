@@ -29,7 +29,7 @@ import {
 import { usePaginatedQuery, useQuery as useCachedQuery } from "convex-helpers/react/cache";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { BookOpen, BookOpenText, Bookmark, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Globe, Heart, HeartOff, Images, KeyRound, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Orbit, Plus, Projector, Search as SearchIcon, Send, Share2, Shuffle, SlidersHorizontal, Sparkles, Star, Trash2, Upload, X, Youtube } from "lucide-react";
+import { BookOpen, BookOpenText, Bookmark, Camera, Check, Clapperboard, Copy, Download, Eye, EyeOff, FolderPlus, Globe, Heart, HeartOff, Images, KeyRound, Layers, LayoutGrid, Lightbulb, ListChecks, Loader2, Newspaper, Orbit, Plus, Projector, Search as SearchIcon, Send, Share2, Shuffle, SlidersHorizontal, Sparkles, Star, Trash2, Upload, WandSparkles, X, Youtube } from "lucide-react";
 import { deleteAssetSelection } from "@/lib/bulk-delete";
 import { MAIN_DIRECTOR_REVIEW, directorReviewPath } from "@/components/review-promote/promote-model";
 import { setAssetSelectionLiked } from "@/lib/bulk-like";
@@ -5474,6 +5474,7 @@ export function GalleryDashboard({
     return [
       { key: "storybooks", label: "Storybooks", hint: "Episodes with their frames and stories", icon: BookOpen, active: storybooksView, onOpen: open({ kind: "storybooks" }) },
       { key: "stories", label: "Stories", hint: "Ideas, scripts and style locks", icon: BookOpenText, active: activeStoriesView, onOpen: open({ kind: "stories" }) },
+      ...(tasksOpenCount !== undefined ? [{ key: "cards", label: "Spark Cards", hint: "Your lines, stories and lyrics to flip through", icon: WandSparkles, href: "/cards" }] : []),
       { key: "moodboards", label: "Moodboards", hint: "Looks mirrored to Midjourney", icon: LayoutGrid, active: activeMoodboardsTab, onOpen: open({ kind: "moodboards" }) },
       { key: "skills", label: "Skills", hint: "Techniques and recipes, step by step", icon: Sparkles, active: viewMode === "skills" && !storybooksView && !bookmarksView && !extraTabView, onOpen: open({ kind: "skills" }) },
       { key: "youtube", label: "YouTube", hint: "Channel and format research", icon: Youtube, href: "/youtube" },
@@ -6600,6 +6601,7 @@ export function GalleryDashboard({
       { key: "bookmarks", label: "Bookmarks", icon: Bookmark, active: bookmarksView, onOpen: () => go({ kind: "bookmarks" }) },
       { key: "skills", label: "Skills", icon: Sparkles, active: viewMode === "skills" && placeView && !storybooksView && !bookmarksView && !extraTabView, onOpen: () => go({ kind: "skills" }) },
       { key: "stories", label: "Stories", icon: BookOpenText, active: activeStoriesView, onOpen: () => go({ kind: "stories" }) },
+      { key: "cards", label: "Spark Cards", icon: WandSparkles, href: "/cards" },
       { key: "motion", label: "Motion", icon: Clapperboard, active: motionView, onOpen: () => go({ kind: "motion" }) },
       { key: "cinematography", label: "Cinematography", icon: Camera, active: cinematographyView, onOpen: () => go({ kind: "cinematography" }) },
     ];

@@ -31,6 +31,7 @@ import {
   Star,
   Sun,
   Trash2,
+  WandSparkles,
   ListChecks,
   Lightbulb,
   Projector,
@@ -708,6 +709,9 @@ export function GallerySidebar({
         )}
         {onStoriesTab && (
           <NavItem icon={BookOpenText} label="Stories" href="#" active={storiesTabActive} collapsed={collapsed} onClick={onStoriesTab} />
+        )}
+        {tasksOpenCount !== undefined && (
+          <NavItem icon={WandSparkles} label="Spark Cards" href="/cards" active={false} collapsed={collapsed} />
         )}
         {onMoodboardsTab && (
           <NavItem icon={LayoutGrid} label="Moodboards" href="#" active={moodboardsTabActive} collapsed={collapsed} onClick={onMoodboardsTab} />
