@@ -105,6 +105,8 @@ html[data-home][data-theme="light"],
 .home-button svg { width: 15px; height: 15px; color: var(--h-muted); }
 .home-button[data-quiet] { border-color: transparent; background: none; color: var(--h-muted); }
 .home-button[data-quiet]:hover:not(:disabled) { background: var(--h-hover); color: var(--h-text); }
+.home-button[data-on] { background: var(--h-hover); border-color: var(--h-line-strong); color: var(--h-text); }
+.home-button[data-on] svg { color: var(--h-text); }
 .home-button[data-kind="primary"] { background: var(--h-text); border-color: var(--h-text); color: var(--h-bg); }
 .home-button[data-kind="primary"]:hover:not(:disabled) { background: color-mix(in srgb, var(--h-text) 88%, var(--h-bg)); }
 .home-button[data-kind="danger"] { background: var(--h-danger); border-color: var(--h-danger); color: #fff; }

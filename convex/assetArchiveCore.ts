@@ -1,6 +1,6 @@
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { recountFolderMembers } from "./folderHelpers";
+import { adjustFolderMemberCounts } from "./folderHelpers";
 import { syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { assetFolderIds, worldIdOfFolder, worldsOfFolders } from "./worldCore";
 import { canActorAccessOwnerUserId } from "./authz";
@@ -47,7 +47,9 @@ const ensureArchive = async (
   if (batch) {
     for (const folderId of flagged) batch.add(folderId);
   } else if (flagged.length > 0) {
-    await recountFolderMembers(ctx, flagged);
+    const deltas = new Map<Id<"folders">, number>();
+    for (const folderId of flagged) deltas.set(folderId, -1);
+    await adjustFolderMemberCounts(ctx, deltas);
   }
   return { id, archivedAt, prior };
 };
@@ -87,14 +89,20 @@ export const archiveFromWorld = async (
       links: [...removed].map(([folderId, createdAt]) => ({ folderId, createdAt })),
     },
   });
+  const removedDeltas = new Map<Id<"folders">, number>();
   for (const link of links) {
-    if (removed.has(link.folderId)) await ctx.db.delete(link._id);
+    if (removed.has(link.folderId)) {
+      if (!link.excludedFromCount) removedDeltas.set(link.folderId, -1);
+      await ctx.db.delete(link._id);
+    }
   }
   if (primary) await ctx.db.patch(asset._id, { folderId: links.find((l) => !removed.has(l.folderId))?.folderId });
   if (batch) {
     for (const folderId of removed.keys()) batch.add(folderId);
   } else {
-    await recountFolderMembers(ctx, removed.keys());
+    if (removedDeltas.size > 0) {
+      await adjustFolderMemberCounts(ctx, removedDeltas);
+    }
     await syncPublicCollectionMembership(ctx, asset._id);
   }
   return archivedAt;
@@ -106,6 +114,7 @@ export const restoreAsset = async (ctx: MutationCtx, entry: Doc<"assetArchive">,
   const keepArchived = Boolean(batch && placement?.previouslyArchived);
   const touched = batch ?? new Set<Id<"folders">>();
   const hiddenSkill = asset ? isHiddenSkillExampleAsset(asset) : false;
+  const restoreDeltas = new Map<Id<"folders">, number>();
   if (asset && placement) {
     const current = new Set(await assetFolderIds(ctx, asset));
     const worlds = await worldsOfFolders(ctx, current);
@@ -124,6 +133,7 @@ export const restoreAsset = async (ctx: MutationCtx, entry: Doc<"assetArchive">,
             ...(keepArchived || hiddenSkill ? { excludedFromCount: true } : {}),
           });
           touched.add(folderId);
+          if (!keepArchived && !hiddenSkill) restoreDeltas.set(folderId, 1);
         }
         if (folderId === placement.primary) await ctx.db.patch(asset._id, { folderId });
       }
@@ -137,14 +147,19 @@ export const restoreAsset = async (ctx: MutationCtx, entry: Doc<"assetArchive">,
   await ctx.db.delete(entry._id);
   if (asset) {
     const unflagged = await syncAssetFolderCountFlags(ctx, asset._id, hiddenSkill);
-    for (const folderId of unflagged) touched.add(folderId);
+    for (const folderId of unflagged) {
+      touched.add(folderId);
+      if (!hiddenSkill) restoreDeltas.set(folderId, 1);
+    }
     await updateMenuCounts(ctx, { ...asset, tagIds: [] }, asset.tagIds, {
       beforeExcluded: true,
       afterExcluded: hiddenSkill,
     });
   }
   if (!batch && touched.size > 0) {
-    await recountFolderMembers(ctx, touched);
+    if (restoreDeltas.size > 0) {
+      await adjustFolderMemberCounts(ctx, restoreDeltas);
+    }
     if (asset) await syncPublicCollectionMembership(ctx, asset._id);
   }
   if (asset?.worldPageHidden && asset.worldPageHiddenReason === ARCHIVE_HIDE_REASON) {

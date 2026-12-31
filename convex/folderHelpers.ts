@@ -61,3 +61,27 @@ export const recountFolderMembers = async (
     }
   }
 };
+
+// O(1) incremental folder memberCount adjustment for single-asset hotpaths
+// (hotkey 2 drop, archive, restore). Avoids scanning every assetFolders row
+// in a large collection and prevents OCC read-set conflicts on rapid presses.
+// Falls back to a full recount when memberCount is missing or would go negative.
+export const adjustFolderMemberCounts = async (
+  ctx: MutationCtx,
+  deltas: ReadonlyMap<Id<"folders">, number>,
+) => {
+  const fallback: Id<"folders">[] = [];
+  for (const [folderId, delta] of deltas) {
+    if (delta === 0) continue;
+    const folder = await ctx.db.get(folderId);
+    if (!folder) continue;
+    if (folder.memberCount === undefined || folder.memberCount + delta < 0) {
+      fallback.push(folderId);
+      continue;
+    }
+    await ctx.db.patch(folderId, { memberCount: folder.memberCount + delta });
+  }
+  if (fallback.length > 0) {
+    await recountFolderMembers(ctx, fallback);
+  }
+};

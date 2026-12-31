@@ -31,7 +31,11 @@ import {
   isHiddenSkillExampleAsset,
   syncAssetFolderCountFlags,
 } from "./assetVisibility";
-import { ensureFolderOwnership, recountFolderMembers } from "./folderHelpers";
+import {
+  adjustFolderMemberCounts,
+  ensureFolderOwnership,
+  recountFolderMembers,
+} from "./folderHelpers";
 import { publicCollectionCountsReady, syncPublicCollectionMembership } from "./publicCollectionCounts";
 import { mergedStream, stream, type QueryStream } from "convex-helpers/server/stream";
 import schema from "./schema";
@@ -1379,14 +1383,15 @@ export const removeAssetFolder = ownerMutation({
         ? asset.folderId
         : undefined,
     ]);
+    const countDeltas = new Map<Id<"folders">, number>();
     for (const link of removedLinks) {
+      if (!link.excludedFromCount) {
+        countDeltas.set(link.folderId, -1);
+      }
       await ctx.db.delete(link._id);
     }
-    if (removedLinks.length > 0) {
-      await recountFolderMembers(
-        ctx,
-        removedLinks.map((link) => link.folderId),
-      );
+    if (countDeltas.size > 0) {
+      await adjustFolderMemberCounts(ctx, countDeltas);
     }
 
     const remainingFolderIds = dedupeFolderIds(

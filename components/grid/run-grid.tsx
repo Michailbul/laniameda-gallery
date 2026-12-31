@@ -39,35 +39,64 @@ function Grid({ ownerUserId, world, run }: { ownerUserId: string; world: string;
   const saveStyle = useMutation(api.worldStyles.saveStyle);
   const hovered = useRef<Target | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [verdictOverrides, setVerdictOverrides] = useState<ReadonlyMap<string, Verdict | null>>(() => new Map());
   const [boardId, setBoardId] = useState<string>("");
   const [rowForStyle, setRowForStyle] = useState<string | null>(null);
   const recipe = useQuery(api.promptGrid.presetAsRecipe, isAuthenticated && rowForStyle ? { ownerUserId, preset: rowForStyle } : "skip");
 
   const say = useCallback((text: string) => { setFlash(text); setTimeout(() => setFlash((now) => (now === text ? null : now)), 1600); }, []);
 
+  const targetKey = (target: Target) =>
+    target.kind === "row"
+      ? `row:${target.presetId}`
+      : target.kind === "cell"
+        ? `cell:${target.presetId}:${target.promptId}`
+        : `frame:${target.assetId}`;
+
+  const verdictFor = useCallback(
+    (key: string, serverVerdict: Verdict | undefined): Verdict | undefined => {
+      if (verdictOverrides.has(key)) return verdictOverrides.get(key) ?? undefined;
+      return serverVerdict;
+    },
+    [verdictOverrides],
+  );
+
   const current = useCallback((target: Target): Verdict | undefined => {
     if (!grid) return undefined;
+    const key = targetKey(target);
+    if (verdictOverrides.has(key)) return verdictOverrides.get(key) ?? undefined;
     if (target.kind === "row") return grid.presets.find((p) => p.id === target.presetId)?.verdict;
     if (target.kind === "cell") return grid.cells.find((c) => c.presetId === target.presetId && c.promptId === target.promptId)?.verdict;
     for (const cell of grid.cells) { const frame = cell.frames.find((f) => f.assetId === target.assetId); if (frame) return frame.verdict; }
     return undefined;
-  }, [grid]);
+  }, [grid, verdictOverrides]);
 
   const judge = useCallback(async (target: Target, verdict: Verdict) => {
     if (!grid) return;
+    const key = targetKey(target);
     const next = current(target) === verdict ? null : verdict;
     const base = { ownerUserId, run: grid.run.id };
+    setVerdictOverrides((prev) => new Map(prev).set(key, next));
+    say(next === "keep" ? "Kept" : next === "drop" ? "Dropped" : "Cleared");
     try {
       if (target.kind === "row") await setVerdict({ ...base, presetId: target.presetId as Id<"stylePresets">, verdict: next });
       else if (target.kind === "cell") await setVerdict({ ...base, presetId: target.presetId as Id<"stylePresets">, promptId: target.promptId as Id<"lockedPrompts">, verdict: next });
       else await setVerdict({ ...base, assetId: target.assetId as Id<"assets">, verdict: next });
-      say(next === "keep" ? "Kept" : next === "drop" ? "Dropped" : "Cleared");
-    } catch { say("Could not save that."); }
+    } catch {
+      say("Could not save that.");
+    } finally {
+      setVerdictOverrides((prev) => {
+        if (prev.get(key) !== next) return prev;
+        const copy = new Map(prev);
+        copy.delete(key);
+        return copy;
+      });
+    }
   }, [grid, current, ownerUserId, setVerdict, say]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement)?.tagName ?? "")) return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement)?.tagName ?? "")) return;
       const target = hovered.current;
       if (!target) return;
       if (event.key === "1") { event.preventDefault(); void judge(target, "keep"); }
@@ -79,8 +108,13 @@ function Grid({ ownerUserId, world, run }: { ownerUserId: string; world: string;
 
   // The kept frames: kept themselves, or in a kept cell or row, and not dropped.
   const kept = grid ? grid.cells.flatMap((cell) => {
-    const rowKept = grid.presets.find((p) => p.id === cell.presetId)?.verdict === "keep";
-    return cell.frames.filter((frame) => frame.verdict === "keep" || (frame.verdict !== "drop" && (cell.verdict === "keep" || (rowKept && cell.verdict !== "drop"))));
+    const rowVerdict = verdictFor(`row:${cell.presetId}`, grid.presets.find((p) => p.id === cell.presetId)?.verdict);
+    const cellVerdict = verdictFor(`cell:${cell.presetId}:${cell.promptId}`, cell.verdict);
+    const rowKept = rowVerdict === "keep";
+    return cell.frames.filter((frame) => {
+      const frameVerdict = verdictFor(`frame:${frame.assetId}`, frame.verdict);
+      return frameVerdict === "keep" || (frameVerdict !== "drop" && (cellVerdict === "keep" || (rowKept && cellVerdict !== "drop")));
+    });
   }) : [];
 
   const toBoard = async () => {
@@ -148,8 +182,10 @@ function Grid({ ownerUserId, world, run }: { ownerUserId: string; world: string;
                 </tr>
               </thead>
               <tbody>
-                {grid.presets.map((preset) => (
-                  <tr key={preset.id} data-v={preset.verdict}>
+                {grid.presets.map((preset) => {
+                  const presetVerdict = verdictFor(`row:${preset.id}`, preset.verdict);
+                  return (
+                  <tr key={preset.id} data-v={presetVerdict}>
                     <th className="lrg-rowh" onMouseEnter={() => { hovered.current = { kind: "row", presetId: preset.id }; }} onMouseLeave={() => { hovered.current = null; }}>
                       <span className="lrg-covers">
                         {coversOf(preset.id).map((url) => (
@@ -158,31 +194,36 @@ function Grid({ ownerUserId, world, run }: { ownerUserId: string; world: string;
                         ))}
                       </span>
                       <b style={SANS}>{preset.name.replace(/^CAS /, "")}</b>
-                      {preset.verdict ? <span className="lrg-v" data-v={preset.verdict}>{preset.verdict === "keep" ? "Kept" : "Dropped"}</span> : null}
+                      {presetVerdict ? <span className="lrg-v" data-v={presetVerdict}>{presetVerdict === "keep" ? "Kept" : "Dropped"}</span> : null}
                       <button type="button" className="lrg-mini lrg-hover" onClick={() => setRowForStyle(preset.id)}>Save as style</button>
                     </th>
                     {grid.prompts.map((prompt) => {
                       const cell = grid.cells.find((c) => c.presetId === preset.id && c.promptId === prompt.id);
+                      const cellVerdict = verdictFor(`cell:${preset.id}:${prompt.id}`, cell?.verdict);
                       return (
-                        <td key={prompt.id} className="lrg-cell" data-v={cell?.verdict} onMouseEnter={() => { hovered.current = { kind: "cell", presetId: preset.id, promptId: prompt.id }; }} onMouseLeave={() => { hovered.current = null; }}>
+                        <td key={prompt.id} className="lrg-cell" data-v={cellVerdict} onMouseEnter={() => { hovered.current = { kind: "cell", presetId: preset.id, promptId: prompt.id }; }} onMouseLeave={() => { hovered.current = null; }}>
                           {cell?.frames.length ? (
                             <div className="lrg-frames">
-                              {cell.frames.map((frame) => (
-                                <figure key={frame.assetId} className="lrg-frame" data-v={frame.verdict}
+                              {cell.frames.map((frame) => {
+                                const frameVerdict = verdictFor(`frame:${frame.assetId}`, frame.verdict);
+                                return (
+                                <figure key={frame.assetId} className="lrg-frame" data-v={frameVerdict}
                                   onMouseEnter={(event) => { event.stopPropagation(); hovered.current = { kind: "frame", assetId: frame.assetId }; }}
                                   onMouseLeave={() => { hovered.current = { kind: "cell", presetId: preset.id, promptId: prompt.id }; }}>
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
                                   <img src={frame.thumbUrl} alt="" loading="lazy" style={frame.width && frame.height ? { aspectRatio: `${frame.width} / ${frame.height}` } : undefined} />
                                   <figcaption>{frame.variantKey} · {frame.seed}</figcaption>
                                 </figure>
-                              ))}
+                                );
+                              })}
                             </div>
                           ) : <span className="lrg-wait">{cell?.queued ? `${cell.queued} to send` : cell?.sent ? `${cell.sent} sent · not saved yet` : "—"}</span>}
                         </td>
                       );
                     })}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

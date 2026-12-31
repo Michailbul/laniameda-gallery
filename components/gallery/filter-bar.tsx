@@ -84,6 +84,7 @@ interface GalleryFilterBarProps {
   onMediaKindChange: (kind: MediaKind | null) => void;
   sortOrder: SortOrder;
   onSortOrderChange: (order: SortOrder) => void;
+  onRandomizeIntent?: () => void;
   viewMode?: ViewMode;
   onViewModeChange?: (mode: ViewMode) => void;
   /** Grid tile size, 0.4–1 (1 = full size). Slider hidden when omitted. */
@@ -182,6 +183,7 @@ export function GalleryFilterBar({
   onMediaKindChange,
   sortOrder,
   onSortOrderChange,
+  onRandomizeIntent,
   viewMode,
   onViewModeChange,
   gridZoom,
@@ -524,6 +526,7 @@ export function GalleryFilterBar({
           <SortPills
             sortOrder={sortOrder}
             onSortOrderChange={onSortOrderChange}
+            onRandomizeIntent={onRandomizeIntent}
           />
           {onGroupSimilarChange && viewMode === "grid" ? (
             <GroupSimilarControl on={groupSimilar} onChange={onGroupSimilarChange} similarity={similarity} onSimilarityChange={onSimilarityChange} />
@@ -1090,9 +1093,11 @@ function MenuFilterPill({
 function SortPills({
   sortOrder,
   onSortOrderChange,
+  onRandomizeIntent,
 }: {
   sortOrder: SortOrder;
   onSortOrderChange: (order: SortOrder) => void;
+  onRandomizeIntent?: () => void;
 }) {
   return (
     <div className="flex items-center gap-1">
@@ -1100,6 +1105,8 @@ function SortPills({
         <button
           key={option.value}
           type="button"
+          onPointerEnter={option.value === "shuffle" ? onRandomizeIntent : undefined}
+          onFocus={option.value === "shuffle" ? onRandomizeIntent : undefined}
           onClick={() => onSortOrderChange(option.value)}
           style={{
             padding: "4px 10px",

@@ -97,6 +97,10 @@ export type HomeFilters = {
   setLikedOnly: (on: boolean) => void;
   sortOrder: SortOrder;
   setSortOrder: (order: SortOrder) => void;
+  /** Randomize (or re-shuffle) the masonry grid immediately. */
+  randomize: () => void;
+  /** Hover/focus hint to pre-warm the next random slice and its thumbnails. */
+  onRandomizeIntent?: () => void;
   zoom: number;
   setZoom: (zoom: number) => void;
   /** How many filters are on. */

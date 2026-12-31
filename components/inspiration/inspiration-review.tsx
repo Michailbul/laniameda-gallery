@@ -146,18 +146,37 @@ function SourceMedia({ detail }: { detail: Detail }) {
 function SourceBlock({ ownerUserId, detail }: { ownerUserId: string; detail: Detail }) {
   const review = useMutation(api.inspiration.reviewInspirationSource);
   const note = useMutation(api.inspiration.noteInspirationSource);
-  const keep = useIntent(useCallback((eventKey: string) => review({
-    ownerUserId, sourceId: detail.sourceId, eventKey, action: detail.review === "kept" ? "unkeep" : "keep", expectedRevision: detail.revision,
-  }), [detail.review, detail.revision, detail.sourceId, ownerUserId, review]));
-  const drop = useIntent(useCallback((eventKey: string) => review({
-    ownerUserId, sourceId: detail.sourceId, eventKey, action: detail.review === "dropped" ? "recover" : "drop", expectedRevision: detail.revision,
-  }), [detail.review, detail.revision, detail.sourceId, ownerUserId, review]));
+  const [optimisticReview, setOptimisticReview] = useState<Detail["review"] | null>(null);
+  const currentReview = optimisticReview ?? detail.review;
+
+  const keep = useIntent(useCallback(async (eventKey: string) => {
+    const next: Detail["review"] = detail.review === "kept" ? "new" : "kept";
+    setOptimisticReview(next);
+    try {
+      await review({
+        ownerUserId, sourceId: detail.sourceId, eventKey, action: detail.review === "kept" ? "unkeep" : "keep", expectedRevision: detail.revision,
+      });
+    } finally {
+      setOptimisticReview(null);
+    }
+  }, [detail.review, detail.revision, detail.sourceId, ownerUserId, review]));
+  const drop = useIntent(useCallback(async (eventKey: string) => {
+    const next: Detail["review"] = detail.review === "dropped" ? "new" : "dropped";
+    setOptimisticReview(next);
+    try {
+      await review({
+        ownerUserId, sourceId: detail.sourceId, eventKey, action: detail.review === "dropped" ? "recover" : "drop", expectedRevision: detail.revision,
+      });
+    } finally {
+      setOptimisticReview(null);
+    }
+  }, [detail.review, detail.revision, detail.sourceId, ownerUserId, review]));
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable=true]")) return;
-      if (event.key === "1") { if (detail.review !== "dropped") void keep.run(); }
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (event.key === "1") { if (currentReview !== "dropped") void keep.run(); }
       else if (event.key === "2") void drop.run();
       else if (event.key.toLowerCase() === "c") document.querySelector<HTMLTextAreaElement>("#note [data-note-box]")?.focus();
       else return;
@@ -167,7 +186,7 @@ function SourceBlock({ ownerUserId, detail }: { ownerUserId: string; detail: Det
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const dropped = detail.review === "dropped";
+  const dropped = currentReview === "dropped";
   const saved = detail.assets.filter((asset) => !asset.missing).length + detail.privateMedia.length;
   const partial = detail.expectedCount !== undefined && saved < detail.expectedCount;
   return <>
@@ -189,9 +208,9 @@ function SourceBlock({ ownerUserId, detail }: { ownerUserId: string; detail: Det
     {detail.savedBecause && <p className="mt-2 text-[13px] leading-5"><Micro>Why you saved it</Micro> <span>{detail.savedBecause}</span></p>}
 
     <div className="mt-4 grid grid-cols-2 gap-2 md:flex">
-      <DecisionButton tone={detail.review === "kept" ? "ink" : "ghost"} hotkey="1" busy={keep.status === "pending"}
+      <DecisionButton tone={currentReview === "kept" ? "ink" : "ghost"} hotkey="1" busy={keep.status === "pending"}
         disabled={dropped} onClick={() => void keep.run()}
-        title="Private taste. It never publishes, approves or files anything.">{detail.review === "kept" ? "Kept" : "Keep"}</DecisionButton>
+        title="Private taste. It never publishes, approves or files anything.">{currentReview === "kept" ? "Kept" : "Keep"}</DecisionButton>
       <DecisionButton hotkey="2" busy={drop.status === "pending"}
         onClick={() => void drop.run()}
         title={dropped ? "Bring it back" : "Archive it. Recoverable; no new takes are proposed for it."}>{dropped ? "Restore" : "Drop source"}</DecisionButton>
