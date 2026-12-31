@@ -267,16 +267,17 @@ function StylesScreen({ ownerUserId, world, styleRef }: { ownerUserId: string; w
     try {
       if (was) {
         if (was.back === false) return;
-        await setFrameStyle({ ownerUserId, assetId: frame.assetId, to: active.id, session: SESSION });
         setGone((all) => { const next = { ...all }; delete next[frame.assetId]; return next; });
         say(frame.assetId, `Back in ${active.name}`, "teal");
+        await setFrameStyle({ ownerUserId, assetId: frame.assetId, to: active.id, session: SESSION });
       } else {
         markGone(frame, "Off this style");
         say(frame.assetId, "Off this style", "crimson");
         await setFrameStyle({ ownerUserId, assetId: frame.assetId, from: active.id, session: SESSION });
       }
     } catch (error) {
-      if (!was) setGone((all) => { const next = { ...all }; delete next[frame.assetId]; return next; });
+      if (was) setGone((all) => ({ ...all, [frame.assetId]: was }));
+      else setGone((all) => { const next = { ...all }; delete next[frame.assetId]; return next; });
       say(frame.assetId, errorLine(error), "crimson");
     }
   }, [active, gone, markGone, ownerUserId, say, setFrameStyle]);

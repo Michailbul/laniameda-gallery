@@ -50,6 +50,12 @@ export type ArchiveStore = {
   items: () => ArchiveItem[];
   /** When the asset was archived, if it is; undefined otherwise. */
   deleteAt: (assetId: string) => number | undefined;
+  /** Optimistic archive / restore before the server query settles. */
+  setArchiveOverride: (
+    assetId: string,
+    archivedAt: number | null | undefined,
+    preview?: { name: string; thumb: string | null },
+  ) => void;
   trayOpen: () => boolean;
   subscribe: (listener: () => void) => () => void;
   set: (items: ArchiveItem[], active: boolean) => void;
@@ -95,7 +101,12 @@ const EMPTY_ARCHIVE: ArchiveItem[] = [];
 
 export function createArchiveStore(): ArchiveStore {
   let items = EMPTY_ARCHIVE;
+  let mergedItems = EMPTY_ARCHIVE;
   let byId = new Map<string, number>();
+  const archiveOverrides = new Map<
+    string,
+    { archivedAt: number | null; item?: ArchiveItem }
+  >();
   // Archived in this visit: stays grayed in place (undo is one key away).
   const loadedAt = Date.now();
   let showArchived = false;
@@ -105,9 +116,32 @@ export function createArchiveStore(): ArchiveStore {
     showArchived = false;
   }
   let hidden: ReadonlySet<string> = NO_IDS;
-  const rebuildHidden = () => {
-    const next = showArchived ? [] : items.filter((item) => item.archivedAt < loadedAt).map((item) => item.assetId);
-    hidden = next.length ? new Set(next) : NO_IDS;
+  const rebuildArchiveView = () => {
+    if (archiveOverrides.size === 0) {
+      mergedItems = items;
+    } else {
+      const next: ArchiveItem[] = [];
+      const seen = new Set<string>();
+      for (const [assetId, override] of archiveOverrides) {
+        if (override.archivedAt !== null && override.item && !byId.has(assetId)) {
+          next.push(override.item);
+          seen.add(assetId);
+        }
+      }
+      for (const item of items) {
+        const override = archiveOverrides.get(item.assetId);
+        if (override && override.archivedAt === null) continue;
+        if (!seen.has(item.assetId)) {
+          next.push(item);
+          seen.add(item.assetId);
+        }
+      }
+      mergedItems = next;
+    }
+    const nextHidden = showArchived
+      ? []
+      : mergedItems.filter((item) => item.archivedAt < loadedAt).map((item) => item.assetId);
+    hidden = nextHidden.length ? new Set(nextHidden) : NO_IDS;
   };
   let active = false;
   let trayOpen = false;
@@ -123,8 +157,32 @@ export function createArchiveStore(): ArchiveStore {
   const emit = () => listeners.forEach((listener) => listener());
   return {
     active: () => active,
-    items: () => items,
-    deleteAt: (assetId) => byId.get(assetId),
+    items: () => mergedItems,
+    deleteAt: (assetId) => {
+      const override = archiveOverrides.get(assetId);
+      if (override) return override.archivedAt ?? undefined;
+      return byId.get(assetId);
+    },
+    setArchiveOverride: (assetId, archivedAt, preview) => {
+      if (archivedAt === undefined) {
+        if (!archiveOverrides.delete(assetId)) return;
+      } else {
+        archiveOverrides.set(assetId, {
+          archivedAt,
+          item:
+            archivedAt !== null
+              ? {
+                  assetId,
+                  archivedAt,
+                  name: preview?.name ?? "Archived asset",
+                  thumb: preview?.thumb ?? null,
+                }
+              : undefined,
+        });
+      }
+      rebuildArchiveView();
+      emit();
+    },
     trayOpen: () => trayOpen,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -135,8 +193,16 @@ export function createArchiveStore(): ArchiveStore {
       items = next;
       active = nextActive;
       byId = new Map(next.map((item) => [item.assetId, item.archivedAt]));
-      rebuildHidden();
-      if (!next.length) trayOpen = false;
+      for (const [assetId, override] of archiveOverrides) {
+        if (
+          (override.archivedAt !== null && byId.has(assetId)) ||
+          (override.archivedAt === null && !byId.has(assetId))
+        ) {
+          archiveOverrides.delete(assetId);
+        }
+      }
+      rebuildArchiveView();
+      if (!mergedItems.length) trayOpen = false;
       emit();
     },
     setTrayOpen: (open) => {
@@ -186,7 +252,7 @@ export function createArchiveStore(): ArchiveStore {
       } catch {
         // Private mode: the choice lasts for this visit.
       }
-      rebuildHidden();
+      rebuildArchiveView();
       emit();
     },
     isHero: (assetId) => heroes.get(assetId) ?? heroIds.has(assetId),
@@ -735,22 +801,25 @@ export function AssetReviewControls({
     async (id: string) => {
       if (!active || inFlight.current.has(id)) return;
       inFlight.current.add(id);
+      store.setArchiveOverride(id, null);
+      notify("Restored to the gallery");
       try {
         await restoreMutation({
           ownerUserId: ownerUserId!,
           assetId: id as Id<"assets">,
         });
-        notify("Restored to the gallery");
       } catch (error) {
+        store.setArchiveOverride(id, undefined);
         notify(
           error instanceof Error ? error.message : "Could not restore asset",
           true,
         );
       } finally {
+        if (archiveReady) store.setArchiveOverride(id, undefined);
         inFlight.current.delete(id);
       }
     },
-    [active, ownerUserId, restoreMutation, notify],
+    [active, archiveReady, ownerUserId, restoreMutation, notify, store],
   );
 
   useEffect(() => {
@@ -909,17 +978,26 @@ export function AssetReviewControls({
           return;
         }
         inFlight.current.add(target.id);
+        store.setArchiveOverride(target.id, Date.now(), {
+          name: target.name,
+          thumb: target.src || null,
+        });
+        ownerKit.current?.flashFrame(frameNodeOf(target.id, frame), "Archived", "crimson");
+        notify("Archived · D restores · delete for good in the Archive tray");
         void archive({
           ownerUserId: ownerUserId!,
           assetId: target.id as Id<"assets">,
         })
-          .then(() => notify("Archived · D restores · delete for good in the Archive tray"))
-          .catch((error) =>
+          .then(() => {
+            if (archiveReady) store.setArchiveOverride(target.id, undefined);
+          })
+          .catch((error) => {
+            store.setArchiveOverride(target.id, undefined);
             notify(
               error instanceof Error ? error.message : "Could not archive asset",
               true,
-            ),
-          )
+            );
+          })
           .finally(() => inFlight.current.delete(target.id));
       } else {
         // A note already holding words keeps them: the key goes back to it.
@@ -942,7 +1020,7 @@ export function AssetReviewControls({
       window.removeEventListener("pointermove", move);
       window.removeEventListener("keydown", keydown, true);
     };
-  }, [active, ownerUserId, archive, restore, notify, store, setStarred, setHeroInsert, promoteOpen, openPromote, promoteToLast]);
+  }, [active, archiveReady, ownerUserId, archive, restore, notify, store, setStarred, setHeroInsert, promoteOpen, openPromote, promoteToLast]);
 
   const editorFrame = useCallback(
     () => (editor ? frameNodeOf(editor.target.id, editorTile.current) : null),

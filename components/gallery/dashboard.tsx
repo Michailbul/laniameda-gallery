@@ -66,6 +66,7 @@ import {
   type ViewMode,
 } from "./filter-bar";
 import { MasonryGrid } from "@/components/masonry-grid";
+import { schedulePreloadGridAssets } from "@/lib/preload-grid-images";
 import { indexEntriesWithStackMembers, selectionIdsOf } from "@/lib/gallery-selection";
 import { AssetReviewControls, ReviewDockHints } from "./asset-review-controls";
 import { useSavedViews, type ViewsPanelProps } from "./filter-presets";
@@ -572,20 +573,39 @@ export function GalleryDashboard({
     string | null
   >(null);
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
-  // Each SHUFFLE click (including re-clicks while active) deals a new random
-  // seed and a new place in the vault to draw from; between deals the
-  // arrangement is stable across re-renders. The seed used to count up from 1,
-  // so every visit replayed the same orders, and every deal mixed the same
-  // newest 600 pieces.
+  // Each Randomize / SHUFFLE click deals a new random seed and promotes the
+  // preloaded next vault slice (double-buffered so consecutive clicks are 0ms
+  // cache hits with pre-warmed thumbnails). Inside a collection the backend
+  // ignores sampleAt, so re-shuffling there is purely local and instant.
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [shuffleSampleAt, setShuffleSampleAt] = useState(0);
+  const [nextShuffleSampleAt, setNextShuffleSampleAt] = useState<number | null>(null);
+  const nextShuffleSampleAtRef = useRef<number | null>(null);
+  const effectiveSelectedFolderIdRef = useRef<string | null>(null);
+  const warmShuffle = useCallback(() => {
+    if (nextShuffleSampleAtRef.current !== null) return;
+    const sample = Math.random();
+    nextShuffleSampleAtRef.current = sample;
+    setNextShuffleSampleAt(sample);
+  }, []);
   const changeSortOrder = useCallback((order: SortOrder) => {
     if (order === "shuffle") {
       setShuffleSeed(Math.floor(Math.random() * 0xffffffff) + 1);
-      setShuffleSampleAt(Math.random());
+      if (!effectiveSelectedFolderIdRef.current) {
+        const promoted = nextShuffleSampleAtRef.current;
+        const freshNext = Math.random();
+        nextShuffleSampleAtRef.current = freshNext;
+        setShuffleSampleAt((previous) =>
+          promoted !== null && promoted !== previous ? promoted : Math.random(),
+        );
+        setNextShuffleSampleAt(freshNext);
+      }
     }
     setSortOrder(order);
   }, []);
+  const randomizeMasonry = useCallback(() => {
+    changeSortOrder("shuffle");
+  }, [changeSortOrder]);
 
   const [viewMode, setViewModeRaw] = useState<ViewMode>("grid");
   const setViewMode = useCallback((mode: ViewMode) => {
@@ -2008,6 +2028,7 @@ export function GalleryDashboard({
   );
 
   useEffect(() => {
+    effectiveSelectedFolderIdRef.current = effectiveSelectedFolderId;
     if (selectedFolderId !== effectiveSelectedFolderId) {
       setSelectedFolderId(effectiveSelectedFolderId);
     }
@@ -2502,14 +2523,11 @@ export function GalleryDashboard({
   const styleBranchStacksActive =
     styleBranchWithShelves && showChildCollectionStacks;
 
-  const mineGalleryAssets = useQuery(
-    api.assets.listGalleryAssets,
+  const mineListBaseArgs =
     !gridHeld &&
-      !srefsCollectionView &&
-      !paginationActive &&
-      !folderPaginationActive &&
-      galleryScope === "mine" &&
-      canAccessMyGallery
+    !srefsCollectionView &&
+    galleryScope === "mine" &&
+    canAccessMyGallery
       ? {
           ownerUserId,
           tagIdGroups: selectedTagIdGroups,
@@ -2526,14 +2544,58 @@ export function GalleryDashboard({
           modelName: selectedModelName ?? undefined,
           kind: mediaKind ?? undefined,
           onlyLiked: likedOnly || undefined,
+        }
+      : null;
+
+  const mineGalleryAssets = useCachedQuery(
+    api.assets.listGalleryAssets,
+    mineListBaseArgs && !paginationActive && !folderPaginationActive
+      ? {
+          ...mineListBaseArgs,
           // SHUFFLE draws its window from a different stretch of the vault each deal.
-          sampleAt: sortOrder === "shuffle" && shuffleSampleAt > 0 ? shuffleSampleAt : undefined,
-          // Only global featured/shuffle sorts use the legacy one-shot window.
-          // Newest flattened worlds now traverse pages without this cap.
-          limit: collectionAssetsExpanded || styleBranchStacksActive ? 2000 : 600,
+          sampleAt:
+            sortOrder === "shuffle" && !effectiveSelectedFolderId && shuffleSampleAt > 0
+              ? shuffleSampleAt
+              : undefined,
+          // Unscoped shuffle uses a 240-piece window (40-60 rows) so each
+          // random deal fetches and preloads quickly without blowing bandwidth.
+          limit:
+            collectionAssetsExpanded || styleBranchStacksActive
+              ? 2000
+              : sortOrder === "shuffle" && !effectiveSelectedFolderId
+                ? 240
+                : 600,
         }
       : "skip",
   );
+
+  // Double-buffered background pre-query for the next Randomize click: warms
+  // the exact Convex cache key on hover (from Newest) or ahead of the next
+  // Reshuffle click so consecutive randomizations hit cache in 0ms.
+  const preloadShuffleActive =
+    Boolean(mineListBaseArgs) &&
+    nextShuffleSampleAt !== null &&
+    (anyPaginationActive || (sortOrder === "shuffle" && !effectiveSelectedFolderId));
+  const preloadedShuffleAssets = useCachedQuery(
+    api.assets.listGalleryAssets,
+    preloadShuffleActive && mineListBaseArgs
+      ? {
+          ...mineListBaseArgs,
+          sampleAt: !effectiveSelectedFolderId ? (nextShuffleSampleAt ?? undefined) : undefined,
+          limit:
+            collectionAssetsExpanded || styleBranchStacksActive
+              ? 2000
+              : !effectiveSelectedFolderId
+                ? 240
+                : 600,
+        }
+      : "skip",
+  );
+
+  useEffect(() => {
+    if (!preloadedShuffleAssets || preloadedShuffleAssets.length === 0) return;
+    return schedulePreloadGridAssets(preloadedShuffleAssets, { count: 24 });
+  }, [preloadedShuffleAssets]);
 
   // Featured (starred) pieces lead the vault grid only under the FEATURED sort.
   // NEWEST — the default — and SHUFFLE keep them in place with everything else.
@@ -2584,7 +2646,7 @@ export function GalleryDashboard({
     }
   }, [folderPagedAssets, folderPaginationActive, styleBranchStacksActive]);
 
-  const publicGalleryAssets = useQuery(
+  const publicGalleryAssets = useCachedQuery(
     api.assets.listPublicGalleryAssets,
     !paginationActive && galleryScope === "public"
       ? {
@@ -2602,11 +2664,37 @@ export function GalleryDashboard({
       : "skip",
   );
 
-  const galleryAssets = anyPaginationActive
+  const liveGalleryAssets = anyPaginationActive
     ? activePagedAssets.results
     : galleryScope === "mine"
       ? mineGalleryAssets
       : publicGalleryAssets;
+  const assetScopeKey = [
+    galleryScope,
+    effectiveSelectedFolderId ?? "",
+    activeSmartCollectionFilter ?? "",
+    selectedTags.join(","),
+    excludedFilters.join(","),
+    mediaKind ?? "",
+    likedOnly ? "1" : "0",
+    selectedModelName ?? "",
+  ].join("|");
+  const [cachedScopeAssets, setCachedScopeAssets] = useState<{
+    scopeKey: string;
+    assets: NonNullable<typeof liveGalleryAssets>;
+  } | null>(null);
+  useEffect(() => {
+    if (liveGalleryAssets && liveGalleryAssets.length > 0) {
+      setCachedScopeAssets({ scopeKey: assetScopeKey, assets: liveGalleryAssets });
+    }
+  }, [assetScopeKey, liveGalleryAssets]);
+  // While a fresh random vault slice streams in, immediately shuffle the
+  // already-loaded same-scope assets so the masonry never flashes blank.
+  const galleryAssets =
+    liveGalleryAssets ??
+    (sortOrder === "shuffle" && cachedScopeAssets?.scopeKey === assetScopeKey
+      ? cachedScopeAssets.assets
+      : undefined);
   const unscopedGalleryAssets = useMemo(() => {
     const base = galleryAssets ?? [];
     if (!starredAssets || starredAssets.length === 0) return base;
@@ -4186,11 +4274,12 @@ export function GalleryDashboard({
 
   const excludeAssetFromCurrentView = useCallback(
     async (imageId: string) => {
-      if (!excludeScope || excludingAssetIdsRef.current.has(imageId)) return;
+      const scope = excludeScope;
+      if (!scope || excludingAssetIdsRef.current.has(imageId)) return;
       excludingAssetIdsRef.current.add(imageId);
 
       // Snapshot neighbors before the mutation so an open detail view advances
-      // smoothly to the next frame instead of closing on every 2 press.
+      // immediately to the next frame instead of stalling on the network.
       const entriesSnapshot = imagesRef.current;
       const openBefore = selectedImageRef.current;
       const openIndexBefore = openBefore
@@ -4200,95 +4289,136 @@ export function GalleryDashboard({
               (entry.previewImages ?? []).some((preview) => preview.id === imageId),
           )
         : -1;
+      const openMatchesDropped = Boolean(
+        openBefore &&
+          (openBefore.id === imageId ||
+            (openBefore.previewImages ?? []).some((preview) => preview.id === imageId)),
+      );
 
-      // Fade the tile first, then mutate — by the time the mutation resolves
-      // the grid has already re-read without it, so the card leaves cleanly
-      // instead of popping out mid-animation.
-      setExitingAssetIds((previous) => {
-        const next = new Set(previous);
-        next.add(imageId);
-        return next;
+      // Start the mutation immediately — never stall behind a UI timer.
+      const mutationPromise = removeAssetFolderMutation({
+        ownerUserId,
+        assetId: imageId as Id<"assets">,
+        folderId: scope.folderId as Id<"folders">,
+        includeDescendants: scope.includeDescendants || undefined,
       });
-      await new Promise((resolve) => setTimeout(resolve, 240));
 
-      try {
-        const result = await removeAssetFolderMutation({
-          ownerUserId,
-          assetId: imageId as Id<"assets">,
-          folderId: excludeScope.folderId as Id<"folders">,
-          includeDescendants: excludeScope.includeDescendants || undefined,
-        });
-
-        const openNow = selectedImageRef.current;
-        if (openNow) {
-          const previews = openNow.previewImages ?? [];
-          const inPack = previews.some((preview) => preview.id === imageId);
-          if (inPack && previews.length > 1) {
-            const remaining = previews.filter((preview) => preview.id !== imageId);
-            setSelectedImage((current) => {
-              if (!current) return current;
-              const currentPreviews = current.previewImages ?? [];
-              const nextRemaining = currentPreviews.filter((preview) => preview.id !== imageId);
-              if (nextRemaining.length === 0) return null;
-              if (current.id !== imageId) {
-                return { ...current, previewImages: nextRemaining };
+      // Advance an open detail view right away so rapid 2 presses feel instant.
+      if (openBefore && openMatchesDropped) {
+        const previews = openBefore.previewImages ?? [];
+        const inPack = previews.some((preview) => preview.id === imageId);
+        if (inPack && previews.length > 1) {
+          const remaining = previews.filter((preview) => preview.id !== imageId);
+          setSelectedImage((current) => {
+            if (!current) return current;
+            const currentPreviews = current.previewImages ?? [];
+            const nextRemaining = currentPreviews.filter((preview) => preview.id !== imageId);
+            if (nextRemaining.length === 0) return null;
+            if (current.id !== imageId) {
+              return { ...current, previewImages: nextRemaining };
+            }
+            const nextSlide = nextRemaining[0]!;
+            return {
+              ...current,
+              id: nextSlide.id,
+              promptId: nextSlide.promptId,
+              thumbSrc: nextSlide.src,
+              fullSrc: nextSlide.fullSrc,
+              prompt: nextSlide.prompt,
+              width: nextSlide.width,
+              height: nextSlide.height,
+              kind: nextSlide.kind,
+              contentType: nextSlide.contentType,
+              previewImages: nextRemaining,
+            };
+          });
+          setSlideState((current) => ({
+            entryId: openBefore.id === imageId ? remaining[0]!.id : current.entryId,
+            index: Math.min(current.index, Math.max(0, remaining.length - 1)),
+          }));
+        } else {
+          const isNavigable = (entry: (typeof entriesSnapshot)[number]) =>
+            entry.id !== imageId &&
+            entry.galleryItemType !== "storybook" &&
+            entry.galleryItemType !== "collection" &&
+            !(entry.previewImages ?? []).some((preview) => preview.id === imageId);
+          let nextEntry: (typeof entriesSnapshot)[number] | undefined;
+          if (openIndexBefore >= 0) {
+            for (let i = openIndexBefore + 1; i < entriesSnapshot.length; i += 1) {
+              if (isNavigable(entriesSnapshot[i]!)) {
+                nextEntry = entriesSnapshot[i];
+                break;
               }
-              const nextSlide = nextRemaining[0]!;
-              return {
-                ...current,
-                id: nextSlide.id,
-                promptId: nextSlide.promptId,
-                thumbSrc: nextSlide.src,
-                fullSrc: nextSlide.fullSrc,
-                prompt: nextSlide.prompt,
-                width: nextSlide.width,
-                height: nextSlide.height,
-                kind: nextSlide.kind,
-                contentType: nextSlide.contentType,
-                previewImages: nextRemaining,
-              };
-            });
-            setSlideState((current) => ({
-              entryId: openNow.id === imageId ? remaining[0]!.id : current.entryId,
-              index: Math.min(current.index, Math.max(0, remaining.length - 1)),
-            }));
-          } else if (openNow.id === imageId || inPack) {
-            const isNavigable = (entry: (typeof entriesSnapshot)[number]) =>
-              entry.id !== imageId &&
-              entry.galleryItemType !== "storybook" &&
-              entry.galleryItemType !== "collection" &&
-              !(entry.previewImages ?? []).some((preview) => preview.id === imageId);
-            let nextEntry: (typeof entriesSnapshot)[number] | undefined;
-            if (openIndexBefore >= 0) {
-              for (let i = openIndexBefore + 1; i < entriesSnapshot.length; i += 1) {
+            }
+            if (!nextEntry) {
+              for (let i = openIndexBefore - 1; i >= 0; i -= 1) {
                 if (isNavigable(entriesSnapshot[i]!)) {
                   nextEntry = entriesSnapshot[i];
                   break;
                 }
               }
-              if (!nextEntry) {
-                for (let i = openIndexBefore - 1; i >= 0; i -= 1) {
-                  if (isNavigable(entriesSnapshot[i]!)) {
-                    nextEntry = entriesSnapshot[i];
-                    break;
-                  }
-                }
-              }
-            }
-            if (nextEntry && selectImageByEntryRef.current) {
-              selectImageByEntryRef.current(nextEntry);
-            } else {
-              setSelectedImage(null);
             }
           }
+          if (nextEntry && selectImageByEntryRef.current) {
+            selectImageByEntryRef.current(nextEntry);
+          } else {
+            setSelectedImage(null);
+          }
         }
+      }
 
-        setSelectedAssetIds((current) => {
-          if (!current.has(imageId)) return current;
-          const next = new Set(current);
-          next.delete(imageId);
+      setSelectedAssetIds((current) => {
+        if (!current.has(imageId)) return current;
+        const next = new Set(current);
+        next.delete(imageId);
+        return next;
+      });
+
+      setCollectionDropNotice({
+        title: `Dropped from ${scope.label}`,
+        message: "Stays in the gallery · Z to undo",
+        type: "success",
+        at: Date.now(),
+      });
+      setMoveStatus({ text: `Removed from ${scope.label}` });
+
+      // Optimistically remove from the grid without waiting for the mutation
+      // or paginated query round-trip. When the detail view is open the grid
+      // tile is behind it, so skip the exit fade entirely.
+      let settled = false;
+      if (openMatchesDropped) {
+        setHiddenAssetIds((previous) => {
+          if (previous.has(imageId)) return previous;
+          const next = new Set(previous);
+          next.add(imageId);
           return next;
         });
+      } else {
+        setExitingAssetIds((previous) => {
+          const next = new Set(previous);
+          next.add(imageId);
+          return next;
+        });
+        window.setTimeout(() => {
+          if (settled) return;
+          setHiddenAssetIds((previous) => {
+            if (previous.has(imageId)) return previous;
+            const next = new Set(previous);
+            next.add(imageId);
+            return next;
+          });
+          setExitingAssetIds((previous) => {
+            if (!previous.has(imageId)) return previous;
+            const next = new Set(previous);
+            next.delete(imageId);
+            return next;
+          });
+        }, 120);
+      }
+
+      try {
+        const result = await mutationPromise;
+        settled = true;
 
         const removedIds = result.removedFolderIds.map((id) => String(id));
         if (result.removed && removedIds.length > 0) {
@@ -4297,24 +4427,36 @@ export function GalleryDashboard({
             {
               assetId: imageId,
               folderIds: removedIds,
-              label: excludeScope.label,
+              label: scope.label,
             },
           ];
-          setCollectionDropNotice({
-            title: `Dropped from ${excludeScope.label}`,
-            message: "Stays in the gallery · Z to undo",
-            type: "success",
-            at: Date.now(),
+          setHiddenAssetIds((previous) => {
+            if (previous.has(imageId)) return previous;
+            const next = new Set(previous);
+            next.add(imageId);
+            return next;
           });
-          setMoveStatus({ text: `Removed from ${excludeScope.label}` });
         } else {
+          setHiddenAssetIds((previous) => {
+            if (!previous.has(imageId)) return previous;
+            const next = new Set(previous);
+            next.delete(imageId);
+            return next;
+          });
           setCollectionDropNotice({
-            title: `Already outside ${excludeScope.label}`,
+            title: `Already outside ${scope.label}`,
             type: "warning",
             at: Date.now(),
           });
         }
       } catch (error) {
+        settled = true;
+        setHiddenAssetIds((previous) => {
+          if (!previous.has(imageId)) return previous;
+          const next = new Set(previous);
+          next.delete(imageId);
+          return next;
+        });
         const message = error instanceof Error ? error.message : "Remove failed.";
         setCollectionDropNotice({
           title: message,
@@ -4383,6 +4525,12 @@ export function GalleryDashboard({
       collectionDropUndoRef.current = collectionDropUndoRef.current.slice(0, -1);
       event.preventDefault();
       event.stopImmediatePropagation();
+      setHiddenAssetIds((previous) => {
+        if (!previous.has(last.assetId)) return previous;
+        const next = new Set(previous);
+        next.delete(last.assetId);
+        return next;
+      });
       void addAssetFoldersMutation({
         ownerUserId,
         assetId: last.assetId as Id<"assets">,
@@ -5921,8 +6069,8 @@ export function GalleryDashboard({
             (pagedFrontierEmpty && !groupedStacksShowing))
         : galleryScope === "mine"
           ? canAccessMyGallery &&
-            mineGalleryAssets === undefined
-          : publicGalleryAssets === undefined;
+            galleryAssets === undefined
+          : galleryAssets === undefined;
   const hasFilters =
     selectedTags.length > 0 ||
     excludedFilters.length > 0 ||
@@ -6706,7 +6854,7 @@ export function GalleryDashboard({
       filters: {
         items: menuFilterEntries, selected: selectedTags, excluded: excludedFilters, toggle: handleTagToggle, exclude: handleFilterExcludeToggle,
         mediaKind: mediaKindPicked, setMediaKind, likedOnly: likedOnlyPicked, setLikedOnly,
-        sortOrder, setSortOrder: changeSortOrder, zoom: gridZoom, setZoom: setGridZoom,
+        sortOrder, setSortOrder: changeSortOrder, randomize: randomizeMasonry, onRandomizeIntent: warmShuffle, zoom: gridZoom, setZoom: setGridZoom,
         activeCount: showSlugs.length,
         clear: () => { setSelectedTags([]); setExcludedFilters([]); setMediaKind(null); setLikedOnly(false); setPinterestOnly(false); setBookmarksOnly(false); },
         more: (
@@ -7886,6 +8034,7 @@ export function GalleryDashboard({
                 onMediaKindChange={handleMediaKindChange}
                 sortOrder={sortOrder}
                 onSortOrderChange={changeSortOrder}
+                onRandomizeIntent={warmShuffle}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
                 gridZoom={gridZoom}

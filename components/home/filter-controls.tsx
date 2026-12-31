@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { DropdownMenu, Popover } from "radix-ui";
-import { ArrowDownWideNarrow, Check, ListFilter, Minus, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDownWideNarrow, Check, ListFilter, Minus, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import type { SortOrder } from "@/components/gallery/filter-bar";
 import type { HomeModel } from "./types";
 
@@ -53,7 +53,7 @@ export function FilterChips({ model, limit, className }: { model: HomeModel; /**
 }
 
 export function SortMenu({ model, className }: { model: HomeModel; className?: string }) {
-  const { sortOrder, setSortOrder } = model.filters;
+  const { sortOrder, setSortOrder, onRandomizeIntent } = model.filters;
   const current = SORTS.find((entry) => entry.value === sortOrder)!;
   // A search is in order of how well it matches; no other order applies.
   if (model.search.steps.length > 0) return null;
@@ -65,7 +65,13 @@ export function SortMenu({ model, className }: { model: HomeModel; className?: s
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="home home-menu" align="end" sideOffset={6} collisionPadding={12}>
           {SORTS.map((entry) => (
-            <DropdownMenu.Item key={entry.value} className="home-menu-item" onSelect={() => setSortOrder(entry.value)}>
+            <DropdownMenu.Item
+              key={entry.value}
+              className="home-menu-item"
+              onPointerEnter={entry.value === "shuffle" ? onRandomizeIntent : undefined}
+              onFocus={entry.value === "shuffle" ? onRandomizeIntent : undefined}
+              onSelect={() => setSortOrder(entry.value)}
+            >
               <span className="home-menu-text">{entry.label}<small>{entry.hint}</small></span>
               {entry.value === sortOrder ? <Check className="home-menu-tick" aria-hidden /> : null}
             </DropdownMenu.Item>
@@ -73,6 +79,29 @@ export function SortMenu({ model, className }: { model: HomeModel; className?: s
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** One-click masonry randomizer: shuffles at once and preloads the next deal on hover. */
+export function RandomizeButton({ model, className }: { model: HomeModel; className?: string }) {
+  const { sortOrder, randomize, onRandomizeIntent } = model.filters;
+  if (model.search.steps.length > 0) return null;
+  const active = sortOrder === "shuffle";
+  return (
+    <button
+      type="button"
+      className={className ?? "home-button"}
+      data-quiet={!active || undefined}
+      data-on={active || undefined}
+      aria-pressed={active}
+      title={active ? "Reshuffle the masonry grid" : "Randomize the masonry grid"}
+      onPointerEnter={onRandomizeIntent}
+      onFocus={onRandomizeIntent}
+      onClick={randomize}
+    >
+      <Shuffle aria-hidden />
+      <span>{active ? "Reshuffle" : "Randomize"}</span>
+    </button>
   );
 }
 
@@ -109,6 +138,7 @@ export function FilterBar({ model, limit = 7, className }: { model: HomeModel; l
     <div className={`home-filterbar ${className ?? ""}`}>
       <FilterChips model={model} limit={limit} />
       <div className="home-filterbar-side">
+        <RandomizeButton model={model} />
         <SortMenu model={model} />
         <SizeSlider model={model} />
         <MoreFilters model={model} />
@@ -151,6 +181,7 @@ export function FilterRow({ model, className, children, few = false }: {
         {on.length > 1 ? <button type="button" className="home-button" data-quiet onClick={filters.clear}>Clear</button> : null}
       </div>
       <div className="home-filterbar-side">
+        {few ? null : <RandomizeButton model={model} />}
         {few ? null : <SortMenu model={model} />}
         {few ? null : <SizeSlider model={model} />}
         <MoreFilters model={model} />

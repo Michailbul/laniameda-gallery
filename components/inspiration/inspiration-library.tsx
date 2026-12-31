@@ -60,8 +60,8 @@ function StatusChip({ row }: { row: Row["adaptations"][number] }) {
   return <span className="inline-flex max-w-full items-center gap-1.5" title={row.targetLabel}><Chip tone={tone} onPicture={tone === "ghost"}>{row.promoted ? "Promoted" : ADAPTATION_STATUS_LABEL[row.status]}</Chip><span className="truncate text-[10px] font-bold uppercase tracking-[0.1em]" style={{ ...mono, color: "var(--lm-text-tertiary)" }}>{row.targetLabel.split(" · ")[0]}</span></span>;
 }
 
-function Tile({ row, archivedNow, onHover, focused }: { row: Row; archivedNow: boolean; onHover: (row: Row | null) => void; focused: boolean }) {
-  const dropped = row.review === "dropped" || archivedNow;
+function Tile({ row, reviewState, onHover, focused }: { row: Row; reviewState: Row["review"]; onHover: (row: Row | null) => void; focused: boolean }) {
+  const dropped = reviewState === "dropped";
   const lead = row.lead && !row.lead.missing ? row.lead : undefined;
   const ratio = lead?.width && lead?.height ? `${lead.width} / ${lead.height}` : row.kind === "text" ? "4 / 5" : "4 / 5";
   const inset = row.adaptations.find((item) => item.latestOutput)?.latestOutput;
@@ -88,7 +88,7 @@ function Tile({ row, archivedNow, onHover, focused }: { row: Row; archivedNow: b
     <div className="pointer-events-none absolute left-1.5 top-1.5 flex max-w-[calc(100%-12px)] flex-wrap gap-1">
       <Chip onPicture>{PLATFORM_LABEL[row.platform]}</Chip>
       {row.kind === "media" && row.expectedCount !== undefined && row.expectedCount > 1 && <Chip onPicture>{row.savedCount}/{row.expectedCount}</Chip>}
-      {row.review === "kept" && !dropped && <Chip tone="ink">Kept</Chip>}
+      {reviewState === "kept" && !dropped && <Chip tone="ink">Kept</Chip>}
       {dropped && <Chip tone="ink">Archived</Chip>}
     </div>
     {inset?.thumbUrl && <span className="pointer-events-none absolute bottom-9 right-1.5 block w-[34%] overflow-hidden" style={{ borderRadius: RADIUS, border: "2px solid var(--lm-paper)", boxShadow: "var(--lm-shadow-md)" }}>
@@ -136,9 +136,15 @@ export function InspirationLibrary({ ownerUserId }: { ownerUserId: string }) {
   const [pages, setPages] = useState<Record<number, Row[]>>({});
   const [next, setNext] = useState<number | undefined>();
   const [droppedNow, setDroppedNow] = useState<Set<string>>(new Set());
+  const [optimisticReview, setOptimisticReview] = useState<ReadonlyMap<string, Row["review"]>>(() => new Map());
+  const optimisticReviewRef = useRef(optimisticReview);
+  optimisticReviewRef.current = optimisticReview;
   const [hovered, setHovered] = useState<Row | null>(null);
   const [flash, setFlash] = useState<string>();
+  const flashTimer = useRef<number | null>(null);
   const review = useMutation(api.inspiration.reviewInspirationSource);
+
+  useEffect(() => () => { if (flashTimer.current !== null) window.clearTimeout(flashTimer.current); }, []);
 
   const setFilter = (patch: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...patch }));
@@ -166,37 +172,74 @@ export function InspirationLibrary({ ownerUserId }: { ownerUserId: string }) {
     return { platforms: [...platforms], categories: [...categories].sort((a, b) => b[1] - a[1]).slice(0, 12), worlds: [...worlds] };
   }, [rows]);
 
-  // 1 keep / 2 drop on the hovered tile. Each press is its own intent.
+  // 1 keep / 2 drop on the hovered tile. Optimistic per tile so rapid 2 presses
+  // archive immediately without blocking on the previous mutation's round-trip.
   const hoveredRef = useRef(hovered);
   hoveredRef.current = hovered;
   const send = useCallback(async (eventKey: string, action: "keep" | "unkeep" | "drop" | "recover", row: Row) => {
     await review({ ownerUserId, sourceId: row.sourceId, eventKey, action, expectedRevision: row.revision });
   }, [ownerUserId, review]);
-  const busy = useRef(false);
+  const inFlight = useRef(new Set<string>());
   const [keyError, setKeyError] = useState<string>();
+  const showFlash = useCallback((label: string) => {
+    setFlash(label);
+    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(undefined), 1100);
+  }, []);
   const press = useCallback(async (action: "keep" | "unkeep" | "drop" | "recover", row: Row) => {
-    if (busy.current) return;
-    busy.current = true; setKeyError(undefined);
+    const id = row.sourceId as string;
+    if (inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setKeyError(undefined);
+    const nextReview: Row["review"] =
+      action === "keep" ? "kept" : action === "drop" ? "dropped" : "new";
+    const hadDroppedNow = droppedNow.has(id);
+    setOptimisticReview((current) => new Map(current).set(id, nextReview));
+    if (action === "drop") {
+      setDroppedNow((current) => (current.has(id) ? current : new Set(current).add(id)));
+    } else if (action === "recover") {
+      setDroppedNow((current) => {
+        if (!current.has(id)) return current;
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+    showFlash(action === "keep" ? "Kept" : action === "unkeep" ? "Unkept" : action === "drop" ? "Archived" : "Restored");
     try {
       await send(crypto.randomUUID(), action, row);
-      if (action === "drop") setDroppedNow((current) => new Set(current).add(row.sourceId));
-      setFlash(action === "keep" ? "Kept" : action === "unkeep" ? "Unkept" : action === "drop" ? "Archived" : "Restored");
-      setTimeout(() => setFlash(undefined), 1100);
     } catch (error) {
+      if (action === "drop" && !hadDroppedNow) {
+        setDroppedNow((current) => {
+          if (!current.has(id)) return current;
+          const next = new Set(current);
+          next.delete(id);
+          return next;
+        });
+      } else if (action === "recover" && hadDroppedNow) {
+        setDroppedNow((current) => (current.has(id) ? current : new Set(current).add(id)));
+      }
       setKeyError(errorText(error, "That did not go through."));
     } finally {
-      busy.current = false;
+      setOptimisticReview((current) => {
+        if (current.get(id) !== nextReview) return current;
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+      inFlight.current.delete(id);
     }
-  }, [send]);
+  }, [droppedNow, send, showFlash]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, [contenteditable=true]")) return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, [contenteditable=true]")) return;
       const row = hoveredRef.current;
       if (!row) return;
-      const dropped = row.review === "dropped";
-      if (event.key === "1") void press(row.review === "kept" ? "unkeep" : "keep", row);
+      const currentReview = optimisticReviewRef.current.get(row.sourceId) ?? row.review;
+      const dropped = currentReview === "dropped";
+      if (event.key === "1") void press(currentReview === "kept" ? "unkeep" : "keep", row);
       else if (event.key === "2") void press(dropped ? "recover" : "drop", row);
       else if (event.key.toLowerCase() === "o") router.push(inspirationPath(row.sourceId));
       else if (event.key.toLowerCase() === "c") router.push(`${inspirationPath(row.sourceId)}#note`);
@@ -266,7 +309,7 @@ export function InspirationLibrary({ ownerUserId }: { ownerUserId: string }) {
             </p>
           </div>
           : <div className="mt-4 columns-2 gap-2 md:columns-3 lg:columns-4">
-            {rows.map((row) => <Tile key={row.sourceId} row={row} archivedNow={droppedNow.has(row.sourceId)} onHover={setHovered} focused={hovered?.sourceId === row.sourceId} />)}
+            {rows.map((row) => <Tile key={row.sourceId} row={row} reviewState={optimisticReview.get(row.sourceId) ?? row.review} onHover={setHovered} focused={hovered?.sourceId === row.sourceId} />)}
           </div>}
 
       {next !== undefined && !loading && <div className="mt-6 flex justify-center">
