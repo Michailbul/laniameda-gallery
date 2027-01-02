@@ -5,7 +5,7 @@ import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { assetRoleValidator } from "./validators";
 import { galleryAssetResultValidator, hydrateGalleryAssetResults } from "./galleryAssetResults";
 import { buildMenuFilterPredicate, isHiddenSkillExample, isSkillExampleRole, matchesAssetRole, matchesMenuFilters, resolveNamedTagFilters } from "./assets";
-import { archivedAssetLookup } from "./assetVisibility";
+import { archivedAssetPointLookup } from "./assetVisibility";
 import { dedupeIds } from "./helpers";
 import { galleryAssetSearchText } from "../lib/gallery-search";
 
@@ -52,7 +52,7 @@ export const listAssetsPage = signedOwnerQuery({
     if (!args) return { assets: [], cursor: null, isDone: true, scannedCount: 0, order, includesSkillExamples: includesWorkflowAssets, includesWorkflowAssets };
     const isArchived = input.includeArchived === true
       ? async (_id: Id<"assets">) => false
-      : await archivedAssetLookup(ctx, input.ownerUserId);
+      : archivedAssetPointLookup(ctx);
     let folders: Set<Id<"folders">> | undefined;
     let folderList: Id<"folders">[] | undefined;
     if (args.folderId) {

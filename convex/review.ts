@@ -43,9 +43,12 @@ export const normalizeEmail = (value: string) => value.trim().toLowerCase();
 export const versionLabel = (number: number) => `v0.${number}`;
 export const shortCode = (assetId: string) => `CA-${assetId.slice(-6).toUpperCase()}`;
 
-/** A frame's stage: set by hand on the item, else what its model means. */
-const stageField = (row: { stage?: ReviewStage }, asset?: { modelName?: string } | null): { stage?: ReviewStage } => {
-  const stage = row.stage ?? stageOfModel(asset?.modelName);
+/** A frame's stage: set by hand on the item, else cached or derived from its model. */
+const stageField = (
+  row: { stage?: ReviewStage; mediaCache?: { modelStage?: ReviewStage } },
+  asset?: { modelName?: string } | null,
+): { stage?: ReviewStage } => {
+  const stage = row.stage ?? row.mediaCache?.modelStage ?? stageOfModel(asset?.modelName);
   return stage ? { stage } : {};
 };
 
@@ -1679,7 +1682,9 @@ export const listItems = signedOwnerQuery({
     const version = await resolveVersion(ctx, project, args.version);
     if (!version) return { version: null, items: [] };
     const rows = (await itemsOf(ctx, version._id)).filter((row) => !args.folderId || row.folderId === args.folderId);
-    const assets = await Promise.all(rows.map((row) => ctx.db.get(row.assetId)));
+    const assets = await Promise.all(
+      rows.map((row) => (row.stage || row.mediaCache ? Promise.resolve(null) : ctx.db.get(row.assetId))),
+    );
     const folders = new Map((await foldersOf(ctx, project._id)).map((row) => [row._id as string, row]));
     const styleNames = new Map<string, string>();
     for (const entry of project.styles) {

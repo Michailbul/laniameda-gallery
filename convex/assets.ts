@@ -357,7 +357,9 @@ export const addAssetFolderLink = async (
     createdAt: Date.now(),
     ...(excludedFromCount ? { excludedFromCount: true } : {}),
   });
-  await recountFolderMembers(ctx, [folderId]);
+  if (!excludedFromCount) {
+    await adjustFolderMemberCounts(ctx, new Map([[folderId, 1]]));
+  }
   if (asset) await journalAssetMembership(ctx, asset, current, [...current, folderId], asset.folderId ?? folderId);
 };
 

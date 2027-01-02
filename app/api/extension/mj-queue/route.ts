@@ -57,6 +57,7 @@ export async function GET(request: Request) {
       return corsJson({ ok: true, head });
     }
     const omitBatches = Boolean(input.batch) && params.get("omitBatches") === "1";
+    const batchesOnly = !input.batch && params.get("batchesOnly") === "1";
     // Matching the current bar and preparing Next need only the items.
     // Avoid re-reading the same thread for its chat, runs and revision.
     if (omitBatches && params.get("itemsOnly") === "1") {
@@ -65,7 +66,12 @@ export async function GET(request: Request) {
     }
     const own = input.batch && !input.archived;
     const [result, thread, look, head] = await Promise.all([
-      client.query(api.mjQueue.listQueue, { ownerUserId, ...input, ...(omitBatches ? { omitBatches: true } : {}) }),
+      client.query(api.mjQueue.listQueue, {
+        ownerUserId,
+        ...input,
+        ...(omitBatches ? { omitBatches: true } : {}),
+        ...(batchesOnly ? { batchesOnly: true } : {}),
+      }),
       // An older backend, or a thread that is gone, costs only the chat.
       own ? client.query(api.mjThreads.threadState, { ownerUserId, batch: input.batch! }).catch(() => null) : Promise.resolve(null),
       // ?look=1 (once per thread opened): its codes by name and the world's boards and profiles.

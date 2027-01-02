@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { listAssetsPage } from "../convex/agentAssets";
-import { listFolderAssetsPage, listGalleryAssetsPage } from "../convex/assets";
+import { authenticateAgentToken, createAgentToken } from "../convex/agentTokens";
+import { addAssetFolders, listFolderAssetsPage, listGalleryAssetsPage } from "../convex/assets";
 import { listMenuFilters, listPublicMenuFilters } from "../convex/menuFilters";
-import { listQueue, queueHead } from "../convex/mjQueue";
-import { backfillMediaCache, page as reviewPage, recordVisit } from "../convex/review";
+import { backfillBatchSummaries, listQueue, queueHead, queueItems, resolveThreadBatch, updateItem } from "../convex/mjQueue";
+import { backfillMediaCache, listItems as reviewListItems, page as reviewPage, recordVisit } from "../convex/review";
 import { buildReviewMediaCache, invalidateReviewMediaCacheForAsset } from "../convex/reviewCacheCore";
+import { isNonRetryableSemanticError } from "../convex/semanticIndex";
 import { getShowcaseHome } from "../convex/showcase";
 import { listSkills } from "../convex/skills";
 import { listStorybooks } from "../convex/storybooks";
-import { markWriterFailed } from "../convex/mjThreads";
+import { getOrCreateTagsWithMetadata } from "../convex/tags";
+import { markWriterFailed, threadLook, threadState } from "../convex/mjThreads";
+import { getStyle } from "../convex/worldStyles";
+import { threadIdOf } from "../lib/mj-queue";
 import { applyCardThumbnail, applyThumbVariants } from "../convex/thumbnailBackfill";
 import { inboxSingles, syncInbox } from "../convex/swipeInboxCore";
 import { INBOX_START } from "../lib/swipe";
@@ -535,5 +540,228 @@ describe("agentAssets folder-indexed paging and slim grid pages", () => {
     });
     expect(folder.page).toHaveLength(10);
     expect(harness.db.reads.prompts).toBeUndefined();
+  });
+});
+
+describe("Jan 2027 Convex bandwidth & OCC cuts", () => {
+  test("mjQueueBatches keeps rail reads, threadId resolution, and updateItem O(batches)/O(1)", async () => {
+    const harness = createMockConvexMutationCtx();
+    for (let b = 0; b < 5; b += 1) {
+      for (let i = 0; i < 10; i += 1) {
+        await harness.db.insert("mjQueueItems", {
+          ownerUserId: OWNER,
+          batch: `Thread ${b}`,
+          batchKey: `thread ${b}`,
+          prompt: `prompt ${b}-${i}`,
+          imagePrompts: [],
+          styleRefs: [],
+          profileCodes: [],
+          status: b === 0 && i < 3 ? "queued" : "sent",
+          order: i + 1,
+          createdBy: "agent",
+          createdAt: 100 + b * 20 + i,
+          updatedAt: 100 + b * 20 + i,
+        });
+      }
+    }
+
+    // Backfill summaries cleanly in batches.
+    let done = false;
+    for (let step = 0; step < 10 && !done; step += 1) {
+      const res = await (backfillBatchSummaries as unknown as { _handler: (ctx: unknown, args: unknown) => Promise<{ complete: boolean }> })
+        ._handler(harness.ctx, { batchSize: 20 });
+      done = res.complete;
+    }
+    expect(done).toBe(true);
+
+    // 1. batchesOnly reads 5 summary rows and ZERO mjQueueItems rows.
+    harness.db.resetReads();
+    const rail = await callAsOwner(listQueue)(harness.ctx as never, { ownerUserId: OWNER, batchesOnly: true });
+    expect(rail.batches).toHaveLength(5);
+    expect(rail.items).toEqual([]);
+    expect(harness.db.reads.mjQueueBatches?.docs).toBe(5);
+    expect(harness.db.reads.mjQueueItems).toBeUndefined();
+    expect(rail.batches[0]).toMatchObject({ batch: "Thread 0", total: 10, queued: 3, sent: 7 });
+
+    // 2. Resolving thr-xxxxxxxx uses the O(1) mjQueueBatches.by_owner_threadId index.
+    const tid = threadIdOf("thread 3");
+    harness.db.resetReads();
+    const resolved = await callAsOwner(resolveThreadBatch)(harness.ctx as never, { ownerUserId: OWNER, batch: tid });
+    expect(resolved).toEqual({ batch: "Thread 3", batchKey: "thread 3" });
+    expect(harness.db.reads.mjQueueBatches?.docs).toBe(1);
+    expect(harness.db.reads.mjQueueItems).toBeUndefined();
+
+    // 3. threadState & threadLook with thr-xxxxxxxx read only that thread's 10 items, not all 50.
+    harness.db.resetReads();
+    const state = await callAsOwner(threadState)(harness.ctx as never, { ownerUserId: OWNER, batch: tid });
+    expect(state.batchKey).toBe("thread 3");
+    expect(harness.db.reads.mjQueueItems?.docs).toBe(10);
+
+    harness.db.resetReads();
+    const look = await callAsOwner(threadLook)(harness.ctx as never, { ownerUserId: OWNER, batch: tid });
+    expect(look.batchKey).toBe("thread 3");
+    expect(harness.db.reads.mjQueueItems?.docs).toBe(10);
+
+    // 4. updateItem updates mjQueueBatches counts in O(1) without scanning thread items.
+    const queuedItem = harness.db.getTableDocs("mjQueueItems").find((doc) => doc.batchKey === "thread 0" && doc.status === "queued")!;
+    harness.db.resetReads();
+    await callAsOwner(updateItem)(harness.ctx as never, { ownerUserId: OWNER, itemId: queuedItem._id, status: "sent" });
+    expect(harness.db.reads.mjQueueItems?.docs).toBe(2); // initial get + return get
+    expect(harness.db.reads.mjQueueBatches?.docs).toBe(1);
+
+    const railAfter = await callAsOwner(listQueue)(harness.ctx as never, { ownerUserId: OWNER, batchesOnly: true });
+    expect(railAfter.batches.find((b: { batchKey: string }) => b.batchKey === "thread 0")).toMatchObject({ queued: 2, sent: 8, total: 10 });
+
+    // 5. queueItems keeps summaries accurate for brand-new batches too.
+    await callAsOwner(queueItems)(harness.ctx as never, {
+      ownerUserId: OWNER,
+      batch: "Brand New Thread",
+      items: [{ prompt: "new shot" }],
+    });
+    const railWithNew = await callAsOwner(listQueue)(harness.ctx as never, { ownerUserId: OWNER, batchesOnly: true });
+    expect(railWithNew.batches.find((b: { batchKey: string }) => b.batchKey === "brand new thread")).toMatchObject({ queued: 1, total: 1 });
+  });
+
+  test("tags:getOrCreateTagsWithMetadata uses indexed lookups instead of full-table scan and still resolves aliases", async () => {
+    const harness = createMockConvexMutationCtx();
+    for (let i = 0; i < 60; i += 1) {
+      await harness.db.insert("tags", {
+        name: `tag-${i}`,
+        normalized: `tag-${i}`,
+        canonicalKey: `tag${i}`,
+        usageCount: i,
+        ...(i === 5 ? { aliases: ["filmic"] } : {}),
+      });
+    }
+
+    harness.db.resetReads();
+    const ids = await callAsOwner(getOrCreateTagsWithMetadata)(harness.ctx as never, {
+      tags: [{ name: "tag-1" }, { name: "tag-2" }],
+    });
+    expect(ids).toHaveLength(2);
+    // Only the 2 matched tags read, not all 60.
+    expect(harness.db.reads.tags?.docs).toBe(2);
+
+    // Alias lookup still resolves to tag-5 via lazy fallback on miss.
+    const aliasIds = await callAsOwner(getOrCreateTagsWithMetadata)(harness.ctx as never, {
+      tags: [{ name: "filmic" }],
+    });
+    const tag5 = harness.db.getTableDocs("tags").find((t) => t.name === "tag-5")!;
+    expect(aliasIds).toEqual([tag5._id]);
+  });
+
+  test("agentTokens:authenticateAgentToken throttles lastUsedAt writes to avoid OCC conflicts", async () => {
+    process.env.AGENT_TOKEN_ISSUER_SECRET = "issuer-secret";
+    const harness = createMockConvexMutationCtx();
+    const created = await callAsOwner(createAgentToken)(harness.ctx as never, {
+      serverSecret: "issuer-secret",
+      ownerUserId: OWNER,
+      tokenHash: "hash-throttle",
+      tokenPrefix: "lgat_throt",
+      scopes: ["gallery:read"],
+    });
+    await callAsOwner(authenticateAgentToken)(harness.ctx as never, { tokenHash: "hash-throttle" });
+    const first = (await harness.db.get(created._id))!.lastUsedAt;
+    expect(typeof first).toBe("number");
+    await callAsOwner(authenticateAgentToken)(harness.ctx as never, { tokenHash: "hash-throttle" });
+    const second = (await harness.db.get(created._id))!.lastUsedAt;
+    expect(second).toBe(first);
+  });
+
+  test("worldStyles:getStyle and agentAssets:listAssetsPage use point archive lookups instead of scanning all archived rows", async () => {
+    const harness = createMockConvexMutationCtx();
+    const worldId = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Dear Annete", normalizedName: "dear annete", worldKey: "dear-annete", createdAt: 1,
+    });
+    const shelfId = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Noir", normalizedName: "noir", parentFolderId: worldId, memberCount: 2, createdAt: 2,
+    });
+    const cover1 = await harness.db.insert("assets", {
+      ownerUserId: OWNER, kind: "image", folderId: shelfId, tagIds: [], isPublic: false,
+      sourceUrl: "https://example.com/c1.png", createdAt: 10,
+    });
+    await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId: cover1, folderId: shelfId, createdAt: 10 });
+    const styleId = await harness.db.insert("worldStyles", {
+      ownerUserId: OWNER, worldFolderId: worldId, name: "Noir", slug: "noir", status: "active",
+      shelfFolderId: shelfId, coverAssetIds: [cover1], recipes: [], raises: [], lowers: [],
+      revision: 1, createdAt: 1, updatedAt: 1,
+    });
+    // Seed 50 unrelated archived rows.
+    for (let i = 0; i < 50; i += 1) {
+      await harness.db.insert("assetArchive", { ownerUserId: OWNER, assetId: `assets:old-${i}`, archivedAt: 100 + i });
+    }
+
+    harness.db.resetReads();
+    const style = await callAsOwner(getStyle)(harness.ctx as never, { ownerUserId: OWNER, style: styleId });
+    expect(style.covers).toHaveLength(1);
+    expect(harness.db.reads.assetArchive?.docs ?? 0).toBeLessThanOrEqual(4);
+
+    harness.db.resetReads();
+    const page = await callAsOwner(listAssetsPage)(harness.ctx as never, {
+      ownerUserId: OWNER, folderId: shelfId, pageSize: 20,
+    });
+    expect(page.assets).toHaveLength(1);
+    expect(harness.db.reads.assetArchive?.docs ?? 0).toBeLessThanOrEqual(2);
+  });
+
+  test("review:listItems skips reading asset docs when mediaCache is present", async () => {
+    const harness = createMockConvexMutationCtx();
+    const projectId = await harness.db.insert("reviewProjects", {
+      ownerUserId: OWNER, slug: "list-cached", title: "List Cached",
+      reviewers: [], ownerEmails: [], styles: [], createdAt: 1, updatedAt: 1,
+    });
+    const folderId = await harness.db.insert("reviewFolders", {
+      ownerUserId: OWNER, projectId, section: "locations", name: "Room", slug: "room", order: 0, createdAt: 1, updatedAt: 1,
+    });
+    const v1 = await harness.db.insert("reviewVersions", {
+      ownerUserId: OWNER, projectId, number: 1, label: "v0.1", status: "published", createdAt: 1,
+    });
+    await harness.db.patch(projectId, { currentVersionId: v1 });
+    for (let i = 0; i < 10; i += 1) {
+      const assetId = await harness.db.insert("assets", {
+        ownerUserId: OWNER, kind: "image", tagIds: [], isPublic: false,
+        r2Key: `orig/${i}.png`, modelName: "Midjourney V8.2", createdAt: 10 + i,
+      });
+      const doc = (await harness.db.get(assetId))!;
+      await harness.db.insert("reviewItems", {
+        ownerUserId: OWNER, projectId, versionId: v1, assetId, folderId, order: i,
+        mediaCache: buildReviewMediaCache(doc), addedAt: 10 + i,
+      });
+    }
+
+    harness.db.resetReads();
+    const res = await callAsOwner(reviewListItems)(harness.ctx as never, { ownerUserId: OWNER, slug: "list-cached" });
+    expect(res.items).toHaveLength(10);
+    expect(res.items[0].stage).toBe("final");
+    expect(harness.db.reads.assets).toBeUndefined();
+  });
+
+  test("addAssetFolders uses O(1) folder memberCount increment instead of recounting all links", async () => {
+    const harness = createMockConvexMutationCtx();
+    const folderId = await harness.db.insert("folders", {
+      ownerUserId: OWNER, name: "Big Shelf", normalizedName: "big shelf", memberCount: 40, createdAt: 1,
+    });
+    for (let i = 0; i < 40; i += 1) {
+      await harness.db.insert("assetFolders", { ownerUserId: OWNER, assetId: `assets:existing-${i}`, folderId, createdAt: 10 + i });
+    }
+    const newAsset = await harness.db.insert("assets", {
+      ownerUserId: OWNER, kind: "image", tagIds: [], isPublic: false, sourceUrl: "https://example.com/new.png", createdAt: 999,
+    });
+
+    harness.db.resetReads();
+    await callAsOwner(addAssetFolders)(harness.ctx as never, {
+      ownerUserId: OWNER, assetId: newAsset, folderIds: [folderId],
+    });
+    expect((await harness.db.get(folderId))!.memberCount).toBe(41);
+    // Only checked links for this 1 asset, never scanned all 40 links in the folder.
+    expect(harness.db.reads.assetFolders?.docs ?? 0).toBeLessThanOrEqual(4);
+  });
+
+  test("semanticIndex treats HTTP 402 billing exhaustion and 401/403 auth errors as non-retryable", () => {
+    expect(isNonRetryableSemanticError('Gemini text-lane embedding failed (402): {"error":{"code":402,"message":"Your prepayment credits are depleted."}}')).toBe(true);
+    expect(isNonRetryableSemanticError("Gemini embedding request failed (401): API key not valid")).toBe(true);
+    expect(isNonRetryableSemanticError("Gemini embedding request failed (403): forbidden")).toBe(true);
+    expect(isNonRetryableSemanticError("Gemini embedding request failed (429): rate limit exceeded")).toBe(false);
+    expect(isNonRetryableSemanticError("fetch timeout")).toBe(false);
   });
 });

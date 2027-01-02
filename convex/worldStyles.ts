@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
-import { archivedAssetLookup } from "./assetVisibility";
+import { archivedAssetPointLookup } from "./assetVisibility";
 import { shotRoots } from "./cinematicShots";
 import { normalizeFolderName } from "./folderHelpers";
 import { buildR2PublicUrl, resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
@@ -117,7 +117,7 @@ const coversOf = async (
   limit: number,
   isArchived?: (id: Id<"assets">) => Promise<boolean>,
 ) => {
-  const archivedCheck = isArchived ?? await archivedAssetLookup(ctx, owner);
+  const archivedCheck = isArchived ?? archivedAssetPointLookup(ctx);
   const frames: Frame[] = [];
   const seen = new Set<Id<"assets">>();
   for (const assetId of style.coverAssetIds) {
@@ -193,7 +193,7 @@ export const listStyles = ownerQuery({
     const { universe, worlds: all } = await universeOf(ctx, owner, root);
     const worlds = args.universe === false ? [root] : all;
     const coverLimit = Math.min(Math.max(args.coverLimit ?? 4, 0), 6);
-    const isArchived = await archivedAssetLookup(ctx, owner);
+    const isArchived = archivedAssetPointLookup(ctx);
     const styles = [];
     const worldRows = [];
     const unrecordedShelves = [];
@@ -252,7 +252,7 @@ export const listAllStyles = ownerQuery({
     const owner = args.ownerUserId;
     const coverLimit = Math.min(Math.max(args.coverLimit ?? 4, 0), 4);
     const roots = (await listWorldRoots(ctx, owner)).filter((root) => Boolean(root.worldKey));
-    const isArchived = await archivedAssetLookup(ctx, owner);
+    const isArchived = archivedAssetPointLookup(ctx);
     const worlds = [];
     const styles = [];
     let totalFrames = 0;
@@ -441,7 +441,7 @@ export const listStyleFramesPage = ownerQuery({
     const owner = args.ownerUserId;
     const style = await ctx.db.get(args.styleId);
     if (!owned(owner, style)) throw new ConvexError("Style not found.");
-    const isArchived = await archivedAssetLookup(ctx, owner);
+    const isArchived = archivedAssetPointLookup(ctx);
     const { shelf: cinematicShelf } = await shotRoots(ctx, owner);
     const likeFilter = args.likeFilter ?? "all";
     const matchesLike = (asset: Doc<"assets">) =>

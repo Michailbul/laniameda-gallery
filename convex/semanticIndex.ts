@@ -1493,6 +1493,19 @@ export const deleteSemanticDocumentForSource = internalMutation({
 });
 
 // Slim read for the text-edit pixel rule: is a retry chain already on it?
+// Billing, credit-depletion, and auth failures are account-level permanent
+// errors: retrying 3–16x per asset wastes hundreds of thousands of calls and
+// gigabytes of image fetch egress without any chance of succeeding until the
+// operator tops up or swaps the key.
+export const isNonRetryableSemanticError = (errorMessage?: string) => {
+  if (!errorMessage) return false;
+  return (
+    /\(\s*(?:401|402|403)\s*\)/.test(errorMessage) ||
+    /"code"\s*:\s*(?:401|402|403)\b/.test(errorMessage) ||
+    /prepayment credits are depleted|billing|api key not valid|missing or invalid for semantic indexing/i.test(errorMessage)
+  );
+};
+
 export const getSemanticIndexFailureState = internalQuery({
   args: {
     sourceType: semanticSourceTypeValidator,
@@ -1500,7 +1513,11 @@ export const getSemanticIndexFailureState = internalQuery({
   },
   returns: v.union(
     v.null(),
-    v.object({ status: semanticFailureStatusValidator, updatedAt: v.number() }),
+    v.object({
+      status: semanticFailureStatusValidator,
+      updatedAt: v.number(),
+      lastErrorMessage: v.optional(v.string()),
+    }),
   ),
   handler: async (ctx, args) => {
     const row = await ctx.db
@@ -1509,7 +1526,13 @@ export const getSemanticIndexFailureState = internalQuery({
         q.eq("sourceType", args.sourceType).eq("sourceId", args.sourceId),
       )
       .unique();
-    return row ? { status: row.status, updatedAt: row.updatedAt } : null;
+    return row
+      ? {
+          status: row.status,
+          updatedAt: row.updatedAt,
+          lastErrorMessage: row.lastErrorMessage,
+        }
+      : null;
   },
 });
 
@@ -1620,7 +1643,11 @@ const scheduleRetry = async (
   sourceId: string,
   attempt: number,
   textOnly?: boolean,
+  errorMessage?: string,
 ) => {
+  if (isNonRetryableSemanticError(errorMessage)) {
+    return false;
+  }
   if (attempt >= RETRY_DELAYS_MS.length) {
     return false;
   }
@@ -1930,7 +1957,7 @@ const reindexAssetSource = async (
       return {
         status: "indexed" as const,
         semanticDocumentId,
-        retryScheduled: await scheduleRetry(ctx, "asset", sourceId, attempt, textOnly),
+        retryScheduled: await scheduleRetry(ctx, "asset", sourceId, attempt, textOnly, pixelError),
       };
     }
     // A deferred pixel lane is still owed: leave its retry record open.
@@ -1958,7 +1985,7 @@ const reindexAssetSource = async (
 
     return {
       status: "skipped" as const,
-      retryScheduled: await scheduleRetry(ctx, "asset", sourceId, attempt, textOnly),
+      retryScheduled: await scheduleRetry(ctx, "asset", sourceId, attempt, textOnly, errorMessage),
     };
   }
 };
@@ -2071,7 +2098,7 @@ const reindexPromptSource = async (
 
     return {
       status: "skipped" as const,
-      retryScheduled: await scheduleRetry(ctx, "prompt", sourceId, attempt),
+      retryScheduled: await scheduleRetry(ctx, "prompt", sourceId, attempt, undefined, errorMessage),
     };
   }
 };
@@ -2199,6 +2226,8 @@ const reindexDesignSource = async (
         "designInspiration",
         sourceId,
         attempt,
+        undefined,
+        errorMessage,
       ),
     };
   }
@@ -2332,16 +2361,17 @@ const reindexSkillSource = async (
     });
     return { status: "indexed" as const, semanticDocumentId, retryScheduled: false };
   } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown semantic skill index error.";
     await ctx.runMutation(recordFailureMutationRef, {
       ownerUserId: source.ownerUserId,
       sourceType: "skill",
       sourceId,
-      errorMessage:
-        error instanceof Error ? error.message : "Unknown semantic skill index error.",
+      errorMessage,
     });
     return {
       status: "skipped" as const,
-      retryScheduled: await scheduleRetry(ctx, "skill", sourceId, attempt),
+      retryScheduled: await scheduleRetry(ctx, "skill", sourceId, attempt, undefined, errorMessage),
     };
   }
 };
