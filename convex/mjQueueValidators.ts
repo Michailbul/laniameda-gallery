@@ -95,6 +95,30 @@ export const mjQueueItemFields = {
   updatedAt: v.number(),
 };
 
+// Materialized per-thread summary for mjQueueItems (1 tiny row per batch).
+// Keeps listQueue rail reads and thr-xxxxxxxx threadId lookups O(batches)/O(1)
+// instead of scanning up to 2,500 full prompt documents (~3.5 MB) per read.
+export const mjQueueBatchFields = {
+  ownerUserId: v.string(),
+  batch: v.string(),
+  batchKey: v.string(),
+  threadId: v.string(),
+  worldKey: v.optional(v.string()),
+  worldFolderId: v.optional(v.id("folders")),
+  styleId: v.optional(v.id("worldStyles")),
+  mjFolderId: v.optional(v.string()),
+  mjFolderName: v.optional(v.string()),
+  total: v.number(),
+  queued: v.number(),
+  injected: v.number(),
+  sent: v.number(),
+  skipped: v.number(),
+  runs: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  archivedAt: v.optional(v.number()),
+};
+
 // A recipe a rerun or a thread edit applied (lib/mj-thread.ts MjRecipe).
 export const mjRecipeValidator = v.object({
   profileCodes: v.optional(v.array(v.string())),

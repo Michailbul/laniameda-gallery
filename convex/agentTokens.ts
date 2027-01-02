@@ -323,6 +323,10 @@ export const updateAgentTokenScopes = mutation({
   },
 });
 
+// Throttle lastUsedAt writes so concurrent agent/MCP requests don't cause
+// OCC write conflicts on the shared agentTokens document on every call.
+const AGENT_TOKEN_LAST_USED_THROTTLE_MS = 15 * 60_000;
+
 export const authenticateAgentToken = mutation({
   args: {
     tokenHash: v.string(),
@@ -351,10 +355,15 @@ export const authenticateAgentToken = mutation({
       return null;
     }
 
-    await ctx.db.patch(token._id, {
-      lastUsedAt: now,
-      updatedAt: now,
-    });
+    if (
+      !token.lastUsedAt ||
+      now - token.lastUsedAt >= AGENT_TOKEN_LAST_USED_THROTTLE_MS
+    ) {
+      await ctx.db.patch(token._id, {
+        lastUsedAt: now,
+        updatedAt: now,
+      });
+    }
 
     return {
       tokenId: token._id,

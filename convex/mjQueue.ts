@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } from "./actor";
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl, resolveAssetUrl } from "./r2_url";
@@ -187,6 +187,243 @@ export async function batchRows(ctx: Ctx, owner: string, batchKey: string) {
   return rows.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
+const getBatchBackfill = async (ctx: Ctx) =>
+  await ctx.db
+    .query("mjQueueBatchBackfill")
+    .withIndex("by_key", (q) => q.eq("key", "v1"))
+    .unique();
+
+export const batchSummariesReady = async (ctx: Ctx) =>
+  (await getBatchBackfill(ctx))?.complete === true;
+
+async function findBatchSummaryRows(ctx: Ctx, owner: string, batchKey: string) {
+  const rows: Doc<"mjQueueBatches">[] = [];
+  for (const candidate of resolveUserIdCandidates(owner)) {
+    rows.push(...await ctx.db
+      .query("mjQueueBatches")
+      .withIndex("by_owner_batchKey", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+      .collect());
+  }
+  return rows;
+}
+
+/**
+ * Resolve a thread ref (label, batchKey, or `thr-xxxxxxxx`) to its batchKey.
+ * Uses the O(1) `mjQueueBatches.by_owner_threadId` index first before falling
+ * back to scanning `ownedRows` (for pre-backfill threads).
+ */
+export async function resolveBatchKey(ctx: Ctx, owner: string, raw: string): Promise<string | null> {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (!MJ_THREAD_ID.test(lower)) return batchKeyOf(trimmed);
+  for (const candidate of resolveUserIdCandidates(owner)) {
+    const summary = await ctx.db
+      .query("mjQueueBatches")
+      .withIndex("by_owner_threadId", (q) => q.eq("ownerUserId", candidate).eq("threadId", lower))
+      .first();
+    if (summary) return summary.batchKey;
+  }
+  const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === lower);
+  return match?.batchKey ?? null;
+}
+
+/** Recompute and upsert the single `mjQueueBatches` summary row for one batch. */
+export async function syncBatchSummary(ctx: MutationCtx, owner: string, batchKey: string) {
+  const rows = await batchRows(ctx, owner, batchKey);
+  const existing = await findBatchSummaryRows(ctx, owner, batchKey);
+  if (rows.length === 0) {
+    for (const row of existing) await ctx.db.delete(row._id);
+    return;
+  }
+  let queued = 0;
+  let injected = 0;
+  let sent = 0;
+  let skipped = 0;
+  let runs = 1;
+  let createdAt = rows[0]!.createdAt;
+  let updatedAt = rows[0]!.updatedAt;
+  let allArchived = true;
+  let maxArchivedAt = 0;
+  let worldKey: string | undefined;
+  let worldFolderId: Id<"folders"> | undefined;
+  let styleId: Id<"worldStyles"> | undefined;
+  let mjFolderId: string | undefined;
+  let mjFolderName: string | undefined;
+  for (const row of rows) {
+    if (row.status === "queued") queued += 1;
+    else if (row.status === "injected") injected += 1;
+    else if (row.status === "sent") sent += 1;
+    else if (row.status === "skipped") skipped += 1;
+    if ((row.run ?? 1) > runs) runs = row.run ?? 1;
+    if (row.createdAt < createdAt) createdAt = row.createdAt;
+    if (row.updatedAt > updatedAt) updatedAt = row.updatedAt;
+    if (row.archivedAt === undefined) allArchived = false;
+    else if (row.archivedAt > maxArchivedAt) maxArchivedAt = row.archivedAt;
+    if (!worldKey && row.worldKey) worldKey = row.worldKey;
+    if (!worldFolderId && row.worldFolderId) worldFolderId = row.worldFolderId;
+    if (!styleId && row.styleId) styleId = row.styleId;
+    if (!mjFolderId && row.mjFolderId) {
+      mjFolderId = row.mjFolderId;
+      mjFolderName = row.mjFolderName;
+    }
+  }
+  const doc = {
+    ownerUserId: rows[0]!.ownerUserId,
+    batch: rows[0]!.batch,
+    batchKey,
+    threadId: threadIdOf(batchKey),
+    worldKey,
+    worldFolderId,
+    styleId,
+    mjFolderId,
+    mjFolderName,
+    total: rows.length,
+    queued,
+    injected,
+    sent,
+    skipped,
+    runs,
+    createdAt,
+    updatedAt,
+    archivedAt: allArchived && maxArchivedAt > 0 ? maxArchivedAt : undefined,
+  };
+  const primary = existing[0];
+  if (primary) {
+    await ctx.db.patch(primary._id, doc);
+    for (const extra of existing.slice(1)) await ctx.db.delete(extra._id);
+  } else {
+    await ctx.db.insert("mjQueueBatches", doc);
+  }
+}
+
+/**
+ * O(1) summary patch for item-level updates (`updateItem`, `setItemsParams`,
+ * `clearProfiles`, `editThread`) so sending/skipping a prompt reads 1 tiny
+ * summary row instead of scanning all items in the thread.
+ */
+export async function touchBatchSummary(
+  ctx: MutationCtx,
+  owner: string,
+  batchKey: string,
+  opts: { fromStatus?: Item["status"]; toStatus?: Item["status"]; updatedAt: number },
+) {
+  const existing = await findBatchSummaryRows(ctx, owner, batchKey);
+  if (existing.length !== 1) {
+    await syncBatchSummary(ctx, owner, batchKey);
+    return;
+  }
+  const summary = existing[0]!;
+  const patch: Partial<Doc<"mjQueueBatches">> = {};
+  if (opts.updatedAt > summary.updatedAt) patch.updatedAt = opts.updatedAt;
+  if (opts.fromStatus && opts.toStatus && opts.fromStatus !== opts.toStatus) {
+    patch[opts.fromStatus] = Math.max(0, summary[opts.fromStatus] - 1);
+    patch[opts.toStatus] = summary[opts.toStatus] + 1;
+  }
+  if (Object.keys(patch).length > 0) await ctx.db.patch(summary._id, patch);
+}
+
+/** Fast O(1) thread-id (`thr-xxxxxxxx`) -> batch label resolver for API routes. */
+export const resolveThreadBatch = ownerQuery({
+  args: { ownerUserId: v.string(), batch: v.string() },
+  returns: v.union(v.null(), v.object({ batch: v.string(), batchKey: v.string() })),
+  handler: async (ctx, args) => {
+    const raw = args.batch.trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (MJ_THREAD_ID.test(lower)) {
+      for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+        const summary = await ctx.db
+          .query("mjQueueBatches")
+          .withIndex("by_owner_threadId", (q) => q.eq("ownerUserId", candidate).eq("threadId", lower))
+          .first();
+        if (summary) return { batch: summary.batch, batchKey: summary.batchKey };
+      }
+    }
+    const batchKey = await resolveBatchKey(ctx, args.ownerUserId, raw);
+    if (!batchKey) return null;
+    for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+      const summary = await ctx.db
+        .query("mjQueueBatches")
+        .withIndex("by_owner_batchKey", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+        .first();
+      if (summary) return { batch: summary.batch, batchKey: summary.batchKey };
+    }
+    for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+      const row = await ctx.db
+        .query("mjQueueItems")
+        .withIndex("by_owner_batchKey_order", (q) => q.eq("ownerUserId", candidate).eq("batchKey", batchKey))
+        .first();
+      if (row) return { batch: row.batch, batchKey: row.batchKey };
+    }
+    return null;
+  },
+});
+
+const batchBackfillProgressValidator = v.object({
+  complete: v.boolean(),
+  cursor: v.union(v.string(), v.null()),
+  scanned: v.number(),
+  batchesSynced: v.number(),
+});
+
+export const batchSummaryStatus = internalQuery({
+  args: {},
+  returns: v.object({
+    complete: v.boolean(),
+    cursor: v.union(v.string(), v.null()),
+    scanned: v.number(),
+  }),
+  handler: async (ctx) => {
+    const state = await getBatchBackfill(ctx);
+    return {
+      complete: state?.complete ?? false,
+      cursor: state?.cursor ?? null,
+      scanned: state?.scanned ?? 0,
+    };
+  },
+});
+
+// Idempotent operator backfill that populates `mjQueueBatches` from existing
+// `mjQueueItems` in small pages and flips `mjQueueBatchBackfill` v1 complete.
+export const backfillBatchSummaries = internalMutation({
+  args: { batchSize: v.optional(v.number()) },
+  returns: batchBackfillProgressValidator,
+  handler: async (ctx, args) => {
+    const state = await getBatchBackfill(ctx);
+    if (state?.complete) {
+      return { complete: true, cursor: state.cursor, scanned: state.scanned, batchesSynced: 0 };
+    }
+    const requested = args.batchSize ?? 100;
+    if (!Number.isInteger(requested) || requested < 1 || requested > 250) {
+      throw new ConvexError("batchSize must be an integer between 1 and 250.");
+    }
+    const page = await ctx.db.query("mjQueueItems").order("asc").paginate({
+      cursor: state?.cursor ?? null,
+      numItems: requested,
+      maximumRowsRead: requested,
+      maximumBytesRead: 1_500_000,
+    });
+    const seen = new Set<string>();
+    let batchesSynced = 0;
+    for (const row of page.page) {
+      const key = `${row.ownerUserId}\0${row.batchKey}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await syncBatchSummary(ctx, row.ownerUserId, row.batchKey);
+      batchesSynced += 1;
+    }
+    const progress = {
+      complete: page.isDone,
+      cursor: page.continueCursor,
+      scanned: (state?.scanned ?? 0) + page.page.length,
+    };
+    if (state) await ctx.db.patch(state._id, progress);
+    else await ctx.db.insert("mjQueueBatchBackfill", { key: "v1", ...progress });
+    return { ...progress, batchesSynced };
+  },
+});
+
 export async function itemFor(ctx: Ctx, owner: string, ref: string) {
   const id = ctx.db.normalizeId("mjQueueItems", ref.trim().replace(/^mjq(?:ueue)?:/, ""));
   const row = id ? await ctx.db.get(id) : null;
@@ -366,40 +603,80 @@ export const listQueue = ownerQuery({
     // true with `batch`: skip reading the full owner list (up to 2,500 rows) when
     // the caller only needs this single thread's prompts.
     omitBatches: v.optional(v.boolean()),
+    // true: return batch summaries only and no prompt rows (for the thread rail).
+    batchesOnly: v.optional(v.boolean()),
   },
   returns: v.object({ batches: v.array(batchOutValidator), items: v.array(mjQueueItemOutValidator) }),
   handler: async (ctx, args) => {
     const worldKey = args.world?.trim() ? (await resolveWorld(ctx, args.ownerUserId, args.world)).worldKey : undefined;
-    const inShelf = (row: Item) => (args.archived === true ? row.archivedAt !== undefined : row.archivedAt === undefined);
+    const inShelf = (row: Pick<Item, "archivedAt">) => (args.archived === true ? row.archivedAt !== undefined : row.archivedAt === undefined);
     const batchKey = args.batch?.trim() ? batchKeyOf(args.batch) : undefined;
 
     const batches = new Map<string, Infer<typeof batchOutValidator>>();
     const folderHints = new Map<string, BatchFolderHints>();
+    const useSummaries = await batchSummariesReady(ctx);
     let rows: Item[] = [];
     if (!(batchKey && args.omitBatches === true)) {
-      rows = (await ownedRows(ctx, args.ownerUserId)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
-      for (const row of rows) {
-        const entry = batches.get(row.batchKey) ?? {
-          batch: row.batch, batchKey: row.batchKey, worldKey: row.worldKey,
-          total: 0, queued: 0, injected: 0, sent: 0, skipped: 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
-        };
-        entry.total += 1;
-        entry[row.status] += 1;
-        entry.runs = Math.max(entry.runs ?? 1, row.run ?? 1);
-        entry.createdAt = Math.min(entry.createdAt, row.createdAt);
-        entry.updatedAt = Math.max(entry.updatedAt, row.updatedAt);
-        if (row.archivedAt !== undefined) entry.archivedAt = Math.max(entry.archivedAt ?? 0, row.archivedAt);
-        batches.set(row.batchKey, entry);
-
-        const hint = folderHints.get(row.batchKey) ?? {};
-        if (!hint.mjFolderId && row.mjFolderId) {
-          hint.mjFolderId = row.mjFolderId;
-          hint.mjFolderName = row.mjFolderName;
+      if (useSummaries) {
+        const summaryRows: Doc<"mjQueueBatches">[] = [];
+        for (const candidate of resolveUserIdCandidates(args.ownerUserId)) {
+          summaryRows.push(...await ctx.db
+            .query("mjQueueBatches")
+            .withIndex("by_owner_updatedAt", (q) => q.eq("ownerUserId", candidate))
+            .order("desc")
+            .take(500));
         }
-        if (!hint.styleId && row.styleId) hint.styleId = row.styleId;
-        if (!hint.worldFolderId && row.worldFolderId) hint.worldFolderId = row.worldFolderId;
-        if (!hint.worldKey && row.worldKey) hint.worldKey = row.worldKey;
-        folderHints.set(row.batchKey, hint);
+        for (const row of summaryRows) {
+          if (!inShelf(row) || (worldKey && row.worldKey !== worldKey)) continue;
+          const prev = batches.get(row.batchKey);
+          if (prev && prev.updatedAt >= row.updatedAt) continue;
+          batches.set(row.batchKey, {
+            batch: row.batch,
+            batchKey: row.batchKey,
+            worldKey: row.worldKey,
+            total: row.total,
+            queued: row.queued,
+            injected: row.injected,
+            sent: row.sent,
+            skipped: row.skipped,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            ...(row.archivedAt !== undefined ? { archivedAt: row.archivedAt } : {}),
+            runs: row.runs,
+          });
+          folderHints.set(row.batchKey, {
+            mjFolderId: row.mjFolderId,
+            mjFolderName: row.mjFolderName,
+            styleId: row.styleId,
+            worldFolderId: row.worldFolderId,
+            worldKey: row.worldKey,
+          });
+        }
+      } else {
+        rows = (await ownedRows(ctx, args.ownerUserId)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
+        for (const row of rows) {
+          const entry = batches.get(row.batchKey) ?? {
+            batch: row.batch, batchKey: row.batchKey, worldKey: row.worldKey,
+            total: 0, queued: 0, injected: 0, sent: 0, skipped: 0, createdAt: row.createdAt, updatedAt: row.updatedAt,
+          };
+          entry.total += 1;
+          entry[row.status] += 1;
+          entry.runs = Math.max(entry.runs ?? 1, row.run ?? 1);
+          entry.createdAt = Math.min(entry.createdAt, row.createdAt);
+          entry.updatedAt = Math.max(entry.updatedAt, row.updatedAt);
+          if (row.archivedAt !== undefined) entry.archivedAt = Math.max(entry.archivedAt ?? 0, row.archivedAt);
+          batches.set(row.batchKey, entry);
+
+          const hint = folderHints.get(row.batchKey) ?? {};
+          if (!hint.mjFolderId && row.mjFolderId) {
+            hint.mjFolderId = row.mjFolderId;
+            hint.mjFolderName = row.mjFolderName;
+          }
+          if (!hint.styleId && row.styleId) hint.styleId = row.styleId;
+          if (!hint.worldFolderId && row.worldFolderId) hint.worldFolderId = row.worldFolderId;
+          if (!hint.worldKey && row.worldKey) hint.worldKey = row.worldKey;
+          folderHints.set(row.batchKey, hint);
+        }
       }
       const resolvedFolders = await resolveBatchFolders(ctx, args.ownerUserId, folderHints);
       for (const [key, folder] of resolvedFolders) {
@@ -408,10 +685,42 @@ export const listQueue = ownerQuery({
       }
     }
 
+    // Batches with prompts still to send first, then the newest.
+    const batchList = [...batches.values()].sort((a, b) =>
+      Number(b.queued + b.injected > 0) - Number(a.queued + a.injected > 0) || b.updatedAt - a.updatedAt);
+    if (args.batchesOnly === true) {
+      return { batches: batchList, items: [] };
+    }
+
     // One thread: read all of its rows, not only the newest owner rows.
-    const source = batchKey
-      ? (await batchRows(ctx, args.ownerUserId, batchKey)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey))
-      : rows;
+    // Unscoped summary-backed reads load only active/recent batches up to the
+    // item caps instead of scanning 2,500 historical rows.
+    let source: Item[];
+    if (batchKey) {
+      source = (await batchRows(ctx, args.ownerUserId, batchKey)).filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
+    } else if (useSummaries) {
+      const loaded: Item[] = [];
+      let openCount = 0;
+      let doneCount = 0;
+      const needDone = args.status ? args.status !== "queued" && args.status !== "injected" : args.includeDone !== false;
+      for (const entry of batchList) {
+        const hasOpen = entry.queued + entry.injected > 0;
+        const hasWanted = args.status ? entry[args.status] > 0 : (hasOpen || needDone);
+        if (!hasWanted) continue;
+        if (!hasOpen && openCount + doneCount >= MJ_QUEUE_LIMITS.listItems) break;
+        if (hasOpen && openCount >= MJ_QUEUE_LIMITS.listOpenItems && (!needDone || openCount + doneCount >= MJ_QUEUE_LIMITS.listItems)) break;
+        const threadItems = (await batchRows(ctx, args.ownerUserId, entry.batchKey))
+          .filter((row) => inShelf(row) && (!worldKey || row.worldKey === worldKey));
+        for (const item of threadItems) {
+          loaded.push(item);
+          if (isOpenRow(item)) openCount += 1;
+          else doneCount += 1;
+        }
+      }
+      source = loaded;
+    } else {
+      source = rows;
+    }
     const isOpen = (row: Item) => row.status === "queued" || row.status === "injected";
     const wanted = source
       .filter((row) => !batchKey || row.batchKey === batchKey)
@@ -420,13 +729,10 @@ export const listQueue = ownerQuery({
     // so a thread late in the alphabet never loses its open prompts to old sent ones.
     const open = wanted.filter(isOpen).slice(0, MJ_QUEUE_LIMITS.listOpenItems);
     const done = wanted.filter((row) => !isOpen(row)).slice(0, Math.max(0, MJ_QUEUE_LIMITS.listItems - open.length));
-    const v8Only = await personalProfileCodes(ctx, args.ownerUserId);
+    const v8Only = open.length + done.length > 0 ? await personalProfileCodes(ctx, args.ownerUserId) : [];
     const items = [...open, ...done]
       .sort((a, b) => a.batchKey.localeCompare(b.batchKey) || a.order - b.order || a.createdAt - b.createdAt)
       .map((row) => toOut(row, v8Only));
-    // Batches with prompts still to send first, then the newest.
-    const batchList = [...batches.values()].sort((a, b) =>
-      Number(b.queued + b.injected > 0) - Number(a.queued + a.injected > 0) || b.updatedAt - a.updatedAt);
     return { batches: batchList, items };
   },
 });
@@ -505,9 +811,15 @@ export const queueItems = ownerMutation({
       existing.map((row) => row.sourceShotAssetId).filter((id): id is Id<"assets"> => Boolean(id)),
     );
     if (lockedStyle) {
-      for (const row of await ownedRows(ctx, owner)) {
-        if (row.styleId === lockedStyle._id && row.sourceShotAssetId && row.status !== "skipped") {
-          usedShots.add(row.sourceShotAssetId);
+      for (const candidate of resolveUserIdCandidates(owner)) {
+        const styleRows = await ctx.db
+          .query("mjQueueItems")
+          .withIndex("by_owner_styleId", (q) => q.eq("ownerUserId", candidate).eq("styleId", lockedStyle._id))
+          .take(MJ_QUEUE_LIMITS.listRows);
+        for (const row of styleRows) {
+          if (row.sourceShotAssetId && row.status !== "skipped") {
+            usedShots.add(row.sourceShotAssetId);
+          }
         }
       }
     }
@@ -611,6 +923,7 @@ export const queueItems = ownerMutation({
       if (sourceShotAssetId) usedShots.add(sourceShotAssetId);
       out.push({ id, ingestKey, created: true, order, command: composed.command, warnings });
     }
+    await syncBatchSummary(ctx, owner, batchKey);
     const resolvedFolder = (await resolveBatchFolders(ctx, owner, new Map([[batchKey, {
       mjFolderId: explicitMjFolderId,
       mjFolderName: explicitMjFolderName,
@@ -675,12 +988,9 @@ export const setTargetFolder = ownerMutation({
 
     if (args.batch?.trim()) {
       const raw = args.batch.trim();
-      batchKey = batchKeyOf(raw);
-      if (MJ_THREAD_ID.test(raw.toLowerCase())) {
-        const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === raw.toLowerCase());
-        if (!match) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
-        batchKey = match.batchKey;
-      }
+      const resolvedKey = await resolveBatchKey(ctx, owner, raw);
+      if (!resolvedKey) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
+      batchKey = resolvedKey;
       const rows = await batchRows(ctx, owner, batchKey);
       if (!rows.length) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
       for (const row of rows) {
@@ -688,6 +998,7 @@ export const setTargetFolder = ownerMutation({
         await ctx.db.patch(row._id, { mjFolderId: folderId, mjFolderName: folderName, updatedAt: now });
         changed += 1;
       }
+      if (changed > 0) await syncBatchSummary(ctx, owner, batchKey);
     }
 
     if (args.styleId?.trim()) {
@@ -815,6 +1126,11 @@ export const updateItem = ownerMutation({
       }
     }
     await ctx.db.patch(row._id, patch);
+    await touchBatchSummary(ctx, owner, row.batchKey, {
+      fromStatus: row.status,
+      toStatus: next.status,
+      updatedAt: now,
+    });
     const saved = await ctx.db.get(row._id);
     return toOut(saved!, await personalProfileCodes(ctx, args.ownerUserId));
   },
@@ -840,6 +1156,7 @@ export const requeueItems = ownerMutation({
     }
     sources.sort((a, b) => a.batchKey.localeCompare(b.batchKey) || a.order - b.order || a.createdAt - b.createdAt);
     const threads = new Map<string, { maxOrder: number; count: number; run: number }>();
+    const v8Only = await personalProfileCodes(ctx, args.ownerUserId);
     const now = Date.now();
     const out = [];
     for (const source of sources) {
@@ -873,8 +1190,9 @@ export const requeueItems = ownerMutation({
         updatedAt: now,
       };
       const id = await ctx.db.insert("mjQueueItems", doc);
-      out.push(toOut((await ctx.db.get(id))!, await personalProfileCodes(ctx, args.ownerUserId)));
+      out.push(toOut((await ctx.db.get(id))!, v8Only));
     }
+    for (const batchKey of threads.keys()) await syncBatchSummary(ctx, owner, batchKey);
     return { items: out };
   },
 });
@@ -912,6 +1230,7 @@ export const forkItem = ownerMutation({
     } = source;
     void _id; void _creationTime; void _s; void _i; void _t; void _c; void _j; void _k; void _r; void _run; void _p;
     void _pl; void _vk; void _vl; void _sc; void _st; void _stl; void _title; void _note;
+    const v8Only = await personalProfileCodes(ctx, args.ownerUserId);
     const now = Date.now();
     const out = [];
     for (const [index, variant] of args.variants.entries()) {
@@ -931,8 +1250,9 @@ export const forkItem = ownerMutation({
         createdAt: now,
         updatedAt: now,
       });
-      out.push(toOut((await ctx.db.get(id))!, await personalProfileCodes(ctx, args.ownerUserId)));
+      out.push(toOut((await ctx.db.get(id))!, v8Only));
     }
+    await syncBatchSummary(ctx, owner, batchKey);
     return { batch, batchKey, items: out };
   },
 });
@@ -953,6 +1273,8 @@ export const setItemsParams = ownerMutation({
     if (args.items.length === 0 || args.items.length > MJ_QUEUE_LIMITS.itemsPerBatch) {
       throw new ConvexError(`Change 1 to ${MJ_QUEUE_LIMITS.itemsPerBatch} prompts per call.`);
     }
+    const v8Only = await personalProfileCodes(ctx, args.ownerUserId);
+    const touchedBatches = new Set<string>();
     const now = Date.now();
     const out = [];
     let leftAlone = 0;
@@ -965,9 +1287,11 @@ export const setItemsParams = ownerMutation({
       const versioned = versionedParams(text(entry.params, MJ_QUEUE_LIMITS.params, "Params"));
       if (versioned.params !== row.params) {
         await ctx.db.patch(row._id, { params: versioned.params, replacedVersion: versioned.replacedVersion, updatedAt: now });
+        touchedBatches.add(row.batchKey);
       }
-      out.push(toOut((await ctx.db.get(row._id))!, await personalProfileCodes(ctx, args.ownerUserId)));
+      out.push(toOut((await ctx.db.get(row._id))!, v8Only));
     }
+    for (const batchKey of touchedBatches) await touchBatchSummary(ctx, owner, batchKey, { updatedAt: now });
     return { items: out, leftAlone };
   },
 });
@@ -984,13 +1308,8 @@ export const deleteThread = ownerMutation({
     const raw = args.batch.trim();
     if (!raw) throw new ConvexError("Name the thread to delete.");
     const limit = Math.max(1, Math.min(400, Math.round(args.limit ?? 250)));
-    let batchKey = batchKeyOf(raw);
-    // A thread id thr-xxxxxxxx stands for its batch key.
-    if (MJ_THREAD_ID.test(raw)) {
-      const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === raw);
-      if (!match) return { batchKey: raw, deleted: 0, more: false };
-      batchKey = match.batchKey;
-    }
+    const batchKey = await resolveBatchKey(ctx, owner, raw);
+    if (!batchKey) return { batchKey: raw, deleted: 0, more: false };
     let deleted = 0;
     let more = false;
     for (const candidate of resolveUserIdCandidates(owner)) {
@@ -1006,6 +1325,7 @@ export const deleteThread = ownerMutation({
       deleted += Math.min(rows.length, room);
       if (rows.length > room) more = true;
     }
+    if (deleted > 0) await syncBatchSummary(ctx, owner, batchKey);
     return { batchKey, deleted, more };
   },
 });
@@ -1023,12 +1343,8 @@ export const archiveThread = ownerMutation({
     const raw = args.batch.trim();
     if (!raw) throw new ConvexError("Name the thread to archive.");
     const restore = args.restore === true;
-    let batchKey = batchKeyOf(raw);
-    if (MJ_THREAD_ID.test(raw.toLowerCase())) {
-      const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === raw.toLowerCase());
-      if (!match) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
-      batchKey = match.batchKey;
-    }
+    const batchKey = await resolveBatchKey(ctx, owner, raw);
+    if (!batchKey) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
     const rows = await batchRows(ctx, owner, batchKey);
     if (!rows.length) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
     const now = Date.now();
@@ -1038,6 +1354,7 @@ export const archiveThread = ownerMutation({
       await ctx.db.patch(row._id, { archivedAt: restore ? undefined : now });
       changed += 1;
     }
+    if (changed > 0) await syncBatchSummary(ctx, owner, batchKey);
     return { batchKey, batch: rows[0]?.batch, changed, archived: !restore };
   },
 });

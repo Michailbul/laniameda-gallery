@@ -15,7 +15,7 @@ import {
   inspirationPrivateMediaFields, inspirationSourceFields, inspirationVersionFields,
   inspirationCaptureFields, inspirationPrivateDeletionFields, assetCaptureFields,
 } from "./inspirationValidators";
-import { mjQueueItemFields, mjThreadMessageFields, mjThreadRunFields } from "./mjQueueValidators";
+import { mjQueueBatchFields, mjQueueItemFields, mjThreadMessageFields, mjThreadRunFields } from "./mjQueueValidators";
 import { socialPublicationFields } from "./socialPublicationValidators";
 import { lockedPromptFields, lockedPromptRevisionFields } from "./lockedPromptValidators";
 import { promptRunFields, promptSetFields, stylePresetFields } from "./promptGridValidators";
@@ -72,7 +72,18 @@ export default defineSchema({
   mjQueueItems: defineTable(mjQueueItemFields)
     .index("by_owner_batchKey_order", ["ownerUserId", "batchKey", "order"])
     .index("by_owner_ingestKey", ["ownerUserId", "ingestKey"])
+    .index("by_owner_updatedAt", ["ownerUserId", "updatedAt"])
+    .index("by_owner_styleId", ["ownerUserId", "styleId"]),
+  mjQueueBatches: defineTable(mjQueueBatchFields)
+    .index("by_owner_batchKey", ["ownerUserId", "batchKey"])
+    .index("by_owner_threadId", ["ownerUserId", "threadId"])
     .index("by_owner_updatedAt", ["ownerUserId", "updatedAt"]),
+  mjQueueBatchBackfill: defineTable({
+    key: v.string(),
+    cursor: v.union(v.string(), v.null()),
+    complete: v.boolean(),
+    scanned: v.number(),
+  }).index("by_key", ["key"]),
   // Social media publication planner (convex/socialPublications.ts): shared
   // ledger across T3 Code agents, Typefully, YouTube Shorts, and Muse.
   socialPublications: defineTable(socialPublicationFields)

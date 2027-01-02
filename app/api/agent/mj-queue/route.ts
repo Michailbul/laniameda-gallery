@@ -45,11 +45,7 @@ type Client = ReturnType<typeof getServerConvexClient>;
 async function resolveThread(client: Client, ownerUserId: string, batch: string | undefined) {
   const value = batch?.trim();
   if (!value || !MJ_THREAD_ID.test(value.toLowerCase())) return batch;
-  const [live, archived] = await Promise.all([
-    client.query(api.mjQueue.listQueue, { ownerUserId }),
-    client.query(api.mjQueue.listQueue, { ownerUserId, archived: true }),
-  ]);
-  const found = [...live.batches, ...archived.batches].find((entry) => threadIdOf(entry.batchKey) === value.toLowerCase());
+  const found = await client.query(api.mjQueue.resolveThreadBatch, { ownerUserId, batch: value });
   if (!found) throw new Error(`No Midjourney queue thread ${value}. list_mj_queue shows each thread's threadId.`);
   return found.batch;
 }
@@ -90,10 +86,11 @@ export async function POST(request: Request) {
     }
     if (action === "thread") {
       const { batch } = mjThreadReadSchema.parse(body);
+      const resolvedBatch = await resolveThread(client, ownerUserId, batch);
       const [state, list, look] = await Promise.all([
-        client.query(api.mjThreads.threadState, { ownerUserId, batch }),
-        client.query(api.mjQueue.listQueue, { ownerUserId, batch: await resolveThread(client, ownerUserId, batch) }),
-        client.query(api.mjThreads.threadLook, { ownerUserId, batch }).catch(() => null),
+        client.query(api.mjThreads.threadState, { ownerUserId, batch: resolvedBatch ?? batch }),
+        client.query(api.mjQueue.listQueue, { ownerUserId, batch: resolvedBatch, omitBatches: true }),
+        client.query(api.mjThreads.threadLook, { ownerUserId, batch: resolvedBatch ?? batch }).catch(() => null),
       ]);
       return NextResponse.json({
         ...state, url: threadUrl(state.batchKey, state.worldKey),

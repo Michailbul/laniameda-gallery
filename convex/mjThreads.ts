@@ -5,7 +5,7 @@ import { signedOwnerMutation as ownerMutation, signedOwnerQuery as ownerQuery } 
 import { canActorAccessOwnerUserId, resolveUserIdCandidates } from "./authz";
 import { resolveAssetThumbUrl } from "./r2_url";
 import {
-  batchRows, cleanCodes, freshBatch, itemFor, mjFolderSourceValidator, mjQueueItemOutValidator, ownedRows, personalProfileCodes, resolveRef, resolveThreadFolder, text, toOut,
+  batchRows, cleanCodes, freshBatch, itemFor, mjFolderSourceValidator, mjQueueItemOutValidator, personalProfileCodes, resolveBatchKey, resolveRef, resolveThreadFolder, syncBatchSummary, text, toOut, touchBatchSummary,
 } from "./mjQueue";
 import { mjRecipeValidator, mjThreadRoleValidator } from "./mjQueueValidators";
 import { MJ_QUEUE_LIMITS, MJ_THREAD_ID, batchKeyOf, threadIdOf } from "../lib/mj-queue";
@@ -33,12 +33,8 @@ const isOpen = (row: Item) => row.status === "queued" || row.status === "injecte
 export async function threadFor(ctx: Ctx, owner: string, ref: string) {
   const raw = ref.trim();
   if (!raw) throw new ConvexError("Name the thread (its label or thr-xxxxxxxx).");
-  let batchKey = batchKeyOf(raw);
-  if (MJ_THREAD_ID.test(raw.toLowerCase())) {
-    const match = (await ownedRows(ctx, owner)).find((row) => threadIdOf(row.batchKey) === raw.toLowerCase());
-    if (!match) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
-    batchKey = match.batchKey;
-  }
+  const batchKey = await resolveBatchKey(ctx, owner, raw);
+  if (!batchKey) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
   const rows = await batchRows(ctx, owner, batchKey);
   if (!rows.length) throw new ConvexError(`No Midjourney queue thread ${raw}.`);
   return { batchKey, batch: rows[0]!.batch, worldKey: rows.find((row) => row.worldKey)?.worldKey, worldFolderId: rows.find((row) => row.worldFolderId)?.worldFolderId, rows };
@@ -255,6 +251,7 @@ export async function rerun(ctx: MutationCtx, owner: string, thread: Awaited<Ret
     if (prompt) promptFor.set(row._id, prompt);
   }
   let order = rows.reduce((max, row) => Math.max(max, row.order), 0);
+  const v8Only = await personalProfileCodes(ctx, owner);
   const now = Date.now();
   const out = [];
   const fromRuns = new Set<number>();
@@ -283,10 +280,11 @@ export async function rerun(ctx: MutationCtx, owner: string, thread: Awaited<Ret
       createdAt: now,
       updatedAt: now,
     });
-    out.push(toOut((await ctx.db.get(id))!, await personalProfileCodes(ctx, owner)));
+    out.push(toOut((await ctx.db.get(id))!, v8Only));
   }
   // An archived thread comes back with its rerun.
   for (const row of rows) if (row.archivedAt !== undefined) await ctx.db.patch(row._id, { archivedAt: undefined });
+  await syncBatchSummary(ctx, owner, thread.batchKey);
   const edited = promptFor.size ? `${promptFor.size} prompt${promptFor.size === 1 ? "" : "s"} rewritten` : "";
   const label = [recipeIsEmpty(recipe) ? "" : recipeLabel(recipe), edited].filter(Boolean).join(" · ") || "same settings";
   const fromRun = fromRuns.size === 1 ? [...fromRuns][0]! : latest;
@@ -372,6 +370,7 @@ export const editThread = ownerMutation({
       return row;
     }) : undefined;
     const result = await editOpen(ctx, args.ownerUserId, thread.rows, args.recipe, targets);
+    if (result.changed > 0) await touchBatchSummary(ctx, args.ownerUserId, thread.batchKey, { updatedAt: Date.now() });
     return { batchKey: thread.batchKey, ...result };
   },
 });
@@ -417,6 +416,7 @@ export async function duplicate(ctx: MutationCtx, owner: string, thread: Awaited
     });
     items.push(toOut((await ctx.db.get(id))!, v8Only));
   }
+  await syncBatchSummary(ctx, owner, batchKey);
   return { batch, batchKey, threadId: threadIdOf(batchKey), worldKey: thread.worldKey, count: items.length, items };
 }
 
@@ -479,6 +479,7 @@ export const clearProfiles = ownerMutation({
       });
       await ctx.db.patch(row._id, { profileCodes: [], ...detachedLook, updatedAt: now });
     }
+    if (before.length > 0) await touchBatchSummary(ctx, args.ownerUserId, thread.batchKey, { updatedAt: now });
     return { batchKey: thread.batchKey, changed: before.length, leftAlone: chosen.length - open.length, before };
   },
 });
@@ -491,6 +492,7 @@ export const restoreProfiles = ownerMutation({
     if (args.items.length > MJ_QUEUE_LIMITS.itemsPerBatch) throw new ConvexError(`Restore at most ${MJ_QUEUE_LIMITS.itemsPerBatch} prompts per call.`);
     const now = Date.now();
     let restored = 0;
+    const touchedBatches = new Set<string>();
     for (const entry of args.items) {
       const row = await itemFor(ctx, args.ownerUserId, entry.itemId);
       if (!isOpen(row)) continue;
@@ -498,8 +500,10 @@ export const restoreProfiles = ownerMutation({
         profileCodes: cleanCodes(entry.profileCodes), styleId: entry.styleId, styleLabel: entry.styleLabel,
         presetId: entry.presetId, presetLabel: entry.presetLabel, runId: entry.runId, updatedAt: now,
       });
+      touchedBatches.add(row.batchKey);
       restored += 1;
     }
+    for (const batchKey of touchedBatches) await touchBatchSummary(ctx, args.ownerUserId, batchKey, { updatedAt: now });
     return { restored, leftAlone: args.items.length - restored };
   },
 });
@@ -623,17 +627,33 @@ async function lookOf(ctx: Ctx, owner: string, thread: { rows: Item[]; worldFold
   }
   const root = thread.worldFolderId;
   if (root) {
-    // A world's boards sit on its root or one collection below it.
-    const inWorld = new Map<string, boolean>();
-    const belongs = async (folderId: Id<"folders">) => {
-      if (folderId === root) return true;
-      if (!inWorld.has(folderId)) inWorld.set(folderId, (await ctx.db.get(folderId))?.parentFolderId === root);
-      return inWorld.get(folderId)!;
-    };
+    // Query only this world's root + direct child folders instead of scanning
+    // every moodboard across every world on every thread open/update.
+    const children = await ctx.db
+      .query("folders")
+      .withIndex("by_parent", (q) => q.eq("parentFolderId", root))
+      .collect();
+    const worldFolderIds: Id<"folders">[] = [
+      root,
+      ...children
+        .filter((child) => canActorAccessOwnerUserId(owner, child.ownerUserId ?? ""))
+        .map((child) => child._id),
+    ];
     for (const candidate of candidates) {
-      const boards = await ctx.db.query("moodboards").withIndex("by_owner_updatedAt", (q) => q.eq("ownerUserId", candidate)).order("desc").take(300);
+      const boards: Doc<"moodboards">[] = [];
+      for (const folderId of worldFolderIds) {
+        boards.push(
+          ...await ctx.db
+            .query("moodboards")
+            .withIndex("by_owner_folder_normalizedName", (q) =>
+              q.eq("ownerUserId", candidate).eq("folderId", folderId),
+            )
+            .collect(),
+        );
+      }
+      boards.sort((a, b) => b.updatedAt - a.updatedAt);
       for (const board of boards) {
-        if (board.mjCode && !seen.has(board.mjCode) && await belongs(board.folderId)) {
+        if (board.mjCode && !seen.has(board.mjCode)) {
           add({ code: board.mjCode, name: board.name, kind: "moodboard", used: false, thumbUrl: await coverOf(board.coverAssetId) });
         }
       }
@@ -812,6 +832,7 @@ export const applyChatAnswer = internalMutation({
         if (current && current.order !== index + 1) await ctx.db.patch(id, { order: index + 1 });
       }
     }
+    if (changes.length > 0) await syncBatchSummary(ctx, owner, thread.batchKey);
     for (const reason of args.dropped) changes.push(`Not done: ${reason}`.slice(0, MJ_THREAD_LIMITS.change));
     const posted = await insertMessage(ctx, owner, thread, {
       role: "agent", author: args.author, text: args.reply || (changes.length ? "Done." : "No change."),

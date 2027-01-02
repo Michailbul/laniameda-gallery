@@ -223,7 +223,7 @@
       const headRes = await call({ method: "GET", query: { head: "1", ...(threadKey ? { batch: threadKey } : {}) } });
       if (headRes.ok && typeof headRes.head === "string" && headRes.head === state.head) return;
     }
-    const res = await call({ method: "GET", query: {} });
+    const res = await call({ method: "GET", query: { batchesOnly: "1" } });
     if (threadKey !== state.batchKey) return;
     state.loading = false;
     if (!res.ok) {
@@ -273,6 +273,19 @@
     if (!state.batches.some((batch) => batch.batchKey === state.batchKey)) {
       state.batchKey = railOrder()[0] || H().threadOrder(state.batches, "all")[0] || "";
       if (state.view === "thread" && !state.batchKey) state.view = "threads";
+      if (state.batchKey && state.batchKey !== threadKey && !state.items.some((entry) => entry.batchKey === state.batchKey)) {
+        const pickedKey = state.batchKey;
+        const picked = await call({ method: "GET", query: { batch: pickedKey, omitBatches: "1", look: "1" } });
+        if (pickedKey === state.batchKey && picked.ok && Array.isArray(picked.items)) {
+          if (picked.look?.batchKey === pickedKey) state.look = picked.look;
+          state.items = state.items.filter((item) => item.batchKey !== pickedKey).concat(picked.items);
+          if (picked.thread?.batchKey === pickedKey) state.thread = picked.thread;
+          if (picked.thread && typeof picked.head === "string") {
+            state.head = picked.head;
+            state.headBatch = pickedKey;
+          }
+        }
+      }
     }
     syncQueueWorld(state.batches.find((batch) => batch.batchKey === state.batchKey)?.worldKey);
     if ((state.editingId || state.sliding || state.stylizing || state.applyingParams || state.rerun) && quiet) return;
@@ -1406,7 +1419,9 @@
     paceCount.dataset.paceCount = "1";
     pace.append(el("span", "mjq-pace-label", "last hour"), paceCount);
     strip.appendChild(pace);
-    const left = state.items.filter((item) => item.status === "queued" || item.status === "injected").length;
+    const left = state.batches.some((batch) => typeof batch.queued === "number")
+      ? state.batches.reduce((sum, batch) => sum + (batch.queued || 0) + (batch.injected || 0), 0)
+      : state.items.filter((item) => item.status === "queued" || item.status === "injected").length;
     strip.appendChild(el("span", "mjq-total", `${left} to send`));
     strip.appendChild(button("↻", "mjq-btn--icon", () => { void refresh(); void readRate(true); }, "Refresh"));
     return strip;

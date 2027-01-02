@@ -1,4 +1,4 @@
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { authedMutation } from "./actor";
 import { v } from "convex/values";
 import { canonicalTagKey, normalizeTagName } from "./helpers";
@@ -57,22 +57,85 @@ const indexTagsForLookup = (allTags: TagDocLike[]) => {
   return { byNormalized, byCanonical };
 };
 
+// Look up tags one by one via `by_normalized` / `by_canonicalKey` instead of
+// scanning the entire `tags` table (~2,300+ rows) on every asset/prompt save.
+// Falls back to loading the full table lazily ONLY if an input tag misses both
+// indexes (so tag aliases still match without paying a full scan on hits).
+const createLazyTagFinder = (ctx: MutationCtx) => {
+  const byNormalized = new Map<string, TagDocLike>();
+  const byCanonical = new Map<string, TagDocLike>();
+  let fullScanLoaded = false;
+
+  const remember = (tag: TagDocLike) => {
+    byNormalized.set(tag.normalized, tag);
+    const canonical = canonicalTagKey(tag.name);
+    if (canonical) byCanonical.set(canonical, tag);
+  };
+
+  const ensureAliasScan = async () => {
+    if (fullScanLoaded) return;
+    fullScanLoaded = true;
+    const allTags = await ctx.db
+      .query("tags")
+      .withIndex("by_normalized", (q) => q.gte("normalized", ""))
+      .collect();
+    const indexed = indexTagsForLookup(allTags);
+    for (const [k, v] of indexed.byNormalized) {
+      if (!byNormalized.has(k)) byNormalized.set(k, v);
+    }
+    for (const [k, v] of indexed.byCanonical) {
+      if (!byCanonical.has(k)) byCanonical.set(k, v);
+    }
+  };
+
+  const find = async (rawName: string): Promise<TagDocLike | null> => {
+    const normalized = normalizeTagName(rawName);
+    if (!normalized) return null;
+    const canonical = canonicalTagKey(rawName);
+
+    const cached = findByName(byNormalized, byCanonical, rawName);
+    if (cached) return cached;
+
+    if (!fullScanLoaded) {
+      const exact = await ctx.db
+        .query("tags")
+        .withIndex("by_normalized", (q) => q.eq("normalized", normalized))
+        .first();
+      if (exact) {
+        remember(exact);
+        return exact;
+      }
+      if (canonical) {
+        const byKey = await ctx.db
+          .query("tags")
+          .withIndex("by_canonicalKey", (q) => q.eq("canonicalKey", canonical))
+          .first();
+        if (byKey) {
+          remember(byKey);
+          return byKey;
+        }
+      }
+      await ensureAliasScan();
+    }
+
+    return findByName(byNormalized, byCanonical, rawName);
+  };
+
+  return { find, remember };
+};
+
 export const getOrCreateTags = authedMutation({
   args: { names: v.array(v.string()) },
   returns: v.array(v.id("tags")),
   handler: async (ctx, args) => {
     const ids: Id<"tags">[] = [];
-    const allTags = await ctx.db
-      .query("tags")
-      .withIndex("by_normalized", (q) => q.gte("normalized", ""))
-      .collect();
-    const { byNormalized, byCanonical } = indexTagsForLookup(allTags);
+    const finder = createLazyTagFinder(ctx);
 
     for (const raw of args.names) {
       const normalized = normalizeTagName(raw);
       if (!normalized) continue;
 
-      const existing = findByName(byNormalized, byCanonical, raw);
+      const existing = await finder.find(raw);
       if (existing) {
         ids.push(existing._id);
         continue;
@@ -84,15 +147,12 @@ export const getOrCreateTags = authedMutation({
         canonicalKey: canonicalTagKey(raw),
         usageCount: 0,
       });
-      const insertedTag: TagDocLike = {
+      finder.remember({
         _id: id,
         name: raw.trim(),
         normalized,
         usageCount: 0,
-      };
-      byNormalized.set(normalized, insertedTag);
-      const canonical = canonicalTagKey(raw);
-      if (canonical) byCanonical.set(canonical, insertedTag);
+      });
       ids.push(id);
     }
 
@@ -107,17 +167,13 @@ export const getOrCreateTagsWithMetadata = authedMutation({
   returns: v.array(v.id("tags")),
   handler: async (ctx, args) => {
     const ids: Id<"tags">[] = [];
-    const allTags = await ctx.db
-      .query("tags")
-      .withIndex("by_normalized", (q) => q.gte("normalized", ""))
-      .collect();
-    const { byNormalized, byCanonical } = indexTagsForLookup(allTags);
+    const finder = createLazyTagFinder(ctx);
 
     for (const input of args.tags) {
       const normalized = normalizeTagName(input.name);
       if (!normalized) continue;
 
-      const existing = findByName(byNormalized, byCanonical, input.name);
+      const existing = await finder.find(input.name);
       if (existing) {
         const patch: {
           category?: typeof input.category;
@@ -129,6 +185,7 @@ export const getOrCreateTagsWithMetadata = authedMutation({
         if (input.source && !existing.source) patch.source = input.source;
         if (Object.keys(patch).length > 0) {
           await ctx.db.patch(existing._id, patch);
+          Object.assign(existing, patch);
         }
         ids.push(existing._id);
         continue;
@@ -143,7 +200,7 @@ export const getOrCreateTagsWithMetadata = authedMutation({
         pillar: input.pillar,
         source: input.source,
       });
-      const insertedTag: TagDocLike = {
+      finder.remember({
         _id: id,
         name: input.name.trim(),
         normalized,
@@ -151,10 +208,7 @@ export const getOrCreateTagsWithMetadata = authedMutation({
         category: input.category ?? undefined,
         pillar: input.pillar ?? undefined,
         source: input.source ?? undefined,
-      };
-      byNormalized.set(normalized, insertedTag);
-      const canonical = canonicalTagKey(input.name);
-      if (canonical) byCanonical.set(canonical, insertedTag);
+      });
       ids.push(id);
     }
 

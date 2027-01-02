@@ -57,7 +57,7 @@ function fixture() {
     });
     return id;
   };
-  const thread = (batch: string) => [...rows.values()].filter((row) => row.batch === batch).sort((a, b) => Number(a.order) - Number(b.order));
+  const thread = (batch: string) => [...rows.values()].filter((row) => row._id.startsWith("mjQueueItems:") && row.batch === batch).sort((a, b) => Number(a.order) - Number(b.order));
   return { rows, call, add, thread };
 }
 

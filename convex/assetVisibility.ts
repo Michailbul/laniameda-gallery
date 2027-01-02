@@ -17,6 +17,23 @@ export const archiveEntryForAsset = async (
     .withIndex("by_asset", (q) => q.eq("assetId", assetId))
     .unique();
 
+/**
+ * Memoized point-lookup archive check via `assetArchive.by_asset`.
+ * Use this for paginated queries and bounded cover/frame lists instead of
+ * `archivedAssetLookup`, which eagerly reads all archived rows (thousands of
+ * docs) upfront even when a query only checks a handful of assets.
+ */
+export const archivedAssetPointLookup = (ctx: QueryCtx | MutationCtx) => {
+  const cache = new Map<string, boolean>();
+  return async (assetId: Id<"assets">) => {
+    const hit = cache.get(assetId);
+    if (hit !== undefined) return hit;
+    const value = Boolean(await archiveEntryForAsset(ctx, assetId));
+    cache.set(assetId, value);
+    return value;
+  };
+};
+
 // Past this many archive rows, archivedAssetLookup goes back to one index read
 // per asset. Rows are tiny; this keeps scans far under Convex's document limits.
 const ARCHIVE_SCAN_CAP = 8000;

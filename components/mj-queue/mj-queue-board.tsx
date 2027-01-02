@@ -330,7 +330,7 @@ function ThreadView({ ownerUserId, thread, worldName, showWorld, onBack, onOpenT
   onOpenThread: (threadId: string) => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
-  const data = useQuery(api.mjQueue.listQueue, isAuthenticated ? { ownerUserId, batch: thread.batch } : "skip");
+  const data = useQuery(api.mjQueue.listQueue, isAuthenticated ? { ownerUserId, batch: thread.batch, omitBatches: true } : "skip");
   // Its runs and chat (convex/mjThreads.ts): a small read of its own.
   const state = useQuery(api.mjThreads.threadState, isAuthenticated ? { ownerUserId, batch: thread.batch } : "skip");
   // Its moodboard and profile codes by name, and the world's others (Run again).
